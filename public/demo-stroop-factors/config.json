@@ -79,7 +79,11 @@
         "id": "t",
         "factor": "stroopConditions",
         "components": "stroopTrial",
-        "order": "random"
+        "order": "random",
+        "constraints": [
+          { "type": "noRepeatWithin", "parameter": "word", "trials": 2 },
+          { "type": "maxConsecutive", "parameter": "inkColor", "max": 2 }
+        ]
       }
     ]
   }

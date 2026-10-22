@@ -1,10 +1,19 @@
 import { Sequence } from '../store/types';
 import {
-  ComponentBlock, DynamicBlock, Factor, FactorBlock, FactorOption, IndividualComponent, InheritedComponent, StudyConfig,
+  ComponentBlock, DynamicBlock, Factor, FactorBlock, FactorObjectValue, FactorOption, IndividualComponent, InheritedComponent, SequenceConstraint, StudyConfig,
 } from './types';
 
 /** Compiler-only group that is selected atomically and flattened before rendering. */
-export type FactorPlanBlock = ComponentBlock & { type: 'factor-plan' };
+export type FactorPlanBlock = ComponentBlock & {
+  type: 'factor-plan';
+  /** The factor condition this group renders; present when the parent block has constraints. */
+  condition?: Record<string, FactorObjectValue>;
+};
+
+/** Compiler-only random block whose order must satisfy factor block constraints. */
+export type ConstrainedComponentBlock = ComponentBlock & {
+  factorConstraints: SequenceConstraint[];
+};
 
 /** Compiler-only factor block whose ordered inputs are resolved per generated sequence. */
 export type FactorRuntimePlanBlock = ComponentBlock & {
@@ -39,4 +48,12 @@ export function isFactorRuntimePlanBlock(comp: unknown): comp is FactorRuntimePl
     && comp !== null
     && 'type' in comp
     && comp.type === 'factor-runtime-plan';
+}
+
+export function isConstrainedComponentBlock(comp: unknown): comp is ConstrainedComponentBlock {
+  return typeof comp === 'object'
+    && comp !== null
+    && 'factorConstraints' in comp
+    && Array.isArray(comp.factorConstraints)
+    && comp.factorConstraints.length > 0;
 }

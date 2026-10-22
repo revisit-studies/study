@@ -15,9 +15,10 @@ import {
 } from '../parser/libraryParser';
 import { Sequence } from '../store/types';
 import {
-  FactorPlanBlock, FactorRuntimePlanBlock, isDynamicBlock, isFactorBlock, isFactorPlanBlock, isFactorRuntimePlanBlock,
+  FactorPlanBlock, FactorRuntimePlanBlock, isConstrainedComponentBlock, isDynamicBlock, isFactorBlock, isFactorPlanBlock, isFactorRuntimePlanBlock,
 } from '../parser/utils';
 import { getComponent } from './handleComponentInheritance';
+import { ConstraintSamplingMethod, generateConstrainedOrder } from './sequenceConstraints';
 
 type SequenceBlock = ComponentBlock | DynamicBlock | FactorBlock | FactorRuntimePlanBlock;
 type CompiledSequenceBlock = ComponentBlock | DynamicBlock | FactorBlock | FactorPlanBlock | FactorRuntimePlanBlock;
@@ -400,8 +401,24 @@ function _componentBlockToSequence(
   }
 
   let computedComponents = order.components;
+  let constraintSampling: ConstraintSamplingMethod | undefined;
+  // Constrained orders keep the original block references, so their indices can be looked up directly.
+  let constrainedIndices: Map<string | SequenceBlock, number> | undefined;
 
-  if (order.order === 'random') {
+  if (isConstrainedComponentBlock(order)) {
+    const result = generateConstrainedOrder(
+      order.components,
+      (component) => (isFactorPlanBlock(component) ? component.condition : undefined),
+      order.factorConstraints,
+      order.numSamples ?? order.components.length,
+    );
+    if (result.status !== 'found') {
+      throw new Error(`Could not generate a trial order for factor block \`${order.id}\` that satisfies its constraints.`);
+    }
+    computedComponents = result.order;
+    constraintSampling = result.method;
+    constrainedIndices = new Map(order.components.map((component, index) => [component, index]));
+  } else if (order.order === 'random') {
     const randomArr = structuredClone(order.components);
 
     shuffle(randomArr);
@@ -430,7 +447,7 @@ function _componentBlockToSequence(
 
   // Pre-build a list of unique components with their indices to avoid O(n²) isEqual comparisons
   // Since structuredClone breaks reference equality, we need to use value equality
-  const uniqueComponents = findUniqueComponents(order.components);
+  const uniqueComponents = constrainedIndices ? [] : findUniqueComponents(order.components);
 
   // Track how many times we've seen each unique component
   const seenCounts = new Map<SequenceBlock, number>();
@@ -440,6 +457,17 @@ function _componentBlockToSequence(
     const curr = computedComponents[i];
     if (typeof curr === 'string') {
       sequenceComponents.push(curr);
+    } else if (constrainedIndices?.has(curr)) {
+      const childSequence = _componentBlockToSequence(
+        curr,
+        latinSquareObject,
+        latinSquareRowIndex,
+        `${path}-${constrainedIndices.get(curr)}`,
+        factorOrderContext,
+        assignmentParameters,
+        warnings,
+      );
+      sequenceComponents.push(...(isFactorPlanBlock(curr) ? childSequence.components : [childSequence]));
     } else if (!Array.isArray(curr)) {
       const matchedUnique = findMatchingUnique(curr, uniqueComponents);
 
@@ -509,6 +537,7 @@ function _componentBlockToSequence(
     skip: order.skip || [],
     interruptions: order.interruptions || [],
     conditional: order.conditional,
+    ...(constraintSampling ? { constraintSampling } : {}),
   };
 }
 

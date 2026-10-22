@@ -1340,6 +1340,13 @@
         "conditional": {
           "type": "boolean"
         },
+        "constraints": {
+          "description": "Rules on the randomized trial order, such as limiting repeats. Requires `\"order\": \"random\"` or a factor that samples conditions.",
+          "items": {
+            "$ref": "#/definitions/SequenceConstraint"
+          },
+          "type": "array"
+        },
         "factor": {
           "$ref": "#/definitions/FactorOption",
           "description": "Named factor or inline factor expression to materialize at this sequence location."
@@ -3362,6 +3369,35 @@
         }
       ]
     },
+    "MaxConsecutiveConstraint": {
+      "additionalProperties": false,
+      "description": "Limits how many back-to-back trials in a factor block can share the same value of `parameter`, within one participant's order. Each factor condition counts as one trial, even when it renders several components, and interruptions are ignored.\n\n```json { \"type\": \"maxConsecutive\", \"parameter\": \"inkColor\", \"max\": 2 } ``` With `value`, only runs of that value are limited: ```json { \"type\": \"maxConsecutive\", \"parameter\": \"congruency\", \"value\": \"congruent\", \"max\": 1 } ```",
+      "properties": {
+        "max": {
+          "description": "The largest number of back-to-back trials that may share a value.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "parameter": {
+          "description": "The factor parameter to compare between trials, such as `inkColor`.",
+          "type": "string"
+        },
+        "type": {
+          "const": "maxConsecutive",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/FactorObjectValue",
+          "description": "When set, only runs of this value are limited."
+        }
+      },
+      "required": [
+        "type",
+        "parameter",
+        "max"
+      ],
+      "type": "object"
+    },
     "NextButtonAlignment": {
       "enum": [
         "left",
@@ -3369,6 +3405,31 @@
         "right"
       ],
       "type": "string"
+    },
+    "NoRepeatWithinConstraint": {
+      "additionalProperties": false,
+      "description": "Prevents a value of `parameter` from reappearing within the next `trials` trials of a factor block, within one participant's order. `trials: 1` forbids back-to-back repeats. Each factor condition counts as one trial, and interruptions are ignored.\n\n```json { \"type\": \"noRepeatWithin\", \"parameter\": \"word\", \"trials\": 1 } ```",
+      "properties": {
+        "parameter": {
+          "description": "The factor parameter to compare between trials, such as `word`.",
+          "type": "string"
+        },
+        "trials": {
+          "description": "How many trials after a value appears that the same value is not allowed.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": {
+          "const": "noRepeatWithin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "parameter",
+        "trials"
+      ],
+      "type": "object"
     },
     "NumberOption": {
       "additionalProperties": false,
@@ -4908,6 +4969,17 @@
         }
       ],
       "description": "Controls visibility based on another response's answer in the same component. List equality comparisons ignore selection order. Unanswered or conditionally hidden controlling responses never satisfy a condition."
+    },
+    "SequenceConstraint": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/MaxConsecutiveConstraint"
+        },
+        {
+          "$ref": "#/definitions/NoRepeatWithinConstraint"
+        }
+      ],
+      "description": "A rule on the order of trials in a factor block with `\"order\": \"random\"`. Every participant's order satisfies all of the block's constraints."
     },
     "ShortTextResponse": {
       "additionalProperties": false,

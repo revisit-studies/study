@@ -2271,6 +2271,55 @@ export type FactorExpression = FactorCombinationExpression
 /** A named factor definition: explicit levels, ordered levels, or an expression over other factors. */
 export type Factor = FactorValue[] | OrderedFactorValues | FactorExpression;
 
+/**
+ * Limits how many back-to-back trials in a factor block can share the same value of `parameter`, within one participant's order.
+ * Each factor condition counts as one trial, even when it renders several components, and interruptions are ignored.
+ *
+ * ```json
+ * { "type": "maxConsecutive", "parameter": "inkColor", "max": 2 }
+ * ```
+ * With `value`, only runs of that value are limited:
+ * ```json
+ * { "type": "maxConsecutive", "parameter": "congruency", "value": "congruent", "max": 1 }
+ * ```
+ */
+export interface MaxConsecutiveConstraint {
+  type: 'maxConsecutive';
+  /** The factor parameter to compare between trials, such as `inkColor`. */
+  parameter: string;
+  /**
+   * The largest number of back-to-back trials that may share a value.
+   * @asType integer
+   * @minimum 1
+   */
+  max: number;
+  /** When set, only runs of this value are limited. */
+  value?: FactorObjectValue;
+}
+
+/**
+ * Prevents a value of `parameter` from reappearing within the next `trials` trials of a factor block, within one participant's order.
+ * `trials: 1` forbids back-to-back repeats. Each factor condition counts as one trial, and interruptions are ignored.
+ *
+ * ```json
+ * { "type": "noRepeatWithin", "parameter": "word", "trials": 1 }
+ * ```
+ */
+export interface NoRepeatWithinConstraint {
+  type: 'noRepeatWithin';
+  /** The factor parameter to compare between trials, such as `word`. */
+  parameter: string;
+  /**
+   * How many trials after a value appears that the same value is not allowed.
+   * @asType integer
+   * @minimum 1
+   */
+  trials: number;
+}
+
+/** A rule on the order of trials in a factor block with `"order": "random"`. Every participant's order satisfies all of the block's constraints. */
+export type SequenceConstraint = MaxConsecutiveConstraint | NoRepeatWithinConstraint;
+
 /** Materialize components for each condition selected from a factor. */
 export interface FactorBlock {
   type: 'factor';
@@ -2280,6 +2329,8 @@ export interface FactorBlock {
   /** One or more base components materialized for every factor condition. Names may include factor parameter templates. */
   components: string | string[];
   order?: ComponentOrder;
+  /** Rules on the randomized trial order, such as limiting repeats. Requires `"order": "random"` or a factor that samples conditions. */
+  constraints?: SequenceConstraint[];
   interruptions?: InterruptionBlock[];
   skip?: SkipConditions;
   conditional?: boolean;

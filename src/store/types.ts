@@ -284,6 +284,8 @@ export interface Sequence {
   skip: SkipConditions;
   interruptions?: InterruptionBlock[];
   conditional?: boolean;
+  /** How a constrained factor block's order was generated: `uniform` samples evenly from all valid orders, `backtracking` does not. */
+  constraintSampling?: 'uniform' | 'backtracking';
 }
 
 export type FormElementProvenance = {

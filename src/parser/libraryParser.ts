@@ -9,6 +9,7 @@ import {
 import {
   FactorPlanBlock, isDynamicBlock, isFactorBlock, isInheritedComponent,
 } from './utils';
+import { validateFactorBlockConstraints } from './factorConstraints';
 import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { PREFIX } from '../utils/Prefix';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
@@ -1547,10 +1548,18 @@ function compileFactorBlock(
   ));
   let sequenceComponents: ComponentBlock['components'];
   let order = block.order ?? 'fixed';
+  const constraints = block.constraints ?? [];
 
   if (resolution.hasRuntimeOrder || resolution.hasRuntimeSample) {
     if (block.order !== undefined) {
       addFactorError(errors, `Factor block \`${block.id}\` uses runtime factor ordering or sampling and cannot also define \`order\``, '/sequence/');
+    }
+    if (constraints.length > 0) {
+      addFactorError(
+        errors,
+        `Factor block \`${block.id}\` cannot use constraints because its factor is ordered or sampled separately for each participant`,
+        '/sequence/',
+      );
     }
     conditions.forEach((condition) => materializeCondition(condition));
     return {
@@ -1570,7 +1579,36 @@ function compileFactorBlock(
     };
   }
 
-  if (resolution.numSamples === undefined) {
+  const hasConstraintOrder = resolution.numSamples !== undefined || block.order === 'random';
+  if (constraints.length > 0 && !hasConstraintOrder) {
+    addFactorError(
+      errors,
+      `Factor block \`${block.id}\` has constraints but its order is \`${order}\`; constraints require \`"order": "random"\``,
+      '/sequence/',
+    );
+  }
+  const factorConstraints = constraints.length > 0
+    && hasConstraintOrder
+    && validateFactorBlockConstraints(
+      block.id,
+      constraints,
+      conditions,
+      resolution.numSamples ?? conditions.length,
+      errors,
+      warnings,
+    )
+    ? constraints
+    : undefined;
+
+  if (factorConstraints && resolution.numSamples === undefined) {
+    // Each condition stays together as one trial so constraints compare whole conditions.
+    sequenceComponents = conditions.map((condition): FactorPlanBlock => ({
+      type: 'factor-plan',
+      order: 'fixed',
+      components: materializeCondition(condition),
+      condition,
+    }));
+  } else if (resolution.numSamples === undefined) {
     sequenceComponents = conditions.flatMap(materializeCondition);
   } else {
     if (block.order !== undefined) {
@@ -1584,6 +1622,7 @@ function compileFactorBlock(
       type: 'factor-plan',
       order: 'fixed',
       components: materializeCondition(condition),
+      ...(factorConstraints ? { condition } : {}),
     }));
     order = 'random';
   }
@@ -1594,6 +1633,7 @@ function compileFactorBlock(
       order,
       components: sequenceComponents,
       ...(resolution.numSamples !== undefined ? { numSamples: resolution.numSamples } : {}),
+      ...(factorConstraints ? { factorConstraints } : {}),
       ...(block.interruptions !== undefined ? { interruptions: block.interruptions } : {}),
       ...(block.skip !== undefined ? { skip: block.skip } : {}),
       ...(block.conditional !== undefined ? { conditional: block.conditional } : {}),
