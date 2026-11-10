@@ -1,6 +1,7 @@
 import isEqual from 'lodash.isequal';
 import { FactorObjectValue, ParserErrorWarning, SequenceConstraint } from './types';
 import { ConstrainedOrderOptions, generateConstrainedOrder } from '../utils/sequenceConstraints';
+import { parseDatalog } from '../utils/datalog';
 
 type FactorCondition = Record<string, FactorObjectValue>;
 
@@ -35,15 +36,6 @@ function formatValue(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
-export function describeConstraint(constraint: SequenceConstraint): string {
-  if (constraint.type === 'maxConsecutive') {
-    return constraint.value === undefined
-      ? `maxConsecutive ${constraint.max} on \`${constraint.parameter}\``
-      : `maxConsecutive ${constraint.max} on \`${constraint.parameter}\` = \`${formatValue(constraint.value)}\``;
-  }
-  return `noRepeatWithin ${constraint.trials} on \`${constraint.parameter}\``;
-}
-
 function pushConstraintIssue(issues: ParserErrorWarning[], message: string, action: string) {
   issues.push({
     message,
@@ -51,6 +43,53 @@ function pushConstraintIssue(issues: ParserErrorWarning[], message: string, acti
     params: { action },
     category: 'sequence-validation',
   });
+}
+
+export function describeConstraint(constraint: SequenceConstraint): string {
+  if (constraint.type === 'maxConsecutive') {
+    return constraint.value === undefined
+      ? `maxConsecutive ${constraint.max} on \`${constraint.parameter}\``
+      : `maxConsecutive ${constraint.max} on \`${constraint.parameter}\` = \`${formatValue(constraint.value)}\``;
+  }
+  if (constraint.type === 'noRepeatWithin') {
+    return `noRepeatWithin ${constraint.trials} on \`${constraint.parameter}\``;
+  }
+  const text = (Array.isArray(constraint.rule) ? constraint.rule.join(' ') : constraint.rule).replace(/\s+/g, ' ').trim();
+  return `the rule \`${text.length > 80 ? `${text.slice(0, 77)}...` : text}\``;
+}
+
+/** Checks one parameter reference and, optionally, the constant values compared against it. */
+function checkParameterReference(
+  label: string,
+  parameter: string,
+  values: unknown[],
+  conditions: FactorCondition[],
+  parameterNames: string[],
+  errors: ParserErrorWarning[],
+): boolean {
+  if (!parameterNames.includes(parameter)) {
+    const suggestion = closestName(parameter, parameterNames);
+    pushConstraintIssue(
+      errors,
+      `${label} uses parameter \`${parameter}\`, which this block's conditions do not have.${suggestion ? ` Did you mean \`${suggestion}\`?` : ''} Available parameters: ${parameterNames.map((name) => `\`${name}\``).join(', ') || 'none'}`,
+      'Use one of the factor parameters used by this block',
+    );
+    return false;
+  }
+
+  const levels = conditions
+    .map((condition) => condition[parameter])
+    .filter((level, levelIndex, all) => level !== undefined && all.findIndex((other) => isEqual(other, level)) === levelIndex);
+  const missing = values.find((value) => !levels.some((level) => isEqual(level, value)));
+  if (missing !== undefined) {
+    pushConstraintIssue(
+      errors,
+      `${label} refers to value \`${formatValue(missing)}\`, which \`${parameter}\` never takes. Available values: ${levels.map((level) => `\`${formatValue(level)}\``).join(', ')}`,
+      `Use one of the values of \`${parameter}\``,
+    );
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -96,30 +135,23 @@ export function validateFactorBlockConstraints(
 
   constraints.forEach((constraint, index) => {
     const label = `Constraint ${index + 1} (${constraint.type}) on factor block \`${blockId}\``;
-    if (!parameterNames.includes(constraint.parameter)) {
-      valid = false;
-      const suggestion = closestName(constraint.parameter, parameterNames);
-      pushConstraintIssue(
-        errors,
-        `${label} uses parameter \`${constraint.parameter}\`, which this block's conditions do not have.${suggestion ? ` Did you mean \`${suggestion}\`?` : ''} Available parameters: ${parameterNames.map((name) => `\`${name}\``).join(', ') || 'none'}`,
-        'Set parameter to one of the factor parameters used by this block',
-      );
+    if (constraint.type !== 'rule') {
+      const values = constraint.type === 'maxConsecutive' && constraint.value !== undefined ? [constraint.value] : [];
+      valid = checkParameterReference(label, constraint.parameter, values, conditions, parameterNames, errors) && valid;
       return;
     }
 
-    if (constraint.type === 'maxConsecutive' && constraint.value !== undefined) {
-      const levels = conditions
-        .map((condition) => condition[constraint.parameter])
-        .filter((level, levelIndex, all) => level !== undefined && all.findIndex((other) => isEqual(other, level)) === levelIndex);
-      if (!levels.some((level) => isEqual(level, constraint.value))) {
-        valid = false;
-        pushConstraintIssue(
-          errors,
-          `${label} limits value \`${formatValue(constraint.value)}\`, which \`${constraint.parameter}\` never takes. Available values: ${levels.map((level) => `\`${formatValue(level)}\``).join(', ')}`,
-          `Set value to one of the values of \`${constraint.parameter}\`, or remove value to limit every value`,
-        );
-      }
+    const parsed = parseDatalog(constraint.rule);
+    if (parsed.error !== undefined) {
+      valid = false;
+      pushConstraintIssue(errors, `${label} has an invalid rule: ${parsed.error}`, 'Fix the rule syntax; each rule looks like `violation :- val(P, word, V), val(P - 1, inkColor, V).`');
+      return;
     }
+    Object.entries(parsed.program.parameterValues).forEach(([parameter, values]) => {
+      // Rule constants are stored as numbers or canonical keys; strings decode back to their values.
+      const decoded = values.map((value) => (typeof value === 'number' ? value : JSON.parse(value)));
+      valid = checkParameterReference(label, parameter, decoded, conditions, parameterNames, errors) && valid;
+    });
   });
 
   if (!valid) {

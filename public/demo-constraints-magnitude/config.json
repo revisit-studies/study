@@ -1,0 +1,96 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Constraints: Line Length Estimation",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-10-23",
+    "description": "A magnitude estimation study whose trial order limits sequential effects between consecutive judgments.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "University of Toronto"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-constraints-magnitude/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false,
+    "windowEventDebounceTime": 200
+  },
+  "baseComponents": {
+    "lengthTrial": {
+      "type": "markdown",
+      "path": "demo-constraints-magnitude/assets/trial.md",
+      "description": "Line length: {{length}}%",
+      "response": [
+        {
+          "id": "estimate",
+          "prompt": "How long is the line, as a percentage of the frame's width?",
+          "type": "numerical",
+          "location": "belowStimulus",
+          "placeholder": "0-100",
+          "min": 0,
+          "max": 100
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-constraints-magnitude/assets/introduction.md",
+      "response": []
+    }
+  },
+  "factors": {
+    "length": [
+      10,
+      20,
+      30,
+      40,
+      50,
+      60,
+      70,
+      80
+    ]
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      {
+        "type": "factor",
+        "id": "lengthTrials",
+        "factor": "length",
+        "components": "lengthTrial",
+        "order": "random",
+        "constraints": [
+          {
+            "type": "rule",
+            "rule": "violation :- val(P, length, A), val(P - 1, length, B), A - B < 20, B - A < 20."
+          },
+          {
+            "type": "rule",
+            "rule": [
+              "violation :- val(P, length, A), val(P - 1, length, B), val(P - 2, length, C), A > B, B > C.",
+              "violation :- val(P, length, A), val(P - 1, length, B), val(P - 2, length, C), A < B, B < C."
+            ]
+          },
+          {
+            "type": "rule",
+            "rule": [
+              "seenShort(P) :- val(P, length, _), val(Q, length, S), S <= 30, Q < P.",
+              "violation :- val(P, length, L), L >= 70, not seenShort(P)."
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

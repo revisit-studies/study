@@ -1,4 +1,7 @@
-import { SequenceConstraint } from '../parser/types';
+import { RuleConstraint, SequenceConstraint } from '../parser/types';
+import {
+  canonicalKey, DatalogChecker, DatalogProgram, datalogViolates, parseDatalog,
+} from './datalog';
 
 type TrialParameters = Record<string, unknown> | undefined;
 
@@ -24,7 +27,7 @@ const DEFAULT_MAX_BACKTRACKING_STEPS = 100_000;
 
 /** A constraint whose parameter and value are replaced by indices and keys for fast comparison. */
 type KeyedConstraint = {
-  type: SequenceConstraint['type'];
+  type: 'maxConsecutive' | 'noRepeatWithin';
   parameterIndex: number;
   limit: number;
   valueKey?: string;
@@ -33,21 +36,35 @@ type KeyedConstraint = {
 /** Each trial's constrained values as canonical keys, or null when the trial lacks the parameter. */
 type KeyedTrial = (string | null)[];
 
-/** Serializes a value so that deep-equal values, including objects with reordered keys, share a key. */
-function canonicalKey(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalKey).join(',')}]`;
-  }
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalKey(record[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
+type NamedConstraint = Exclude<SequenceConstraint, RuleConstraint>;
 
-function keyConstraints(constraints: SequenceConstraint[]) {
-  const parameterNames = [...new Set(constraints.map((constraint) => constraint.parameter))];
-  const keyed = constraints.map((constraint): KeyedConstraint => ({
+const parsedRules = new WeakMap<RuleConstraint, DatalogProgram>();
+
+/**
+ * Splits constraints into named ones, checked with fast key comparisons, and rule constraints,
+ * checked by evaluating their Datalog program on the order so far.
+ */
+function prepareConstraints(constraints: SequenceConstraint[], trials: TrialParameters[]) {
+  const named = constraints.filter((constraint): constraint is NamedConstraint => constraint.type !== 'rule');
+  const programs = constraints
+    .filter((constraint): constraint is RuleConstraint => constraint.type === 'rule')
+    .map((constraint) => {
+      // Every participant's order uses the same constraint objects, so each rule is parsed once.
+      const cached = parsedRules.get(constraint);
+      if (cached) return cached;
+      const parsed = parseDatalog(constraint.rule);
+      if (parsed.error !== undefined) {
+        throw new Error(`Invalid rule constraint: ${parsed.error}`);
+      }
+      parsedRules.set(constraint, parsed.program);
+      return parsed.program;
+    });
+  const ruleParameters = programs.some((program) => program.parameters === 'all')
+    ? trials.flatMap((trial) => Object.keys(trial ?? {}))
+    : programs.flatMap((program) => program.parameters as string[]);
+  // Every parameter a constraint can see goes into the key, so trials with equal keys are interchangeable.
+  const parameterNames = [...new Set([...named.map((constraint) => constraint.parameter), ...ruleParameters])];
+  const keyed = named.map((constraint): KeyedConstraint => ({
     type: constraint.type,
     parameterIndex: parameterNames.indexOf(constraint.parameter),
     limit: constraint.type === 'maxConsecutive' ? constraint.max : constraint.trials,
@@ -56,7 +73,7 @@ function keyConstraints(constraints: SequenceConstraint[]) {
   const keyTrial = (trial: TrialParameters): KeyedTrial => parameterNames.map((name) => (
     trial?.[name] === undefined ? null : canonicalKey(trial[name])
   ));
-  return { keyed, keyTrial };
+  return { keyed, programs, keyTrial };
 }
 
 function shuffledIndices(length: number): number[] {
@@ -102,10 +119,14 @@ function satisfiesKeyed(trials: KeyedTrial[], constraints: KeyedConstraint[]): b
   return trials.every((_, index) => !violatesAt(trials, index, constraints));
 }
 
+function rulesViolate(programs: DatalogProgram[], trials: TrialParameters[]): boolean {
+  return programs.some((program) => datalogViolates(program, trials));
+}
+
 /** Checks a complete trial order against every constraint. */
 export function satisfiesConstraints(trials: TrialParameters[], constraints: SequenceConstraint[]): boolean {
-  const { keyed, keyTrial } = keyConstraints(constraints);
-  return satisfiesKeyed(trials.map(keyTrial), keyed);
+  const { keyed, programs, keyTrial } = prepareConstraints(constraints, trials);
+  return satisfiesKeyed(trials.map(keyTrial), keyed) && !rulesViolate(programs, trials);
 }
 
 /**
@@ -121,8 +142,9 @@ export function generateConstrainedOrder<T>(
   options: ConstrainedOrderOptions = {},
 ): ConstrainedOrderResult<T> {
   const targetLength = Math.min(length, items.length);
-  const { keyed, keyTrial } = keyConstraints(constraints);
-  const trials = items.map((item) => keyTrial(getParameters(item)));
+  const parameters = items.map(getParameters);
+  const { keyed, programs, keyTrial } = prepareConstraints(constraints, parameters);
+  const trials = parameters.map(keyTrial);
   const rejectionAttempts = options.rejectionAttempts ?? DEFAULT_REJECTION_ATTEMPTS;
   const maxBacktrackingSteps = options.maxBacktrackingSteps ?? DEFAULT_MAX_BACKTRACKING_STEPS;
 
@@ -130,9 +152,19 @@ export function generateConstrainedOrder<T>(
     return { status: 'found', order: shuffledIndices(items.length).slice(0, targetLength).map((index) => items[index]), method: 'uniform' };
   }
 
+  const checkers = programs.map((program) => new DatalogChecker(program, targetLength));
+  // Checks an order trial by trial, stopping at the first trial that breaks a rule.
+  const rulesHold = (indices: number[]) => {
+    checkers.forEach((checker) => checker.clear());
+    return indices.every((index) => {
+      checkers.forEach((checker) => checker.push(parameters[index]));
+      return !checkers.some((checker) => checker.violates());
+    });
+  };
+
   for (let attempt = 0; attempt < rejectionAttempts; attempt += 1) {
     const indices = shuffledIndices(items.length).slice(0, targetLength);
-    if (satisfiesKeyed(indices.map((index) => trials[index]), keyed)) {
+    if (satisfiesKeyed(indices.map((index) => trials[index]), keyed) && rulesHold(indices)) {
       return { status: 'found', order: indices.map((index) => items[index]), method: 'uniform' };
     }
   }
@@ -161,7 +193,9 @@ export function generateConstrainedOrder<T>(
         }
 
         chosenTrials.push(trials[index]);
-        if (!violatesAt(chosenTrials, chosenTrials.length - 1, keyed)) {
+        checkers.forEach((checker) => checker.push(parameters[index]));
+        // A rule violation on a partial order holds for every way of finishing it, so the branch can be dropped.
+        if (!violatesAt(chosenTrials, chosenTrials.length - 1, keyed) && !checkers.some((checker) => checker.violates())) {
           used[index] = true;
           chosen.push(index);
           const result = search();
@@ -172,6 +206,7 @@ export function generateConstrainedOrder<T>(
           used[index] = false;
         }
         chosenTrials.pop();
+        checkers.forEach((checker) => checker.pop());
       }
     }
     return 'impossible';
@@ -184,6 +219,7 @@ export function generateConstrainedOrder<T>(
     used.fill(false);
     chosen.length = 0;
     chosenTrials.length = 0;
+    checkers.forEach((checker) => checker.clear());
     stepLimit = Math.min(maxBacktrackingSteps, steps + restartBudget);
     status = search();
     restartBudget *= 2;

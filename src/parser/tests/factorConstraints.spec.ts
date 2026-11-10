@@ -82,7 +82,7 @@ describe('validateFactorBlockConstraints', () => {
       type: 'maxConsecutive', parameter: 'word', value: 'PURPLE', max: 1,
     }], conditions, 2, errors);
 
-    expect(errors[0].message).toContain('limits value `PURPLE`, which `word` never takes. Available values: `RED`, `BLUE`');
+    expect(errors[0].message).toContain('refers to value `PURPLE`, which `word` never takes. Available values: `RED`, `BLUE`');
   });
 
   test('names the constraint to relax when no order is possible', () => {
@@ -100,6 +100,53 @@ describe('validateFactorBlockConstraints', () => {
     expect(errors[0].message).toBe(
       'No trial order for factor block `block` satisfies all of its constraints. Relaxing noRepeatWithin 2 on `word` would make an order possible.',
     );
+  });
+});
+
+describe('validateFactorBlockConstraints rule constraints', () => {
+  const conditions = [
+    { word: 'RED', inkColor: 'BLUE' },
+    { word: 'BLUE', inkColor: 'RED' },
+    { word: 'GREEN', inkColor: 'RED' },
+  ];
+
+  function ruleErrors(rule: string | string[]) {
+    const errors: ParserErrorWarning[] = [];
+    validateFactorBlockConstraints('block', [{ type: 'rule', rule }], conditions, 3, errors);
+    return errors.map((error) => error.message);
+  }
+
+  test('accepts a valid rule', () => {
+    expect(ruleErrors('violation :- val(P, word, V), val(P - 1, inkColor, V).')).toEqual([]);
+  });
+
+  test('reports syntax errors with the constraint number', () => {
+    expect(ruleErrors('violation :- val(P, word, V)')).toEqual([
+      'Constraint 1 (rule) on factor block `block` has an invalid rule: Unexpected end of rule; rules end with `.`',
+    ]);
+  });
+
+  test('suggests the closest parameter name used in a rule', () => {
+    expect(ruleErrors('violation :- val(P, inkcolour, V), val(P - 1, word, V).')[0]).toContain(
+      'uses parameter `inkcolour`, which this block\'s conditions do not have. Did you mean `inkColor`?',
+    );
+  });
+
+  test('rejects values a parameter never takes', () => {
+    expect(ruleErrors('violation :- val(1, word, "PURPLE").')[0]).toContain(
+      'refers to value `PURPLE`, which `word` never takes. Available values: `RED`, `BLUE`, `GREEN`',
+    );
+  });
+
+  test('checks parameters and values inside counts and not', () => {
+    expect(ruleErrors('violation :- #count { P : val(P, word, "PURPLE") } > 1.')[0]).toContain('refers to value `PURPLE`, which `word` never takes');
+    expect(ruleErrors('violation :- val(P, word, "RED"), not val(P - 1, inkcolour, "BLUE").')[0]).toContain('Did you mean `inkColor`?');
+  });
+
+  test('names a rule that makes the design impossible', () => {
+    expect(ruleErrors('violation :- val(P, word, V), P > 2.')).toEqual([
+      'No trial order for factor block `block` satisfies all of its constraints. Relaxing the rule `violation :- val(P, word, V), P > 2.` would make an order possible.',
+    ]);
   });
 });
 
@@ -213,6 +260,20 @@ describe('factor block constraints', () => {
     expect(errors.map((error) => error.message)).toContain(
       'Factor block `stroopTrials` cannot use constraints because its factor is ordered or sampled separately for each participant',
     );
+  });
+
+  test('generates participant orders that satisfy a rule constraint', () => {
+    const ruleConstraints: SequenceConstraint[] = [
+      { type: 'noRepeatWithin', parameter: 'word', trials: 1 },
+      { type: 'rule', rule: 'violation :- val(P, word, V), val(P - 1, inkColor, V).' },
+    ];
+    const { errors, config } = compile(constraintConfig({ constraints: ruleConstraints }));
+    expect(errors).toEqual([]);
+
+    generateSequenceArray(config).forEach((sequence) => {
+      const componentIds = getSequenceFlatMap(sequence).filter((componentId) => componentId !== 'end');
+      expect(satisfiesConstraints(trialParameters(config, componentIds), ruleConstraints)).toBe(true);
+    });
   });
 
   test('reports impossible constraints at parse time', () => {

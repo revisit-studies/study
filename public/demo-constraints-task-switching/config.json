@@ -1,0 +1,117 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Constraints: Task Switching",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-10-23",
+    "description": "A cued task-switching study whose trial order balances task switches against task repeats.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "University of Toronto"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-constraints-task-switching/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false,
+    "windowEventDebounceTime": 200
+  },
+  "baseComponents": {
+    "switchTrial": {
+      "type": "markdown",
+      "path": "demo-constraints-task-switching/assets/trial.md",
+      "description": "Task: {{task}}; stimulus: {{color}} {{shape}}",
+      "response": [
+        {
+          "id": "answer",
+          "prompt": "Your answer",
+          "type": "buttons",
+          "location": "belowStimulus",
+          "options": [
+            "Red",
+            "Blue",
+            "Circle",
+            "Square"
+          ]
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-constraints-task-switching/assets/introduction.md",
+      "response": []
+    }
+  },
+  "factors": {
+    "task": [
+      "color",
+      "shape"
+    ],
+    "shape": [
+      {
+        "shape": "circle",
+        "glyph": "\u25cf"
+      },
+      {
+        "shape": "square",
+        "glyph": "\u25a0"
+      }
+    ],
+    "color": [
+      "red",
+      "blue"
+    ],
+    "switchTrials": {
+      "action": "cross",
+      "factors": [
+        "task",
+        "shape",
+        "color"
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      {
+        "type": "factor",
+        "id": "switchTrials",
+        "factor": "switchTrials",
+        "components": "switchTrial",
+        "order": "random",
+        "constraints": [
+          {
+            "type": "maxConsecutive",
+            "parameter": "task",
+            "max": 3
+          },
+          {
+            "type": "rule",
+            "rule": [
+              "% A switch trial uses a different task than the trial before it; a repeat uses the same one.",
+              "switch(P) :- val(P, task, X), val(P - 1, task, Y), X != Y.",
+              "repeat(P) :- val(P, task, X), val(P - 1, task, X).",
+              "% Switches and repeats may differ by at most one.",
+              "violation :- #count { P : switch(P) } - #count { P : repeat(P) } > 1.",
+              "violation :- #count { P : repeat(P) } - #count { P : switch(P) } > 1."
+            ]
+          },
+          {
+            "type": "rule",
+            "rule": "violation :- val(P, shape, S), val(P, color, C), val(P - 1, shape, S), val(P - 1, color, C)."
+          }
+        ]
+      }
+    ]
+  }
+}

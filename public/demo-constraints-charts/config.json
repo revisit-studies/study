@@ -1,0 +1,159 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Constraints: Bar vs. Pie Charts",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-10-23",
+    "description": "A Cleveland and McGill style ratio judgment study whose trial order balances chart types across the two halves of the study.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "University of Toronto"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-constraints-charts/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": true,
+    "windowEventDebounceTime": 200
+  },
+  "baseComponents": {
+    "ratioTrial": {
+      "type": "react-component",
+      "path": "example-cleveland/assets/{{component}}.tsx",
+      "description": "{{chart}} chart; true ratio {{ratio}}",
+      "instruction": "Two values are marked with dots.\n\nWhat percentage do you believe the smaller value represents relative to the larger value?",
+      "instructionLocation": "sidebar",
+      "nextButtonLocation": "sidebar",
+      "parameters": {
+        "data": [
+          {
+            "name": "A",
+            "value": "30"
+          },
+          {
+            "name": "B",
+            "value": "40"
+          },
+          {
+            "name": "C",
+            "value": "50"
+          },
+          {
+            "name": "D",
+            "value": "40"
+          },
+          {
+            "name": "E",
+            "value": "60"
+          }
+        ]
+      },
+      "response": [
+        {
+          "id": "ratio",
+          "prompt": "Answer:",
+          "location": "sidebar",
+          "type": "numerical",
+          "placeholder": "0-100",
+          "min": 0,
+          "max": 100
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-constraints-charts/assets/introduction.md",
+      "response": []
+    }
+  },
+  "factors": {
+    "chart": [
+      {
+        "chart": "bar",
+        "component": "BarChart"
+      },
+      {
+        "chart": "pie",
+        "component": "PieChart"
+      }
+    ],
+    "comparison": [
+      {
+        "comparison": "B-E",
+        "selectedIndices": [
+          1,
+          4
+        ],
+        "ratio": 67
+      },
+      {
+        "comparison": "A-C",
+        "selectedIndices": [
+          0,
+          2
+        ],
+        "ratio": 60
+      },
+      {
+        "comparison": "A-E",
+        "selectedIndices": [
+          0,
+          4
+        ],
+        "ratio": 50
+      },
+      {
+        "comparison": "B-C",
+        "selectedIndices": [
+          1,
+          2
+        ],
+        "ratio": 80
+      }
+    ],
+    "ratioTrials": {
+      "action": "cross",
+      "factors": [
+        "chart",
+        "comparison"
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      {
+        "type": "factor",
+        "id": "ratioTrials",
+        "factor": "ratioTrials",
+        "components": "ratioTrial",
+        "order": "random",
+        "constraints": [
+          {
+            "type": "noRepeatWithin",
+            "parameter": "comparison",
+            "trials": 1
+          },
+          {
+            "type": "rule",
+            "rule": "violation :- val(1, chart, \"pie\")."
+          },
+          {
+            "type": "rule",
+            "rule": "violation :- #count { P : val(P, chart, \"pie\"), P <= 4 } != 2."
+          }
+        ]
+      }
+    ]
+  }
+}

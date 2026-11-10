@@ -2317,8 +2317,50 @@ export interface NoRepeatWithinConstraint {
   trials: number;
 }
 
+/**
+ * A custom constraint written as Datalog rules, for orders the named constraints cannot express.
+ * Each trial is described by facts `val(Position, Parameter, Value)`, with positions starting at 1.
+ * Rules that conclude `violation` describe forbidden patterns; an order is valid when no `violation` rule matches.
+ *
+ * Names starting with an uppercase letter or `_` are variables; quote values such as `"RED"`.
+ * Bodies may use `,` (and), comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`), and `+`/`-` arithmetic. Rules may define
+ * helper predicates for use in other rules.
+ *
+ * - `not atom` holds when no matching fact exists, e.g. `not val(P - 1, inkColor, "GREEN")`; `_` inside it matches anything.
+ * - `#count { P : body }` counts the positions `P` where the body holds, and can be compared with a number or another count.
+ *   Counts are only allowed in `violation` rules.
+ *
+ * Orders are checked while they are built, so a partial order is only rejected once no way of finishing it could satisfy
+ * the rule; `not` and counts are therefore most efficient when they look at earlier positions, such as `P - 1` or `Q < P`.
+ *
+ * ```json
+ * {
+ *   "type": "rule",
+ *   "rule": "violation :- val(P, word, V), val(P - 1, inkColor, V)."
+ * }
+ * ```
+ * This forbids a trial whose word matches the previous trial's ink color.
+ *
+ * ```json
+ * {
+ *   "type": "rule",
+ *   "rule": [
+ *     "switch(P) :- val(P, task, X), val(P - 1, task, Y), X != Y.",
+ *     "repeat(P) :- val(P, task, X), val(P - 1, task, X).",
+ *     "violation :- #count { P : switch(P) } != #count { P : repeat(P) }."
+ *   ]
+ * }
+ * ```
+ * This requires as many task switches as task repeats.
+ */
+export interface RuleConstraint {
+  type: 'rule';
+  /** One or more Datalog rules, each ending with `.`. Use an array to keep rules on separate lines. */
+  rule: string | string[];
+}
+
 /** A rule on the order of trials in a factor block with `"order": "random"`. Every participant's order satisfies all of the block's constraints. */
-export type SequenceConstraint = MaxConsecutiveConstraint | NoRepeatWithinConstraint;
+export type SequenceConstraint = MaxConsecutiveConstraint | NoRepeatWithinConstraint | RuleConstraint;
 
 /** Materialize components for each condition selected from a factor. */
 export interface FactorBlock {

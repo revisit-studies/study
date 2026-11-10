@@ -10,6 +10,10 @@
       "description": "These studies demonstrate the factors configuration language and its participant-level scheduling behavior."
     },
     {
+      "label": "Constraints Demo",
+      "description": "These studies demonstrate trial-order constraints: named constraints such as `maxConsecutive` and `noRepeatWithin`, and custom Datalog `rule` constraints with counts and `not`."
+    },
+    {
       "label": "Example Studies",
       "description": "These are full studies that demonstrate the capabilities of the reVISit platform."
     },
@@ -61,6 +65,10 @@
     "demo-upset",
     "demo-choropleth-map",
     "incentives-corr",
+    "demo-constraints-task-switching",
+    "demo-constraints-n-back",
+    "demo-constraints-charts",
+    "demo-constraints-magnitude",
     "example-brush-interactions",
     "example-cleveland",
     "example-llm-chatbot",
@@ -448,6 +456,22 @@
     "test-global-store-failures": {
       "tab": "Tests",
       "path": "test-global-store-failures/config.json"
+    },
+    "demo-constraints-task-switching": {
+      "tab": "Constraints Demo",
+      "path": "demo-constraints-task-switching/config.json"
+    },
+    "demo-constraints-n-back": {
+      "tab": "Constraints Demo",
+      "path": "demo-constraints-n-back/config.json"
+    },
+    "demo-constraints-charts": {
+      "tab": "Constraints Demo",
+      "path": "demo-constraints-charts/config.json"
+    },
+    "demo-constraints-magnitude": {
+      "tab": "Constraints Demo",
+      "path": "demo-constraints-magnitude/config.json"
     }
   }
 }

@@ -1,0 +1,96 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Constraints: 2-Back Memory",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-10-23",
+    "description": "A 2-back working-memory task whose trial order guarantees a controlled number of targets and no 1-back lures.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "University of Toronto"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-constraints-n-back/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false,
+    "windowEventDebounceTime": 200
+  },
+  "baseComponents": {
+    "letterTrial": {
+      "type": "markdown",
+      "path": "demo-constraints-n-back/assets/trial.md",
+      "description": "Letter: {{letter}}",
+      "response": [
+        {
+          "id": "match",
+          "prompt": "Is this the same letter as two letters ago?",
+          "type": "buttons",
+          "location": "belowStimulus",
+          "options": [
+            "Match",
+            "No match"
+          ]
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-constraints-n-back/assets/introduction.md",
+      "response": []
+    }
+  },
+  "factors": {
+    "letter": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "letterTrials": {
+      "action": "repeat",
+      "factors": [
+        "letter"
+      ],
+      "numRepeats": 2
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      {
+        "type": "factor",
+        "id": "letterTrials",
+        "factor": "letterTrials",
+        "components": "letterTrial",
+        "order": "random",
+        "constraints": [
+          {
+            "type": "noRepeatWithin",
+            "parameter": "letter",
+            "trials": 1
+          },
+          {
+            "type": "rule",
+            "rule": [
+              "% A target is a letter that matches the letter two trials back.",
+              "target(P) :- val(P, letter, L), val(P - 2, letter, L).",
+              "violation :- #count { P : target(P) } < 2.",
+              "violation :- #count { P : target(P) } > 3."
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
