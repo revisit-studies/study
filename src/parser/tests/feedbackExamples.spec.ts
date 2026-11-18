@@ -20,7 +20,7 @@ test('registers the feedback study in the global Snippets list', () => {
   const global = parseGlobalConfig(readConfig('global.json'));
   expect(global.configsList).toContain('demo-answer-feedback');
   expect(global.configs['demo-answer-feedback']).toEqual({
-    tab: 'Snippets', group: 'Responses and Feedback', path: 'demo-answer-feedback/config.json',
+    tab: 'Snippets', group: 'Responses and Feedback', path: 'demo-answer-feedback/config.json', allowSessionReset: true,
   });
 });
 

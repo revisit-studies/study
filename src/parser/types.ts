@@ -79,6 +79,8 @@ export interface GlobalConfig {
       tab?: string;
       /** The exact label of a group defined on this study's tab. Ungrouped studies in a grouped tab appear in a trailing "Other" group. */
       group?: string;
+      /** When true, the startup error screen offers a "Start a new session" button that discards this browser's stored participant session and starts a fresh one. Intended for demo studies, where losing an unfinished session is harmless. Defaults to false. */
+      allowSessionReset?: boolean;
     };
   };
   /** A required property that is used to generate the list of available studies in the UI. This list is displayed on the landing page when running the app. */

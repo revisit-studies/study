@@ -208,7 +208,8 @@
     "demo-html": {
       "tab": "Snippets",
       "group": "Stimuli",
-      "path": "demo-html/config.json"
+      "path": "demo-html/config.json",
+      "allowSessionReset": true
     },
     "test-factors": {
       "tab": "Snippets",
@@ -225,32 +226,38 @@
     "demo-stroop-factors": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-factors/config.json"
+      "path": "demo-stroop-factors/config.json",
+      "allowSessionReset": true
     },
     "demo-stroop-html-factors": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-html-factors/config.json"
+      "path": "demo-stroop-html-factors/config.json",
+      "allowSessionReset": true
     },
     "demo-ffl-study": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-ffl-study/config.json"
+      "path": "demo-ffl-study/config.json",
+      "allowSessionReset": true
     },
     "demo-dsf-study": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-dsf-study/config.json"
+      "path": "demo-dsf-study/config.json",
+      "allowSessionReset": true
     },
     "demo-calvi-study": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-calvi-study/config.json"
+      "path": "demo-calvi-study/config.json",
+      "allowSessionReset": true
     },
     "demo-screen-recording": {
       "tab": "Snippets",
       "group": "Recording and Input Devices",
-      "path": "demo-screen-recording/config.json"
+      "path": "demo-screen-recording/config.json",
+      "allowSessionReset": true
     },
     "demo-entire-screen-recording": {
       "tab": "Snippets",
@@ -259,111 +266,133 @@
     },
     "demo-gamepad": {
       "tab": "Playground",
-      "path": "demo-gamepad/config.json"
+      "path": "demo-gamepad/config.json",
+      "allowSessionReset": true
     },
     "demo-html-input": {
       "tab": "Snippets",
       "group": "Data and Templating",
-      "path": "demo-html-input/config.json"
+      "path": "demo-html-input/config.json",
+      "allowSessionReset": true
     },
     "demo-templating": {
       "tab": "Snippets",
       "group": "Data and Templating",
-      "path": "demo-templating/config.json"
+      "path": "demo-templating/config.json",
+      "allowSessionReset": true
     },
     "demo-form-elements": {
       "tab": "Snippets",
       "group": "Responses and Feedback",
-      "path": "demo-form-elements/config.json"
+      "path": "demo-form-elements/config.json",
+      "allowSessionReset": true
     },
     "demo-dark-mode": {
       "tab": "Snippets",
       "group": "Appearance",
-      "path": "demo-dark-mode/config.json"
+      "path": "demo-dark-mode/config.json",
+      "allowSessionReset": true
     },
     "demo-answer-feedback": {
       "tab": "Snippets",
       "group": "Responses and Feedback",
-      "path": "demo-answer-feedback/config.json"
+      "path": "demo-answer-feedback/config.json",
+      "allowSessionReset": true
     },
     "demo-training": {
       "tab": "Snippets",
       "group": "Responses and Feedback",
-      "path": "demo-training/config.json"
+      "path": "demo-training/config.json",
+      "allowSessionReset": true
     },
     "demo-upset": {
       "tab": "Snippets",
       "group": "Stimuli",
-      "path": "demo-upset/config.json"
+      "path": "demo-upset/config.json",
+      "allowSessionReset": true
     },
     "demo-video": {
       "tab": "Snippets",
       "group": "Stimuli",
-      "path": "demo-video/config.json"
+      "path": "demo-video/config.json",
+      "allowSessionReset": true
     },
     "demo-dynamic": {
       "tab": "Snippets",
       "group": "Study Flow",
-      "path": "demo-dynamic/config.json"
+      "path": "demo-dynamic/config.json",
+      "allowSessionReset": true
     },
     "demo-condition": {
       "tab": "Snippets",
       "group": "Study Flow",
-      "path": "demo-condition/config.json"
+      "path": "demo-condition/config.json",
+      "allowSessionReset": true
     },
     "demo-html-trrack": {
       "tab": "Snippets",
       "group": "Provenance Tracking",
-      "path": "demo-html-trrack/config.json"
+      "path": "demo-html-trrack/config.json",
+      "allowSessionReset": true
     },
     "demo-svelte-trrack": {
       "tab": "Snippets",
       "group": "Provenance Tracking",
-      "path": "demo-svelte-trrack/config.json"
+      "path": "demo-svelte-trrack/config.json",
+      "allowSessionReset": true
     },
     "demo-react-trrack": {
       "tab": "Snippets",
       "group": "Provenance Tracking",
-      "path": "demo-react-trrack/config.json"
+      "path": "demo-react-trrack/config.json",
+      "allowSessionReset": true
     },
     "demo-codemirror": {
       "tab": "Playground",
-      "path": "demo-codemirror/config.json"
+      "path": "demo-codemirror/config.json",
+      "allowSessionReset": true
     },
     "demo-image": {
       "tab": "Snippets",
       "group": "Stimuli",
-      "path": "demo-image/config.json"
+      "path": "demo-image/config.json",
+      "allowSessionReset": true
     },
     "demo-style": {
       "tab": "Snippets",
       "group": "Appearance",
-      "path": "demo-style/config.json"
+      "path": "demo-style/config.json",
+      "allowSessionReset": true
     },
     "demo-vega": {
       "tab": "Snippets",
       "group": "Stimuli",
-      "path": "demo-vega/config.json"
+      "path": "demo-vega/config.json",
+      "allowSessionReset": true
     },
     "demo-yaml": {
       "tab": "Snippets",
       "group": "Data and Templating",
-      "path": "demo-yaml/config.yaml"
+      "path": "demo-yaml/config.yaml",
+      "allowSessionReset": true
     },
     "demo-ranking-widget": {
       "tab": "Snippets",
       "group": "Responses and Feedback",
-      "path": "demo-ranking-widget/config.json"
+      "path": "demo-ranking-widget/config.json",
+      "allowSessionReset": true
     },
     "demo-choropleth-map": {
       "tab": "Snippets",
       "group": "Provenance Tracking",
-      "path": "demo-choropleth-map/config.json"
+      "path": "demo-choropleth-map/config.json",
+      "allowSessionReset": true
     },
     "incentives-corr": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "incentives-corr/config.json"
+      "path": "incentives-corr/config.json",
+      "allowSessionReset": true
     },
     "example-llm-chatbot": {
       "tab": "Playground",
