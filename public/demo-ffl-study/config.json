@@ -3,10 +3,14 @@
   "studyMetadata": {
     "title": "FFL Formula Authoring Study (Section 6 Demo)",
     "version": "pilot",
-    "authors": ["The reVISit Team"],
+    "authors": [
+      "The reVISit Team"
+    ],
     "date": "2026-08-20",
     "description": "A factors-based reconstruction of the controlled FFL-versus-LaTeX authoring study in Section 6 of Wu et al. (UIST 2023). Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
-    "organizations": ["University of Utah"]
+    "organizations": [
+      "University of Utah"
+    ]
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -19,19 +23,43 @@
     "studyEndMsg": "Thank you for completing the formula authoring study demo."
   },
   "factors": {
-    "taskOrder": { "values": ["1", "2"], "order": "random" },
-    "interfaceOrder": { "values": ["FFL", "LaTeX"], "order": "random" },
+    "taskOrder": {
+      "values": [
+        "1",
+        "2"
+      ],
+      "order": "random"
+    },
+    "interfaceOrder": {
+      "values": [
+        "FFL",
+        "LaTeX"
+      ],
+      "order": "random"
+    },
     "taskInterfaceOrder": {
       "action": "zip",
-      "factors": ["taskOrder", "interfaceOrder"]
+      "factors": [
+        "taskOrder",
+        "interfaceOrder"
+      ]
     },
     "taskType": [
-      { "taskType": "C", "taskKind": "creation" },
-      { "taskType": "E", "taskKind": "editing" }
+      {
+        "taskType": "C",
+        "taskKind": "creation"
+      },
+      {
+        "taskType": "E",
+        "taskKind": "editing"
+      }
     ],
     "scheduledTasks": {
       "action": "cross",
-      "factors": ["taskType", "taskInterfaceOrder"]
+      "factors": [
+        "taskType",
+        "taskInterfaceOrder"
+      ]
     }
   },
   "baseComponents": {
@@ -179,7 +207,10 @@
         "type": "factor",
         "id": "scheduledTasks",
         "factor": "scheduledTasks",
-        "components": ["authoringTask", "taskReflection"]
+        "components": [
+          "authoringTask",
+          "taskReflection"
+        ]
       },
       "exploratoryTask",
       "retrospective"

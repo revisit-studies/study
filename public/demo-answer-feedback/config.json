@@ -214,7 +214,7 @@
             "D"
           ]
         },
-        { 
+        {
           "id": "checkbox-multiple",
           "type": "checkbox",
           "prompt": "What is the square root of 16?",
@@ -320,11 +320,27 @@
         {
           "id": "checkbox-matrix",
           "answer": [
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail", "Is taller than a human"],
-            ["Has wings", "Has tail"]
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail",
+              "Is taller than a human"
+            ],
+            [
+              "Has wings",
+              "Has tail"
+            ]
           ],
           "feedback": {
             "correctText": "All five rows match the accepted traits.",

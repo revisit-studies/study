@@ -3,10 +3,14 @@
   "studyMetadata": {
     "title": "Textual Data Serialization Format Usability (Section 4 Demo)",
     "version": "pilot",
-    "authors": ["The reVISit Team"],
+    "authors": [
+      "The reVISit Team"
+    ],
     "date": "2026-08-20",
     "description": "A factors-based adaptation of the Section 4 crowd-work study from He, Cutler, and McNutt (2026). Each participant completes CONFIG and TABULAR task sets in distinct serialization formats. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
-    "organizations": ["University of Utah"]
+    "organizations": [
+      "University of Utah"
+    ]
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -29,18 +33,26 @@
       "XML"
     ],
     "dataContext": {
-      "values": ["config", "tabular"],
+      "values": [
+        "config",
+        "tabular"
+      ],
       "order": "random"
     },
     "assignedFormats": {
       "action": "sample",
       "samplingStrategy": "withoutReplacement",
-      "factors": ["serializationFormat"],
+      "factors": [
+        "serializationFormat"
+      ],
       "numSamples": 2
     },
     "contextFormatAssignments": {
       "action": "zip",
-      "factors": ["dataContext", "assignedFormats"]
+      "factors": [
+        "dataContext",
+        "assignedFormats"
+      ]
     }
   },
   "baseComponents": {
@@ -100,8 +112,14 @@
           "location": "belowStimulus",
           "prompt": "Do you consent to continue?",
           "options": [
-            { "label": "Yes", "value": "yes" },
-            { "label": "No", "value": "no" }
+            {
+              "label": "Yes",
+              "value": "yes"
+            },
+            {
+              "label": "No",
+              "value": "no"
+            }
           ],
           "required": true,
           "requiredValue": "yes"
@@ -131,7 +149,11 @@
         "type": "factor",
         "id": "contextFormatAssignments",
         "factor": "contextFormatAssignments",
-        "components": ["reading", "authoring", "modifying"]
+        "components": [
+          "reading",
+          "authoring",
+          "modifying"
+        ]
       },
       "reflection"
     ]

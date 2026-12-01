@@ -10,6 +10,10 @@ Tech Stack
 - React Router for routing
 - ESLint and the Airbnb style guide for code quality
 
+- Format changed `public/**/config.json` files with `./autoformat.sh <path>`; omit the path to format all study configs. It expands arrays and objects to the repository's multiline JSON style.
+- VS Code's built-in JSONC formatter formats `public/**/config.json` files on save. Install the recommended ESLint extension to apply ESLint auto-fixes to source files on save.
+- ESLint only applies safe automatic fixes. Resolve any remaining lint errors manually and run `yarn lint`.
+
 Purpose
 The ReVISit project aims to create a robust platform for conducting and analyzing user studies focused on interactive data visualization tools. By leveraging modern web technologies and state management solutions, ReVISit provides researchers with the necessary tools to design, deploy, and evaluate visualization interfaces effectively.
 

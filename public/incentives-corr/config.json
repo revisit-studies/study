@@ -26,19 +26,71 @@
     "studyEndAutoRedirectDelay": 10000
   },
   "factors": {
-    "incentive": ["base", "inc"],
-    "vis": ["pcp", "scatter"],
-    "r1": [0.3, 0.4, 0.5, 0.6, 0.7],
-    "delta": [0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.12, 0.14, 0.18, 0.22, 0.26],
-    "r1Training": [0.3, 0.9, 0.6, 0.6, 0.3, 0.5, 0.9, 0.6, 0.99],
-    "r2Training": [0.7, 0.6, 0.3, 0.9, 0.1, 0.3, 0.8, 0.7, 0.9],
+    "incentive": [
+      "base",
+      "inc"
+    ],
+    "vis": [
+      "pcp",
+      "scatter"
+    ],
+    "r1": [
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7
+    ],
+    "delta": [
+      0.03,
+      0.04,
+      0.05,
+      0.06,
+      0.07,
+      0.08,
+      0.09,
+      0.1,
+      0.12,
+      0.14,
+      0.18,
+      0.22,
+      0.26
+    ],
+    "r1Training": [
+      0.3,
+      0.9,
+      0.6,
+      0.6,
+      0.3,
+      0.5,
+      0.9,
+      0.6,
+      0.99
+    ],
+    "r2Training": [
+      0.7,
+      0.6,
+      0.3,
+      0.9,
+      0.1,
+      0.3,
+      0.8,
+      0.7,
+      0.9
+    ],
     "trainingPairs": {
       "action": "zip",
-      "factors": ["r1Training", "r2Training"]
+      "factors": [
+        "r1Training",
+        "r2Training"
+      ]
     },
     "testTrials": {
       "action": "cross",
-      "factors": ["r1", "delta"]
+      "factors": [
+        "r1",
+        "delta"
+      ]
     }
   },
   "baseComponents": {
@@ -66,7 +118,9 @@
     "test": {
       "type": "website",
       "path": "incentives-corr/assets/05-test.html",
-      "parameters": {"taskid": "test"},
+      "parameters": {
+        "taskid": "test"
+      },
       "stylesheetPath": "incentives-corr/assets/task.css",
       "helpTextPath": "incentives-corr/assets/help-{{vis}}.md",
       "response": [

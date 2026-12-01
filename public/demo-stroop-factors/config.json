@@ -3,10 +3,16 @@
   "studyMetadata": {
     "title": "Stroop Test with Factors",
     "version": "pilot",
-    "authors": ["The reVISit Team"],
+    "authors": [
+      "The reVISit Team"
+    ],
     "date": "2026-08-20",
     "description": "A Markdown Stroop test with 25 word/ink-color pairs from a five-level color factor and font size assigned between participants. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
-    "organizations": ["University of Utah", "WPI", "University of Toronto"]
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "University of Toronto"
+    ]
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -25,11 +31,20 @@
       "BLUE",
       "BLACK"
     ],
-    "fontSize": ["24px", "48px"],
+    "fontSize": [
+      "24px",
+      "48px"
+    ],
     "stroopConditions": {
       "action": "cross",
-      "factors": ["color", "color"],
-      "as": ["word", "inkColor"]
+      "factors": [
+        "color",
+        "color"
+      ],
+      "as": [
+        "word",
+        "inkColor"
+      ]
     }
   },
   "baseComponents": {
@@ -44,11 +59,31 @@
           "secondaryText": "Keyboard shortcuts: 1-5",
           "type": "buttons",
           "options": [
-            {"label": "RED", "value": "RED", "key": "1"},
-            {"label": "YELLOW", "value": "YELLOW", "key": "2"},
-            {"label": "GREEN", "value": "GREEN", "key": "3"},
-            {"label": "BLUE", "value": "BLUE", "key": "4"},
-            {"label": "BLACK", "value": "BLACK", "key": "5"}
+            {
+              "label": "RED",
+              "value": "RED",
+              "key": "1"
+            },
+            {
+              "label": "YELLOW",
+              "value": "YELLOW",
+              "key": "2"
+            },
+            {
+              "label": "GREEN",
+              "value": "GREEN",
+              "key": "3"
+            },
+            {
+              "label": "BLUE",
+              "value": "BLUE",
+              "key": "4"
+            },
+            {
+              "label": "BLACK",
+              "value": "BLACK",
+              "key": "5"
+            }
           ],
           "location": "belowStimulus",
           "required": true
@@ -69,7 +104,9 @@
       "response": []
     }
   },
-  "betweenSubjects": ["fontSize"],
+  "betweenSubjects": [
+    "fontSize"
+  ],
   "sequence": {
     "order": "fixed",
     "components": [

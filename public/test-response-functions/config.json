@@ -3,10 +3,14 @@
   "studyMetadata": {
     "title": "Response Validation and Partial Scoring",
     "version": "pilot",
-    "authors": ["The reVISit Team"],
+    "authors": [
+      "The reVISit Team"
+    ],
     "date": "2026-10-14",
     "description": "A test study for custom validation and scoring functions on built-in and custom responses. Learn more about [correct answers and training](https://revisit.dev/docs/designing-studies/answers-trainings/) in the docs.",
-    "organizations": ["University of Utah"]
+    "organizations": [
+      "University of Utah"
+    ]
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -117,9 +121,18 @@
           "step": 1,
           "spacing": 5,
           "options": [
-            { "label": "0", "value": 0 },
-            { "label": "5", "value": 5 },
-            { "label": "10", "value": 10 }
+            {
+              "label": "0",
+              "value": 0
+            },
+            {
+              "label": "5",
+              "value": 5
+            },
+            {
+              "label": "10",
+              "value": 10
+            }
           ],
           "path": "test-response-functions/assets/SliderScore.ts"
         }
@@ -144,14 +157,22 @@
           "prompt": "Select the two fruits.",
           "location": "belowStimulus",
           "required": true,
-          "options": ["Apple", "Banana", "Money", "Date"],
+          "options": [
+            "Apple",
+            "Banana",
+            "Money",
+            "Date"
+          ],
           "path": "test-response-functions/assets/SelectionScore.response.ts"
         }
       ],
       "correctAnswer": [
         {
           "id": "fruitGuess",
-          "answer": ["Apple", "Banana"]
+          "answer": [
+            "Apple",
+            "Banana"
+          ]
         }
       ],
       "provideFeedback": true,
@@ -167,13 +188,17 @@
           "type": "custom",
           "prompt": "How close can you get to 10? Click to switch between 5 and 10.",
           "path": "test-response-functions/assets/CustomPartialScore.tsx",
-          "default": { "score": 5 }
+          "default": {
+            "score": 5
+          }
         }
       ],
       "correctAnswer": [
         {
           "id": "customGuess",
-          "answer": { "score": 10 }
+          "answer": {
+            "score": 10
+          }
         }
       ],
       "provideFeedback": true,
@@ -196,7 +221,9 @@
           "type": "custom",
           "prompt": "This required scorer-only response contributes its score to the whole component.",
           "path": "test-response-functions/assets/CustomPartialScore.tsx",
-          "default": { "score": 5 }
+          "default": {
+            "score": 5
+          }
         }
       ],
       "correctAnswer": [
@@ -295,7 +322,9 @@
           "type": "custom",
           "prompt": "Standalone score (click to switch between 5 and 10).",
           "path": "test-response-functions/assets/CustomPartialScore.tsx",
-          "default": { "score": 5 }
+          "default": {
+            "score": 5
+          }
         },
         {
           "id": "gameScore",

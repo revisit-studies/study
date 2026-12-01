@@ -50,7 +50,7 @@
           "prompt": "## Numerical Inputs",
           "restartEnumeration": true
         },
-                {
+        {
           "id": "q-numerical-delayed",
           "prompt": "Delayed numerical example",
           "secondaryText": "A numeric example that is required to complete and has an option to say 'Don't know'. It will be enabled after a 5 second delay.",
@@ -278,11 +278,31 @@
           "secondaryText": "Buttons with keymappings, can be controlled with the corresponding key.",
           "infoText": "Choose the option that best represents your answer.",
           "options": [
-            { "label": "RED", "value": "red", "key": "r" },
-            { "label": "ORANGE", "value": "orange", "key": "o" },
-            { "label": "YELLOW", "value": "yellow", "key": "y" },
-            { "label": "GREEN", "value": "green", "key": "g" },
-            { "label": "BLUE", "value": "blue", "key": "b" }
+            {
+              "label": "RED",
+              "value": "red",
+              "key": "r"
+            },
+            {
+              "label": "ORANGE",
+              "value": "orange",
+              "key": "o"
+            },
+            {
+              "label": "YELLOW",
+              "value": "yellow",
+              "key": "y"
+            },
+            {
+              "label": "GREEN",
+              "value": "green",
+              "key": "g"
+            },
+            {
+              "label": "BLUE",
+              "value": "blue",
+              "key": "b"
+            }
           ]
         },
         {
@@ -476,8 +496,14 @@
           "prompt": "In which semester did you graduate?",
           "required": true,
           "options": [
-            { "label": "Summer", "value": "summer" },
-            { "label": "Winter", "value": "winter" }
+            {
+              "label": "Summer",
+              "value": "summer"
+            },
+            {
+              "label": "Winter",
+              "value": "winter"
+            }
           ],
           "visibleIf": {
             "responseId": "graduationYear",
@@ -1452,7 +1478,7 @@
             "D"
           ]
         },
-        { 
+        {
           "id": "checkbox-multiple",
           "type": "checkbox",
           "prompt": "What is the square root of 16?",
@@ -1558,11 +1584,27 @@
         {
           "id": "checkbox-matrix",
           "answer": [
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail", "Is taller than a human"],
-            ["Has wings", "Has tail"]
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail",
+              "Is taller than a human"
+            ],
+            [
+              "Has wings",
+              "Has tail"
+            ]
           ],
           "feedback": {
             "correctText": "All five rows match the accepted traits.",
