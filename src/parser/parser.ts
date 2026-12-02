@@ -12,7 +12,7 @@ import {
   compileFactorBlocks, expandLibrarySequences, loadLibrariesParseNamespace, validateBetweenSubjects, verifyLibraryUsage,
 } from './libraryParser';
 import {
-  isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock, isInheritedComponent,
+  hasSidebarInstruction, isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock, isInheritedComponent,
 } from './utils';
 import {
   DEFAULT_CONTACT_EMAIL,
@@ -596,11 +596,6 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
       const baseComponent = isInheritedComponent(component)
         ? studyConfig.baseComponents?.[component.baseComponent]
         : undefined;
-      const resolvedComponent: Partial<IndividualComponent> = {
-        ...(baseComponent || {}),
-        ...component,
-      };
-
       const visibilityComponent = studyComponentToIndividualComponent(component, studyConfig);
       const visibilityResponses = visibilityComponent.response ?? [];
       const responseIndices = new Map(visibilityResponses.map((response, index) => [response.id, index]));
@@ -680,22 +675,13 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         }
       });
 
-      const isInheritedFromImportedLibrary = isInheritedComponent(component)
-        && component.baseComponent.startsWith('$')
-        && component.baseComponent.includes('.components.');
-
-      const isUsingSidebarInOwnComponent = component.instructionLocation === 'sidebar'
-        || component.nextButtonLocation === 'sidebar'
-        || component.response?.some((r) => 'location' in r && r.location === 'sidebar');
-      const hasOwnSidebarOverride = component.withSidebar !== undefined;
-
       // Verify sidebar is enabled if component uses sidebar locations
       // Imported library components are validated in verifyLibraryUsage to avoid duplicate warnings.
-      if (!isImportedLibraryComponent && (!isInheritedFromImportedLibrary || isUsingSidebarInOwnComponent || hasOwnSidebarOverride)) {
-        const sidebarDisabled = !(resolvedComponent.withSidebar ?? studyConfig.uiConfig.withSidebar);
-        const isUsingSidebar = resolvedComponent.instructionLocation === 'sidebar'
-          || resolvedComponent.nextButtonLocation === 'sidebar'
-          || resolvedComponent.response?.some((r) => 'location' in r && r.location === 'sidebar');
+      if (!isImportedLibraryComponent) {
+        const sidebarDisabled = !(visibilityComponent.withSidebar ?? studyConfig.uiConfig.withSidebar);
+        const isUsingSidebar = hasSidebarInstruction(visibilityComponent, studyConfig.uiConfig)
+          || visibilityComponent.nextButtonLocation === 'sidebar'
+          || visibilityComponent.response?.some((r) => 'location' in r && r.location === 'sidebar');
 
         if (sidebarDisabled && isUsingSidebar) {
           const instancePath = component.withSidebar === false
@@ -718,7 +704,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   if (studyConfig.uiConfig.withSidebar && !Object.values(studyConfig.components).some((component) => {
     const resolved = studyComponentToIndividualComponent(component, studyConfig);
     return (resolved.withSidebar ?? studyConfig.uiConfig.withSidebar)
-      && ((resolved.instruction && (resolved.instructionLocation ?? studyConfig.uiConfig.instructionLocation ?? 'sidebar') === 'sidebar')
+      && (hasSidebarInstruction(resolved, studyConfig.uiConfig)
         || (resolved.nextButtonLocation ?? studyConfig.uiConfig.nextButtonLocation) === 'sidebar'
         || resolved.response?.some((response) => 'location' in response && response.location === 'sidebar'));
   })) {
