@@ -840,7 +840,8 @@
       "correctAnswer": [
         {
           "id": "q1",
-          "answer": "inadequate"
+          "answer": "inadequate",
+          "acceptableAnswers": ["increasing"]
         }
       ],
       "withSidebar": true
