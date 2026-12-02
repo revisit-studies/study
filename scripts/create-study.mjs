@@ -18,6 +18,7 @@ const globalPath = path.join(publicDir, 'global.json');
 
 const SCHEMA_URL = 'https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json';
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+const RESERVED_NAMES = new Set(['analysis', 'settings', 'login']);
 
 function parseArgs(argv) {
   const opts = {
@@ -25,9 +26,12 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--title') { i += 1; opts.title = argv[i]; }
-    else if (arg === '--author') { i += 1; opts.author = argv[i]; }
-    else if (arg === '--no-global') opts.global = false;
+    if (arg === '--title' || arg === '--author') {
+      const value = argv[i + 1];
+      if (!value || value === '-h' || value.startsWith('--')) throw new Error(`${arg} requires a value.`);
+      opts[arg === '--title' ? 'title' : 'author'] = value;
+      i += 1;
+    } else if (arg === '--no-global') opts.global = false;
     else if (arg === '--force') opts.force = true;
     else if (arg === '-h' || arg === '--help') opts.help = true;
     else if (arg.startsWith('--')) throw new Error(`Unknown option: ${arg}`);
@@ -73,6 +77,7 @@ function buildConfig(name, title, author) {
       question: {
         type: 'questionnaire',
         instruction: 'Replace this with your own question.',
+        instructionLocation: 'aboveStimulus',
         response: [
           {
             id: 'answer',
@@ -91,12 +96,19 @@ function buildConfig(name, title, author) {
   };
 }
 
-function registerInGlobal(name) {
+function readGlobalConfig(name) {
   const global = JSON.parse(fs.readFileSync(globalPath, 'utf8'));
   if (!Array.isArray(global.configsList)) throw new Error('public/global.json has no configsList array.');
+  if (Object.hasOwn(global.configs ?? {}, name) && global.configs[name]?.path !== `${name}/config.json`) {
+    throw new Error(`Study "${name}" is already registered at "${global.configs[name]?.path}". Choose a different study name.`);
+  }
+  return global;
+}
+
+function registerInGlobal(name, global) {
   // global.json requires every configsList entry to have a matching configs entry
   const inList = global.configsList.includes(name);
-  const inConfigs = global.configs?.[name] !== undefined;
+  const inConfigs = Object.hasOwn(global.configs ?? {}, name);
   if (inList && inConfigs) return 'already-registered';
   if (!inList) global.configsList.push(name);
   if (!inConfigs) {
@@ -137,6 +149,9 @@ async function main() {
     console.log(`Using folder name "${slug}" for "${name}".`);
     name = slug;
   }
+  if (RESERVED_NAMES.has(name.toLowerCase())) {
+    throw new Error(`Study name "${name}" is reserved by an application route. Choose a different study name.`);
+  }
   if (!title && !opts.name) {
     title = await prompt(`Study title [${titleFromName(name)}]: `);
   }
@@ -147,6 +162,7 @@ async function main() {
   if (fs.existsSync(studyDir) && !opts.force) {
     throw new Error(`public/${name} already exists. Use --force to overwrite its scaffold files.`);
   }
+  const global = opts.global ? readGlobalConfig(name) : undefined;
 
   const assetsDir = path.join(studyDir, 'assets');
   fs.mkdirSync(assetsDir, { recursive: true });
@@ -158,7 +174,7 @@ async function main() {
   console.log(`Created public/${name}/ (config.json, assets/introduction.md, assets/help.md)`);
 
   if (opts.global) {
-    const result = registerInGlobal(name);
+    const result = registerInGlobal(name, global);
     // eslint-disable-next-line no-console
     console.log(result === 'registered'
       ? 'Added to configsList and configs in public/global.json'
