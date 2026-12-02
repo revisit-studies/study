@@ -7,7 +7,9 @@ import {
 import { ReactMarkdownWrapper } from '../ReactMarkdownWrapper';
 
 vi.mock('@mantine/core', () => ({
-  Anchor: ({ children, href }: { children: ReactNode; href?: string }) => <a href={href}>{children}</a>,
+  Anchor: ({
+    children, href, target, rel,
+  }: { children: ReactNode; href?: string; target?: string; rel?: string }) => <a href={href} target={target} rel={rel}>{children}</a>,
   Code: ({ children }: { children: ReactNode }) => <code>{children}</code>,
   Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
   List: Object.assign(
@@ -80,6 +82,16 @@ describe('ReactMarkdownWrapper', () => {
     const anchor = container.querySelector('a');
     expect(anchor).not.toBeNull();
     expect(anchor?.href).toContain('example.com');
+  });
+
+  test('preserves target and rel from raw HTML links when no link target override is given', () => {
+    const { container } = render(
+      <ReactMarkdownWrapper text="<a href='https://example.com' target='_blank' rel='nofollow'>Link</a>" />,
+    );
+    const anchor = container.querySelector('a');
+
+    expect(anchor?.target).toBe('_blank');
+    expect(anchor?.rel).toBe('nofollow');
   });
 
   test.each([

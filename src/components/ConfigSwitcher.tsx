@@ -1,5 +1,5 @@
 import {
-  Anchor, AppShell, Badge, Box, Button, Card, Container, CopyButton, Flex, Grid, Image, Menu, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
+  Anchor, AppShell, Badge, Box, Button, Card, Container, CopyButton, Flex, Grid, Image, MultiSelect, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
 } from '@mantine/core';
 import {
   IconAlertTriangle, IconBan, IconBrandFirebase, IconBrandGithub, IconBrandSupabase, IconCamera, IconCheck, IconCopy, IconDatabase, IconDeviceDesktop, IconGraph, IconGraphOff, IconMicrophone, IconSchema, IconSchemaOff,
@@ -34,6 +34,13 @@ import { isTabVisible, useLandingPreferences } from '../utils/landingPreferences
 
 const DEFAULT_TAB_LABEL = 'Studies';
 const STUDY_FULL_STATUS = 'Reached Participant Limit, Study Full';
+
+/** Returns a synthetic option value that cannot collide with any real condition ID. */
+export function getDefaultConditionOptionValue(conditions: string[]) {
+  let value = '__revisit_all_conditions__';
+  while (conditions.includes(value)) value += '_';
+  return value;
+}
 
 /** Access modes as read for the landing page, including the study's stage data when it has any. */
 type LandingStudyModes = StudyModes & { stage?: StageData };
@@ -86,6 +93,14 @@ function StudyCardSkeletons() {
   );
 }
 
+function decodeHashAnchor(hash: string) {
+  try {
+    return decodeURIComponent(hash);
+  } catch {
+    return hash;
+  }
+}
+
 /** A clickable badge summarizing config issues that opens the full list in a popover. */
 function CardIssueBadge({ issues, type }: { issues: ParsedConfig<StudyConfig>['warnings']; type: 'error' | 'warning' }) {
   const noun = type === 'error' ? 'error' : 'warning';
@@ -107,7 +122,7 @@ function CardIssueBadge({ issues, type }: { issues: ParsedConfig<StudyConfig>['w
           {label}
         </Badge>
       </Popover.Target>
-      <Popover.Dropdown p="xs" mah={400} style={{ overflowY: 'auto' }}>
+      <Popover.Dropdown p="xs" mah={400} style={{ overflowY: 'auto', maxWidth: 'calc(100vw - 16px)' }}>
         <ErrorLoadingConfig issues={issues} type={type} collapsible={false} />
       </Popover.Dropdown>
     </Popover>
@@ -202,6 +217,8 @@ function ValidStudyCard({
   }), [config.studyRules, isBrowserAllowed, isDeviceAllowed, isDisplayAllowed, isInputAllowed]);
 
   const conditions = useMemo(() => getSequenceConditions(config.sequence), [config.sequence]);
+  const defaultConditionOptionValue = useMemo(() => getDefaultConditionOptionValue(conditions), [conditions]);
+  const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
   const [conditionParticipantCounts, setConditionParticipantCounts] = useState<Record<string, number>>({});
 
   // Load participant counts into dropdown for each condition
@@ -223,17 +240,21 @@ function ValidStudyCard({
   }, [configName, storageEngine, canViewAnalytics]);
 
   const conditionOptions = useMemo(() => (
-    ['default', ...conditions].map((condition) => ({
-      value: condition,
-      // e.g. default (10 participants)
-      label: canViewAnalytics ? `${condition} (${conditionParticipantCounts[condition] || 0} participant${(conditionParticipantCounts[condition] || 0) === 1 ? '' : 's'})` : condition,
-    }))
-  ), [conditions, conditionParticipantCounts, canViewAnalytics]);
+    [
+      { value: defaultConditionOptionValue, label: 'All conditions' },
+      ...conditions.map((condition) => ({
+        value: condition,
+        // e.g. condA (10 participants)
+        label: canViewAnalytics ? `${condition} (${conditionParticipantCounts[condition] || 0} participant${(conditionParticipantCounts[condition] || 0) === 1 ? '' : 's'})` : condition,
+      })),
+    ]
+  ), [conditions, conditionParticipantCounts, canViewAnalytics, defaultConditionOptionValue]);
 
   // Reload to keep each study launch isolated from the previous storage session.
-  const goToStudy = (condition?: string) => {
-    window.location.assign(condition && condition !== 'default'
-      ? `${PREFIX}${url}?condition=${encodeURIComponent(condition)}`
+  const selectedStudyConditions = selectedConditions;
+  const goToStudy = () => {
+    window.location.assign(selectedStudyConditions.length > 0
+      ? `${PREFIX}${url}?condition=${selectedStudyConditions.map(encodeURIComponent).join(',')}`
       : `${PREFIX}${url}`);
   };
 
@@ -264,7 +285,7 @@ function ValidStudyCard({
         <Card.Section h={140} pos="relative" style={{ backgroundColor: 'light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-7))' }}>
           <Image
             src={thumbnailSrc}
-            alt={thumbnail ? `Preview of ${config.studyMetadata.title}` : 'Default Thumbnail: ReVISit logo'}
+            alt=""
             h="100%"
             w="100%"
             fit="contain"
@@ -406,27 +427,27 @@ function ValidStudyCard({
             Analyze & Manage
           </Button>
         )}
-        {conditions.length > 0 ? (
-          <Menu position="bottom" withinPortal shadow="md">
-            <Menu.Target>
-              <Button size="xs" px={8} flex={1}>
-                Go to Study
-              </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>Choose a condition</Menu.Label>
-              {conditionOptions.map(({ value, label }) => (
-                <Menu.Item key={value} onClick={() => goToStudy(value)}>
-                  {label}
-                </Menu.Item>
-              ))}
-            </Menu.Dropdown>
-          </Menu>
-        ) : (
-          <Button size="xs" px={8} flex={1} onClick={() => goToStudy()}>
-            Go to Study
-          </Button>
+        {conditions.length > 0 && (
+          <MultiSelect
+            data={conditionOptions}
+            value={selectedConditions.length > 0 ? selectedConditions : [defaultConditionOptionValue]}
+            onChange={(value) => {
+              if (value.includes(defaultConditionOptionValue)) {
+                setSelectedConditions(selectedConditions.length === 0
+                  ? value.filter((condition) => condition !== defaultConditionOptionValue)
+                  : []);
+              } else {
+                setSelectedConditions(value);
+              }
+            }}
+            aria-label="Study conditions"
+            size="xs"
+            flex={1}
+          />
         )}
+        <Button size="xs" px={8} flex={1} onClick={goToStudy}>
+          Go to Study
+        </Button>
       </Flex>
       <Card.Section
         mt="sm"
@@ -541,12 +562,16 @@ type TabGroup = NonNullable<NonNullable<GlobalConfig['tabs']>[number]['groups']>
  */
 export function groupConfigNames(groups: TabGroup[], configNames: string[], configs: GlobalConfig['configs']) {
   const known = new Set(groups.map(({ label }) => label));
+  const hasOtherGroup = known.has(OTHER_GROUP_LABEL);
   const sections = groups.map((group) => ({
     ...group,
-    configNames: configNames.filter((configName) => configs[configName].group === group.label),
+    configNames: configNames.filter((configName) => (
+      configs[configName].group === group.label
+      || (group.label === OTHER_GROUP_LABEL && !configs[configName].group)
+    )),
   }));
-  const ungrouped = configNames.filter((configName) => !known.has(configs[configName].group ?? ''));
-  return [...sections, { label: OTHER_GROUP_LABEL, configNames: ungrouped }]
+  const ungrouped = hasOtherGroup ? [] : configNames.filter((configName) => !known.has(configs[configName].group ?? ''));
+  return [...sections, ...(hasOtherGroup ? [] : [{ label: OTHER_GROUP_LABEL, configNames: ungrouped }])]
     .filter((section) => section.configNames.length > 0);
 }
 
@@ -563,6 +588,40 @@ export function slugify(text: string) {
 /** Anchor ids double as the URL hash, so navigating persists across refreshes and shared links. */
 export const tabHeadingId = (label: string) => slugify(label);
 const groupHeadingId = (tabLabel: string, label: string) => `${slugify(tabLabel)}--${slugify(label)}`;
+const tabHeadingKey = (label: string) => JSON.stringify(['tab', label]);
+const groupHeadingKey = (tabLabel: string, label: string) => JSON.stringify(['group', tabLabel, label]);
+
+function getUniqueHeadingIds(globalConfig: GlobalConfig) {
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  const add = (key: string, base: string) => {
+    let id = base;
+    let suffix = 2;
+    while (used.has(id) || used.has(`${id}-heading`)) {
+      id = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    used.add(id);
+    used.add(`${id}-heading`);
+    ids.set(key, id);
+  };
+
+  const configuredTabs = globalConfig.tabs ?? [];
+  const tabDefinitions = configuredTabs.some(({ label }) => label === DEFAULT_TAB_LABEL)
+    ? configuredTabs
+    : [...configuredTabs, { label: DEFAULT_TAB_LABEL }];
+
+  tabDefinitions.forEach(({ label, groups }) => {
+    add(tabHeadingKey(label), tabHeadingId(label));
+    const groupLabels = groups?.map(({ label: groupLabel }) => groupLabel) ?? [];
+    if (groupLabels.length > 0 && !groupLabels.includes(OTHER_GROUP_LABEL)) groupLabels.push(OTHER_GROUP_LABEL);
+    groupLabels.forEach((sectionLabel) => {
+      add(groupHeadingKey(label, sectionLabel), groupHeadingId(label, sectionLabel));
+    });
+  });
+
+  return ids;
+}
 
 /** One linear list of every tab and, indented beneath it, its groups. Tracks and scrolls to their headings. */
 function LandingNav({ navKey }: { navKey: string }) {
@@ -620,11 +679,13 @@ function LandingNav({ navKey }: { navKey: string }) {
 function GroupSections({
   tabLabel,
   sections,
+  headingIds,
   studyConfigs,
   modesByConfig,
 }: {
   tabLabel: string;
   sections: ReturnType<typeof groupConfigNames>;
+  headingIds: Map<string, string>;
   studyConfigs: Record<string, ParsedConfig<StudyConfig> | null>;
   modesByConfig: Record<string, LandingStudyModes | null>;
 }) {
@@ -632,14 +693,14 @@ function GroupSections({
     <Box
       component="section"
       key={label}
-      id={groupHeadingId(tabLabel, label)}
-      aria-labelledby={`${groupHeadingId(tabLabel, label)}-heading`}
+      id={headingIds.get(groupHeadingKey(tabLabel, label))}
+      aria-labelledby={`${headingIds.get(groupHeadingKey(tabLabel, label))}-heading`}
       data-landing-nav="2"
       data-landing-label={label}
       mt={index === 0 ? 'md' : 40}
       style={{ scrollMarginTop: APP_HEADER_HEIGHT + STICKY_TAB_HEADING_HEIGHT + 16 }}
     >
-      <Title order={4} id={`${groupHeadingId(tabLabel, label)}-heading`}>
+      <Title order={4} id={`${headingIds.get(groupHeadingKey(tabLabel, label))}-heading`}>
         {label}
       </Title>
       {description && (
@@ -742,6 +803,7 @@ export function ConfigSwitcher({
     }));
   }, [configsFiltered, globalConfig.configs, globalConfig.tabs, showTests, showTutorials]);
 
+  const headingIds = useMemo(() => getUniqueHeadingIds(globalConfig), [globalConfig]);
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   // Restore the section in the URL hash once studies render; links that used to select a tab
@@ -749,9 +811,9 @@ export function ConfigSwitcher({
   const { hash } = useLocation();
   useEffect(() => {
     if (isLoadingStudies) return;
-    const anchor = hash ? decodeURIComponent(hash.slice(1)) : requestedTab && tabHeadingId(requestedTab);
+    const anchor = hash ? decodeHashAnchor(hash.slice(1)) : requestedTab && headingIds.get(tabHeadingKey(requestedTab));
     if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
-  }, [hash, isLoadingStudies, requestedTab]);
+  }, [hash, headingIds, isLoadingStudies, requestedTab]);
 
   const navEntries = tabs.flatMap(({ label, sections }) => [label, ...(sections ?? []).map((section) => `${label}/${section.label}`)]);
 
@@ -784,8 +846,8 @@ export function ConfigSwitcher({
                 <Box
                   component="section"
                   key={label}
-                  id={tabHeadingId(label)}
-                  aria-labelledby={`${tabHeadingId(label)}-heading`}
+                  id={headingIds.get(tabHeadingKey(label))}
+                  aria-labelledby={`${headingIds.get(tabHeadingKey(label))}-heading`}
                   data-landing-nav="1"
                   data-landing-label={label}
                   mt={index === 0 ? 0 : 72}
@@ -803,7 +865,7 @@ export function ConfigSwitcher({
                       borderBottom: '1px solid var(--mantine-color-default-border)',
                     }}
                   >
-                    <Title order={3} id={`${tabHeadingId(label)}-heading`}>
+                    <Title order={3} id={`${headingIds.get(tabHeadingKey(label))}-heading`}>
                       {label}
                     </Title>
                   </Box>
@@ -813,7 +875,7 @@ export function ConfigSwitcher({
                     </Box>
                   )}
                   {sections ? (
-                    <GroupSections tabLabel={label} sections={sections} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+                    <GroupSections tabLabel={label} sections={sections} headingIds={headingIds} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
                   ) : (
                     <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
                   )}

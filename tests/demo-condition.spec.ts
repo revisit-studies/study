@@ -1,6 +1,7 @@
 /* eslint-disable no-await-in-loop */
 import { test, expect, Page } from '@playwright/test';
 import {
+  advanceStudyStep,
   nextClick,
   resetClientStudyState,
   waitForStudyEndMessage,
@@ -225,17 +226,18 @@ test.describe('Test study condition logic', () => {
     await expect(shapeBadge).toBeVisible();
   });
 
-  test('Go to Study opens a condition menu that launches the chosen condition', async ({ page }) => {
+  test('Go to Study launches the selected condition', async ({ page }) => {
     await page.goto('/');
 
     const card = page.getByLabel('Snippets').locator('.mantine-Card-root').filter({ hasText: 'Conditional Blocks Demo' });
+    const conditions = card.locator('.mantine-MultiSelect-input');
+    await expect(conditions).toBeVisible();
+    await conditions.click();
+    await page.getByRole('option', { name: /^size/ }).click();
     await card.getByRole('button', { name: 'Go to Study', exact: true }).click();
 
-    const menu = page.getByRole('menu');
-    await expect(menu.getByText('Choose a condition')).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: /^default/ })).toBeVisible();
-    await menu.getByRole('menuitem', { name: /^size/ }).click();
-
     await expect(page).toHaveURL(/\/demo-condition\/.*\?condition=size|\/demo-condition\?condition=size/);
+    await advanceStudyStep(page);
+    await expect(page.getByText(/Which shape is the (largest|smallest)\?/)).toBeVisible();
   });
 });

@@ -16,4 +16,4 @@ Pick a study on the right and select **Go to Study** to take it as a participant
 
 ## Learn more
 
-Read the [reVISit documentation](https://revisit.dev/docs/) to create your own study, or browse the [source code on GitHub](https://github.com/revisit-studies/study).
+Read the [reVISit documentation](https://revisit.dev/docs/introduction/) to create your own study, or browse the [source code on GitHub](https://github.com/revisit-studies/study).

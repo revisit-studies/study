@@ -52,11 +52,25 @@ export function AppHeader({
   return (
     <AppShell.Header p="md">
       <Flex align="center" gap="md" h="100%">
-        <Box style={{ flexShrink: 0 }}>
-          <Flex align="center" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
-            <Image w={40} src={`${PREFIX}revisitAssets/revisitLogoSquare.svg`} alt="Revisit Logo" />
+        <Box style={{ flex: '1 1 auto', minWidth: 0 }}>
+          <Flex align="center" onClick={() => navigate('/')} style={{ cursor: 'pointer', minWidth: 0 }}>
+            <Image
+              w={40}
+              src={`${PREFIX}revisitAssets/revisitLogoSquare.svg`}
+              alt="Revisit Logo"
+              style={{ flexShrink: 0 }}
+            />
             <Space w="md" />
-            <Title order={4} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <Title
+              order={4}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {inAnalysis ? 'ReVISit Analytics Platform' : 'ReVISit Studies'}
             </Title>
           </Flex>

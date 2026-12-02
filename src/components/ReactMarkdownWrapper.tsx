@@ -48,7 +48,15 @@ const markdownComponents = (inline?: boolean, linkTarget?: string): Partial<Comp
       /^(https:\/\/github\.com\/revisit-studies\/study\/(?:blob|tree)\/)(?:main|dev)(\/.*)$/,
       `$1${branch}$2`,
     );
-    return <Anchor {...props} href={sourceHref || href} target={linkTarget} rel={linkTarget === '_blank' ? 'noopener noreferrer' : undefined} ref={undefined} />;
+    return (
+      <Anchor
+        {...props}
+        href={sourceHref || href}
+        target={linkTarget ?? props.target}
+        rel={linkTarget === '_blank' ? 'noopener noreferrer' : props.rel}
+        ref={undefined}
+      />
+    );
   },
   code({ node: _, ...props }) { return <Code {...props} />; },
   ul({ node: _, ref: _ref, ...props }) { return <List withPadding {...props} pb={inline ? undefined : 8} />; },

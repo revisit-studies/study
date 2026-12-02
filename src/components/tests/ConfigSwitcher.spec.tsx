@@ -11,7 +11,7 @@ import type {
   GlobalConfig, ParsedConfig, ParserErrorWarning, StudyConfig,
 } from '../../parser/types';
 import {
-  ConfigSwitcher, groupConfigNames, OTHER_GROUP_LABEL, slugify,
+  ConfigSwitcher, getDefaultConditionOptionValue, groupConfigNames, OTHER_GROUP_LABEL, slugify,
 } from '../ConfigSwitcher';
 import {
   makeGlobalConfig, makeSequenceAssignment, makeStorageEngine, makeStudyConfig,
@@ -49,6 +49,18 @@ vi.mock('@mantine/core', async () => ({
   Divider: () => <hr />,
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
+  MultiSelect: ({
+    value, data, onChange, 'aria-label': ariaLabel,
+  }: { value: string[]; data: { value: string; label: string }[]; onChange: (value: string[]) => void; 'aria-label'?: string }) => (
+    <select
+      multiple
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(event) => onChange(Array.from(event.currentTarget.selectedOptions).map(({ value: option }) => option))}
+    >
+      {data.map(({ value: option, label }) => <option key={option} value={option}>{label}</option>)}
+    </select>
+  ),
   Skeleton: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   rem: (v: number) => `${v}px`,
   Text: ({ children, span, role }: { children: ReactNode; span?: boolean; role?: AriaRole }) => (
@@ -222,6 +234,15 @@ afterEach(() => {
 });
 
 describe('ConfigSwitcher', () => {
+  test('keeps the landing page mounted when the URL has a malformed hash escape', async () => {
+    const view = await act(async () => render(
+      <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
+      '/#%E0%A4%A',
+    ));
+
+    expect(await view.findByText('Test Study')).toBeDefined();
+  });
+
   test.each([
     { label: 'Go to Study', path: '/test-study', prefix: '/' },
     { label: 'Analyze & Manage', path: '/analysis/stats/test-study', prefix: '/' },
@@ -240,19 +261,47 @@ describe('ConfigSwitcher', () => {
     expect(assignLocation).toHaveBeenCalledExactlyOnceWith(path);
   });
 
-  test('launches the condition chosen from the Go to Study menu under a base path', async () => {
+  test('launches all selected conditions under a base path', async () => {
     prefixMock.value = '/study/';
-    vi.mocked(getSequenceConditions).mockReturnValue(['condA']);
+    vi.mocked(getSequenceConditions).mockReturnValue(['parent', 'child']);
     const view = await act(async () => render(
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
       '/study/',
       '/study/',
     ));
 
+    const conditions = view.getByLabelText('Study conditions') as HTMLSelectElement;
+    conditions.options[1].selected = true;
+    conditions.options[2].selected = true;
+    fireEvent.change(conditions);
     fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    fireEvent.click(await view.findByRole('menuitem', { name: /^condA/ }));
 
-    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/study/test-study?condition=condA');
+    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/study/test-study?condition=parent,child');
+  });
+
+  test('selecting All conditions clears a condition and conditions can be selected again', async () => {
+    vi.mocked(getSequenceConditions).mockReturnValue(['size']);
+    const view = await act(async () => render(
+      <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
+    ));
+    const conditions = view.getByLabelText('Study conditions') as HTMLSelectElement;
+    const allConditionsValue = conditions.options[0].value;
+
+    conditions.options[1].selected = true;
+    fireEvent.change(conditions);
+    expect(Array.from(conditions.selectedOptions).map(({ value }) => value)).toEqual(['size']);
+
+    conditions.options[0].selected = true;
+    conditions.options[1].selected = false;
+    fireEvent.change(conditions);
+    expect(Array.from(conditions.selectedOptions).map(({ value }) => value)).toEqual([allConditionsValue]);
+
+    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
+    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/test-study');
+
+    conditions.options[1].selected = true;
+    fireEvent.change(conditions);
+    expect(Array.from(conditions.selectedOptions).map(({ value }) => value)).toEqual(['size']);
   });
 
   test.each([
@@ -287,8 +336,7 @@ describe('ConfigSwitcher', () => {
     expect(view.getByTitle(/Development mode/)).toBeDefined();
     expect(view.getByTitle(/Data sharing/)).toBeDefined();
     expect(view.getByTitle(/storage|Firebase|Supabase/)).toBeDefined();
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    expect(await view.findByRole('menuitem', { name: 'condA' })).toBeDefined();
+    expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
     expect(view.container.textContent).not.toContain('participants');
     expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
     expect(engine.getConditionData).not.toHaveBeenCalled();
@@ -386,8 +434,7 @@ describe('ConfigSwitcher', () => {
     expect(view.getByTitle(/Development mode/)).toBeDefined();
     expect(view.getByTitle(/Data sharing/)).toBeDefined();
     expect(view.getByTitle('Firebase enabled')).toBeDefined();
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    expect(await view.findByRole('menuitem', { name: 'condA (2 participants)' })).toBeDefined();
+    expect(view.getByRole('option', { name: 'condA (2 participants)' })).toBeDefined();
     expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
     expect(engine.getConditionData).toHaveBeenCalledWith('test-study');
   });
@@ -423,8 +470,7 @@ describe('ConfigSwitcher', () => {
     expect(view.queryByRole('button', { name: 'Analyze & Manage' })).toBeNull();
     expect(view.getByText(/^(Collecting Data|Ready to Collect Data|Data Collection Disabled)$/)).toBeDefined();
     expect(view.getByTitle(/Development mode/)).toBeDefined();
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    expect(await view.findByRole('menuitem', { name: 'condA' })).toBeDefined();
+    expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
     expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
     expect(engine.getConditionData).toHaveBeenCalledTimes(1);
   });
@@ -509,10 +555,13 @@ describe('ConfigSwitcher', () => {
         warnings: [mockWarning],
       },
     };
-    const { container } = await act(async () => render(
+    const view = await act(async () => render(
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigsWithWarnings} />,
     ));
-    expect(container).toBeDefined();
+    fireEvent.click(view.getByRole('button', { name: 'Show 1 warning' }));
+    expect(await view.findByTestId('error-loading-config')).toBeDefined();
+    expect(document.body.querySelector('.mantine-Popover-dropdown')?.getAttribute('style'))
+      .toContain('max-width: calc(100vw - 16px)');
   });
 
   test('renders study with conditions', async () => {
@@ -669,6 +718,32 @@ describe('ConfigSwitcher', () => {
     expect(view.queryByText('Private study')).toBeNull();
   });
 
+  test('keeps visible group anchors stable when a colliding group becomes hidden', async () => {
+    const config = makeGlobalConfig({
+      tabs: [{ label: 'Demos', groups: [{ label: 'A/B' }, { label: 'A B' }] }],
+      configs: {
+        first: { path: 'first.json', tab: 'Demos', group: 'A/B' },
+        second: { path: 'second.json', tab: 'Demos', group: 'A B' },
+      },
+      configsList: ['first', 'second'],
+    });
+    const configs = { first: parsedStudyConfig, second: parsedStudyConfig };
+    const storageEngine = makeStorageEngine(makeLandingEngine({ dataSharingEnabled: true }));
+    vi.mocked(useStorageEngine).mockReturnValue({ storageEngine, setStorageEngine: vi.fn() });
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={config} studyConfigs={configs} />));
+
+    expect(Array.from(view.container.querySelectorAll('[data-landing-nav="2"]')).map((section) => section.id))
+      .toEqual(['demos--a-b', 'demos--a-b-2']);
+
+    vi.mocked(storageEngine.getStudyHiddenFromLandingPage).mockImplementation(async (name) => name === 'first');
+    await act(async () => view.rerender(
+      <ConfigSwitcher globalConfig={{ ...config, configsList: [...config.configsList] }} studyConfigs={configs} />,
+    ));
+
+    expect(Array.from(view.container.querySelectorAll('[data-landing-nav="2"]')).map((section) => section.id))
+      .toEqual(['demos--a-b-2']);
+  });
+
   test('renders with null config entry', async () => {
     const configsWithNull: Record<string, ParsedConfig<StudyConfig> | null> = {
       'test-study': null,
@@ -791,11 +866,13 @@ describe('ConfigSwitcher study cards', () => {
     };
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={withThumbnail} />, '/study/', '/study/'));
 
-    expect(view.getByAltText('Preview of Test Study').getAttribute('src')).toBe('/study/test-study/assets/thumbnail.png');
+    const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="/study/test-study/assets/thumbnail.png"]');
+    expect(thumbnail?.getAttribute('alt')).toBe('');
 
     cleanup();
     const plain = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
-    expect(plain.queryByAltText(/^Preview of/)).toBeNull();
+    const defaultThumbnail = plain.container.querySelector<HTMLImageElement>('img[src$="revisitLogoSquare.svg"]');
+    expect(defaultThumbnail?.getAttribute('alt')).toBe('');
   });
 
   test('uses absolute thumbnail URLs as-is', async () => {
@@ -807,7 +884,8 @@ describe('ConfigSwitcher study cards', () => {
     };
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={remote} />));
 
-    expect(view.getByAltText('Preview of Test Study').getAttribute('src')).toBe('https://example.com/thumb.png');
+    const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="https://example.com/thumb.png"]');
+    expect(thumbnail?.getAttribute('alt')).toBe('');
   });
 
   test('launches the default condition without a condition parameter', async () => {
@@ -815,8 +893,6 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
     fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    expect(await view.findByText('Choose a condition')).toBeDefined();
-    fireEvent.click(await view.findByRole('menuitem', { name: /^default/ }));
 
     expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/test-study');
   });
@@ -920,6 +996,12 @@ describe('groupConfigNames', () => {
   test('omits the Other group when every study is grouped', () => {
     expect(groupConfigNames([{ label: 'First' }], ['b', 'd'], configs).map(({ label }) => label)).toEqual(['First']);
   });
+
+  test('adds ungrouped studies to a configured Other group', () => {
+    expect(groupConfigNames([{ label: OTHER_GROUP_LABEL }], ['a', 'c'], configs)).toEqual([
+      { label: OTHER_GROUP_LABEL, configNames: ['c'] },
+    ]);
+  });
 });
 
 describe('ConfigSwitcher optional sections', () => {
@@ -947,6 +1029,51 @@ describe('ConfigSwitcher optional sections', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={config} studyConfigs={configs} />));
     expect(headings(view)).toEqual(['Snippets', 'Tests']);
   });
+
+  test('keeps visible tab anchors stable when a colliding tab is hidden by preferences', async () => {
+    const colliding = makeGlobalConfig({
+      tabs: [{ label: 'Tests' }, { label: 'Tests!' }],
+      configsList: ['hidden', 'visible'],
+      configs: {
+        hidden: { path: 'hidden.json', tab: 'Tests' },
+        visible: { path: 'visible.json', tab: 'Tests!' },
+      },
+    });
+    const view = await act(async () => render(
+      <ConfigSwitcher globalConfig={colliding} studyConfigs={{ hidden: parsedStudyConfig, visible: parsedStudyConfig }} />,
+    ));
+
+    expect(view.getByRole('heading', { name: 'Tests!', exact: true }).parentElement?.parentElement?.id).toBe('tests-2');
+  });
+
+  test('assigns unique anchors to labels that normalize to the same slug', async () => {
+    const colliding = makeGlobalConfig({
+      tabs: [{ label: 'A/B' }, { label: 'A B' }, { label: 'A' }, { label: 'A heading' }],
+      configsList: ['snippet', 'tutorial', 'third', 'fourth'],
+      configs: {
+        snippet: { path: 'snippet.json', tab: 'A/B' },
+        tutorial: { path: 'tutorial.json', tab: 'A B' },
+        third: { path: 'third.json', tab: 'A' },
+        fourth: { path: 'fourth.json', tab: 'A heading' },
+      },
+    });
+    const view = await act(async () => render(
+      <ConfigSwitcher
+        globalConfig={colliding}
+        studyConfigs={{
+          snippet: parsedStudyConfig,
+          tutorial: parsedStudyConfig,
+          third: parsedStudyConfig,
+          fourth: parsedStudyConfig,
+        }}
+      />,
+    ));
+
+    const sectionIds = view.container.querySelectorAll('[data-landing-nav="1"]');
+    expect(Array.from(sectionIds).map((section) => section.id)).toEqual(['a-b', 'a-b-2', 'a', 'a-heading-2']);
+    expect(new Set(Array.from(view.container.querySelectorAll('[id]')).map((element) => element.id)).size)
+      .toBe(view.container.querySelectorAll('[id]').length);
+  });
 });
 
 describe('slugify', () => {
@@ -957,6 +1084,13 @@ describe('slugify', () => {
     ['***', 'section'],
   ])('turns %j into %j', (text, slug) => {
     expect(slugify(text)).toBe(slug);
+  });
+});
+
+describe('default condition option value', () => {
+  test('does not collide with a valid condition ID', () => {
+    expect(getDefaultConditionOptionValue(['default'])).not.toBe('default');
+    expect(getDefaultConditionOptionValue(['__revisit_all_conditions__'])).toBe('__revisit_all_conditions___');
   });
 });
 
