@@ -905,6 +905,11 @@ export function ConfigSwitcher({
               for more details.
             </Text>
           )}
+          {tabs.length === 0 && configsFiltered.length > 0 && modeLoadErrors.length === 0 && (
+            <Text c="dimmed" ta="center" mt="xl">
+              No studies are currently shown. Create your first study or enable some of the hidden studies to populate the corresponding sections.
+            </Text>
+          )}
         </>
       )}
     </>

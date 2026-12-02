@@ -1043,7 +1043,27 @@ describe('ConfigSwitcher optional sections', () => {
       <ConfigSwitcher globalConfig={colliding} studyConfigs={{ hidden: parsedStudyConfig, visible: parsedStudyConfig }} />,
     ));
 
-    expect(view.getByRole('heading', { name: 'Tests!', exact: true }).parentElement?.parentElement?.id).toBe('tests-2');
+    expect(view.getByRole('heading', { name: /^Tests!$/ }).parentElement?.parentElement?.id).toBe('tests-2');
+  });
+
+  test('explains when landing page preferences hide every study tab', async () => {
+    const hiddenStudies = makeGlobalConfig({
+      tabs: [{ label: 'Tutorials' }, { label: 'Tests' }],
+      configsList: ['tutorial', 'test'],
+      configs: {
+        tutorial: { path: 'tutorial.json', tab: 'Tutorials' },
+        test: { path: 'test.json', tab: 'Tests' },
+      },
+    });
+    const view = await act(async () => render(
+      <ConfigSwitcher
+        globalConfig={hiddenStudies}
+        studyConfigs={{ tutorial: parsedStudyConfig, test: parsedStudyConfig }}
+      />,
+    ));
+
+    expect(view.getByText(/No studies are currently shown/)).toBeDefined();
+    expect(view.queryByText(/No studies found/)).toBeNull();
   });
 
   test('assigns unique anchors to labels that normalize to the same slug', async () => {
