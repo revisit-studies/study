@@ -253,14 +253,22 @@ function ValidStudyCard({
     </Flex>
   );
   const { thumbnail } = config.studyMetadata;
-  const thumbnailSrc = thumbnail && (/^https?:\/\//.test(thumbnail) ? thumbnail : `${PREFIX}${thumbnail}`);
+  const thumbnailSrc = thumbnail
+    ? (/^https?:\/\//.test(thumbnail) ? thumbnail : `${PREFIX}${thumbnail}`)
+    : `${PREFIX}revisitAssets/revisitLogoSquare.svg`;
 
   return (
     <Card key={configName} shadow="sm" radius="md" padding="sm" h="100%" withBorder>
-      {/* The gray header only exists for studies with a thumbnail, which is centered inside it. */}
+      {/* Center the configured thumbnail or default ReVISit logo in the gray header. */}
       {thumbnailSrc && (
         <Card.Section h={140} pos="relative" style={{ backgroundColor: 'light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-7))' }}>
-          <Image src={thumbnailSrc} alt={`Preview of ${config.studyMetadata.title}`} h="100%" w="100%" fit="contain" />
+          <Image
+            src={thumbnailSrc}
+            alt={thumbnail ? `Preview of ${config.studyMetadata.title}` : 'Default Thumbnail: ReVISit logo'}
+            h="100%"
+            w="100%"
+            fit="contain"
+          />
           {alertBadges && (
             <Box pos="absolute" top={8} right={8}>
               {alertBadges}
