@@ -2420,6 +2420,72 @@ describe('Parser Warnings', () => {
     expect(result.warnings.filter((warning) => warning.category === 'empty-sidebar')).toEqual([]);
   });
 
+  test.each([
+    { label: 'default location', warn: true },
+    { label: 'global sidebar location', uiLocation: 'sidebar', warn: true },
+    { label: 'global visible location', uiLocation: 'aboveStimulus', warn: false },
+    {
+      label: 'component visible override', uiLocation: 'sidebar', location: 'aboveStimulus', warn: false,
+    },
+    { label: 'enabled sidebar', withSidebar: true, warn: false },
+    { label: 'empty instruction', instruction: '', warn: false },
+    { label: 'inherited default location', inherited: true, warn: true },
+    { label: 'imported default location', imported: true, warn: true },
+    {
+      label: 'instruction added to a library component', imported: true, override: { instruction: 'Read this' }, warn: true,
+    },
+    {
+      label: 'library instruction moved above the question', imported: true, override: { instructionLocation: 'aboveStimulus' }, warn: false,
+    },
+    {
+      label: 'sidebar enabled on a library component', imported: true, override: { withSidebar: true }, warn: false,
+    },
+  ] as const)('checks hidden instructions with $label', async (options) => {
+    const settings: {
+      instruction?: string; uiLocation?: 'sidebar' | 'aboveStimulus'; location?: 'aboveStimulus';
+      withSidebar?: boolean; inherited?: boolean; imported?: boolean;
+      override?: { instruction?: string; instructionLocation?: 'aboveStimulus'; withSidebar?: boolean };
+    } = options;
+    const question = {
+      type: 'questionnaire' as const,
+      instruction: settings.instruction ?? 'Read these instructions',
+      instructionLocation: settings.location,
+      response: [],
+    };
+    const studyConfig: StudyConfig = {
+      $schema: '',
+      studyMetadata: {
+        title: 'Test', version: '1.0', authors: [], date: '2024-01-01', description: 'Test', organizations: [],
+      },
+      uiConfig: {
+        contactEmail: '',
+        logoPath: '',
+        withProgressBar: true,
+        withSidebar: settings.withSidebar ?? false,
+        instructionLocation: settings.uiLocation,
+      },
+      baseComponents: settings.inherited ? { base: question } : undefined,
+      components: settings.override
+        ? { question: { baseComponent: '$testLib.components.question', ...settings.override } }
+        : settings.imported ? {} : { question: settings.inherited ? { baseComponent: 'base' } : question },
+      importedLibraries: settings.imported ? ['testLib'] : undefined,
+      sequence: { order: 'fixed', components: [settings.imported && !settings.override ? '$testLib.components.question' : 'question'] },
+    };
+    if (settings.imported) {
+      vi.mocked(fetch).mockResolvedValueOnce(mockFetchText(JSON.stringify({
+        $schema: '',
+        description: 'Test library',
+        components: { question: settings.override?.instruction ? { ...question, instruction: undefined } : question },
+        sequences: {},
+      })));
+    }
+
+    const result = await parseStudyConfig(JSON.stringify(studyConfig));
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.filter((warning) => warning.category === 'disabled-sidebar')).toHaveLength(options.warn ? 1 : 0);
+  });
+
   test('adds disabled-sidebar warning when sidebar location is used but sidebar is disabled', async () => {
     const studyConfig = {
       $schema: '',
@@ -2581,7 +2647,7 @@ describe('Parser Warnings', () => {
       (warning) => warning.category === 'disabled-sidebar',
     );
     expect(disabledSidebarWarnings).toHaveLength(1);
-    expect(disabledSidebarWarnings[0].instancePath).toBe('/importedLibraries/testLib/uiConfig/');
+    expect(disabledSidebarWarnings[0].instancePath).toBe('/uiConfig/');
   });
 
   test('adds disabled-sidebar warning when component disables sidebar inherited from imported base component', async () => {
