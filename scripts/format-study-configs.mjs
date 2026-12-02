@@ -16,7 +16,8 @@ async function findConfigFiles(directory) {
 
   return [
     ...entries
-      .filter((entry) => entry.isFile() && entry.name === 'config.json')
+      .filter((entry) => entry.isFile()
+        && (entry.name === 'config.json' || (directory === publicRoot && entry.name === 'global.json')))
       .map((entry) => path.join(directory, entry.name)),
     ...nested.flat(),
   ];
@@ -25,9 +26,11 @@ async function findConfigFiles(directory) {
 function validateRequestedFile(file) {
   const resolvedFile = path.resolve(file);
   const relativeFile = path.relative(publicRoot, resolvedFile);
+  const isPublicGlobalConfig = relativeFile === 'global.json';
 
-  if (relativeFile === '..' || relativeFile.startsWith(`..${path.sep}`) || path.isAbsolute(relativeFile) || path.basename(resolvedFile) !== 'config.json') {
-    throw new Error(`Expected a config.json file inside public/: ${file}`);
+  if (relativeFile === '..' || relativeFile.startsWith(`..${path.sep}`) || path.isAbsolute(relativeFile)
+    || (!isPublicGlobalConfig && path.basename(resolvedFile) !== 'config.json')) {
+    throw new Error(`Expected public/global.json or a config.json file inside public/: ${file}`);
   }
 
   return resolvedFile;
@@ -68,7 +71,7 @@ async function main() {
   }
 
   if (changedFiles.length === 0) {
-    console.log(`All ${files.length} study config${files.length === 1 ? ' is' : 's are'} formatted.`);
+    console.log(`All ${files.length} public config file${files.length === 1 ? ' is' : 's are'} formatted.`);
     return;
   }
 
@@ -77,7 +80,7 @@ async function main() {
     throw new Error(`${changedFiles.length} study config${changedFiles.length === 1 ? ' needs' : 's need'} formatting. Run ./autoformat.sh.`);
   }
 
-  console.log(`Formatted ${changedFiles.length} of ${files.length} study config${files.length === 1 ? '' : 's'}.`);
+  console.log(`Formatted ${changedFiles.length} of ${files.length} public config file${files.length === 1 ? '' : 's'}.`);
 }
 
 main().catch((error) => {

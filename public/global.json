@@ -7,16 +7,16 @@
       "description": "Small, focused studies that each show off one feature of the reVISit platform.",
       "groups": [
         {
+          "label": "Responses and Feedback",
+          "description": "Collecting answers, validating them, and training participants."
+        },
+        {
           "label": "Stimuli",
           "description": "Ways to show participants something: HTML, images, video, Vega specs, and React components."
         },
         {
           "label": "Data and Templating",
           "description": "Passing data into stimuli and filling content from templates."
-        },
-        {
-          "label": "Responses and Feedback",
-          "description": "Collecting answers, validating them, and training participants."
         },
         {
           "label": "Provenance Tracking",

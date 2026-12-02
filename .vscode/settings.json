@@ -9,8 +9,11 @@
     "source.fixAll.eslint": "explicit"
   },
   "files.associations": {
-    "**/public/**/config.json": "jsonc"
+    "**/public/**/config.json": "jsonc",
+    "**/public/global.json": "jsonc"
   },
+  "files.insertFinalNewline": true,
+  "files.trimFinalNewlines": false,
   "json.format.enable": true,
   "[jsonc]": {
     "editor.defaultFormatter": "vscode.json-language-features",

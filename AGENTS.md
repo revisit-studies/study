@@ -10,8 +10,8 @@ Tech Stack
 - React Router for routing
 - ESLint and the Airbnb style guide for code quality
 
-- Format changed `public/**/config.json` files with `./autoformat.sh <path>`; omit the path to format all study configs. It expands arrays and objects to the repository's multiline JSON style.
-- VS Code's built-in JSONC formatter formats `public/**/config.json` files on save. Install the recommended ESLint extension to apply ESLint auto-fixes to source files on save.
+- Format changed `public/**/config.json` files and `public/global.json` with `./autoformat.sh <path>`; omit the path to format all of them. It expands arrays and objects to the repository's multiline JSON style and keeps a final newline.
+- VS Code's built-in JSONC formatter formats those config files on save. Install the recommended ESLint extension to apply ESLint auto-fixes to source files on save.
 - ESLint only applies safe automatic fixes. Resolve any remaining lint errors manually and run `yarn lint`.
 
 Purpose
