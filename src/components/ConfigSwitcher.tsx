@@ -322,7 +322,7 @@ function ValidStudyCard({
               target="_blank"
               rel="noopener noreferrer"
               aria-label="View source on GitHub"
-              className={classes.muted}
+              c="dimmed"
               ml={6}
               style={{ verticalAlign: 'middle', display: 'inline-flex' }}
             >
@@ -334,30 +334,30 @@ function ValidStudyCard({
           {!thumbnailSrc && alertBadges}
           <Flex gap={6} role="list" aria-label="Study settings">
             {hasAudioRecording && (
-              <StatusIcon label="Audio recording enabled"><IconMicrophone size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
+              <StatusIcon label="Audio recording enabled"><IconMicrophone size={16} color="var(--mantine-color-orange-text)" aria-hidden /></StatusIcon>
             )}
             {hasScreenRecording && (
-              <StatusIcon label="Screen recording enabled"><IconDeviceDesktop size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
+              <StatusIcon label="Screen recording enabled"><IconDeviceDesktop size={16} color="var(--mantine-color-orange-text)" aria-hidden /></StatusIcon>
             )}
             {hasWebcamRecording && (
-              <StatusIcon label="Webcam recording enabled"><IconCamera size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
+              <StatusIcon label="Webcam recording enabled"><IconCamera size={16} color="var(--mantine-color-orange-text)" aria-hidden /></StatusIcon>
             )}
             {modes?.developmentModeEnabled
-              ? <StatusIcon label="Development mode enabled"><IconSchema size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
-              : <StatusIcon label="Development mode disabled"><IconSchemaOff size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
+              ? <StatusIcon label="Development mode enabled"><IconSchema size={16} color="var(--mantine-color-green-text)" aria-hidden /></StatusIcon>
+              : <StatusIcon label="Development mode disabled"><IconSchemaOff size={16} color="var(--mantine-color-red-text)" aria-hidden /></StatusIcon>}
             {modes?.dataSharingEnabled
-              ? <StatusIcon label="Data sharing enabled"><IconGraph size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
-              : <StatusIcon label="Data sharing disabled"><IconGraphOff size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
+              ? <StatusIcon label="Data sharing enabled"><IconGraph size={16} color="var(--mantine-color-green-text)" aria-hidden /></StatusIcon>
+              : <StatusIcon label="Data sharing disabled"><IconGraphOff size={16} color="var(--mantine-color-red-text)" aria-hidden /></StatusIcon>}
             {storageEngine?.getEngine() === 'localStorage'
-              ? <StatusIcon label="Local storage enabled"><IconDatabase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
+              ? <StatusIcon label="Local storage enabled"><IconDatabase size={16} color="var(--mantine-color-green-text)" aria-hidden /></StatusIcon>
               : storageEngine?.getEngine() === 'firebase'
-                ? <StatusIcon label="Firebase enabled"><IconBrandFirebase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
+                ? <StatusIcon label="Firebase enabled"><IconBrandFirebase size={16} color="var(--mantine-color-green-text)" aria-hidden /></StatusIcon>
                 : storageEngine?.getEngine() === 'supabase'
-                  ? <StatusIcon label="Supabase enabled"><IconBrandSupabase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
-                  : <StatusIcon label="Unknown storage engine enabled"><IconDatabase size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
+                  ? <StatusIcon label="Supabase enabled"><IconBrandSupabase size={16} color="var(--mantine-color-green-text)" aria-hidden /></StatusIcon>
+                  : <StatusIcon label="Unknown storage engine enabled"><IconDatabase size={16} color="var(--mantine-color-red-text)" aria-hidden /></StatusIcon>}
             {unmetRestrictions.length > 0 && (
               <StatusIcon label={`Device requirements not met: ${unmetRestrictions.join('; ')}`} tooltip={restrictionsTooltip}>
-                <IconBan size={16} className={classes.statusOff} aria-hidden />
+                <IconBan size={16} color="var(--mantine-color-red-text)" aria-hidden />
               </StatusIcon>
             )}
           </Flex>
@@ -372,11 +372,11 @@ function ValidStudyCard({
           <Text size="xs" fw={500}>
             {`Participant limit: ${participantLimits.maxParticipants}`}
             {canViewAnalytics && (
-              <Text span size="xs" className={classes.muted}>{` · ${participantLimits.enrolled} enrolled (${participantLimits.completed} completed)`}</Text>
+              <Text span size="xs" c="dimmed">{` · ${participantLimits.enrolled} enrolled (${participantLimits.completed} completed)`}</Text>
             )}
           </Text>
           {participantLimits.conditions.map((condition) => (
-            <Text key={condition.key} size="xs" className={classes.muted}>
+            <Text key={condition.key} size="xs" c="dimmed">
               {`Condition ${condition.label}: `}
               {condition.enabled ? `limit ${condition.target}` : 'disabled'}
               {canViewAnalytics && condition.enabled ? ` · ${condition.enrolled} enrolled (${condition.completed} completed)` : ''}
@@ -389,7 +389,7 @@ function ValidStudyCard({
 
       {conditions.length > 0 && (
       <Flex direction="column" gap={4} mt="sm">
-        <Text size="xs" fw={500} className={classes.muted}>Condition links (select to copy):</Text>
+        <Text size="xs" fw={500} c="dimmed">Condition links (select to copy):</Text>
         <Flex direction="row" align="center" gap={6} wrap="wrap">
           {conditions.map((condition) => {
             const conditionUrl = new URL(`${PREFIX}${url}`, window.location.origin);
@@ -470,11 +470,11 @@ function ValidStudyCard({
         <Flex gap="xs" wrap="wrap" align="center" justify="space-between">
           {isFull ? (
             <Flex align="center" gap={4}>
-              <IconAlertTriangle size={12} className={classes.statusWarn} aria-hidden />
+              <IconAlertTriangle size={12} color="var(--mantine-color-orange-text)" aria-hidden />
               <Text size="xs" fw={600}>{currentMode}</Text>
             </Flex>
           ) : (
-            <Text size="xs" fw={600} className={classes.muted}>{currentMode}</Text>
+            <Text size="xs" fw={600} c="dimmed">{currentMode}</Text>
           )}
           {canViewAnalytics && studyStatus && (
           <ParticipantStatusBadges
@@ -523,10 +523,10 @@ function StudyCard({
             </Flex>
           )}
         </Flex>
-        <Text size="sm" mt="xs" fw={500} className={classes.statusOff}>
+        <Text size="sm" mt="xs" fw={500} c="red">
           This study can&apos;t be used right now.
         </Text>
-        <Text size="sm" className={classes.muted}>
+        <Text size="sm" c="dimmed">
           Its config has errors that stop it from loading, so it can&apos;t be started or analyzed until they are fixed.
           {canViewAnalytics ? ' Select the error badge for details.' : ''}
         </Text>
@@ -654,7 +654,7 @@ function LandingNav({ navKey }: { navKey: string }) {
   const reduceMotion = useReducedMotion();
   return (
     <Box component="nav" aria-label="Study navigation">
-      <Text size="xs" fw={700} tt="uppercase" mb="xs" className={classes.muted}>Contents</Text>
+      <Text size="xs" fw={700} tt="uppercase" mb="xs" c="dimmed">Contents</Text>
       <TableOfContents
         // Re-read the headings whenever the set of tabs or groups changes.
         key={navKey}
@@ -698,7 +698,7 @@ function LandingNav({ navKey }: { navKey: string }) {
                 marginLeft: 'var(--mantine-spacing-sm)',
                 borderRadius: 0,
                 borderLeft: `2px solid ${active ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
-                color: active ? undefined : 'var(--landing-muted-color)',
+                color: active ? undefined : 'var(--mantine-color-dimmed)',
               },
           };
         }}
@@ -735,7 +735,7 @@ function GroupSections({
         {label}
       </Title>
       {description && (
-        <Box mt={4} className={classes.muted}>
+        <Box mt={4} c="dimmed">
           <ReactMarkdownWrapper text={description} />
         </Box>
       )}
@@ -855,7 +855,7 @@ export function ConfigSwitcher({
     <>
       {isLoadingStudies && (
         <>
-          <Text ta="center" mt="sm" mb="md" className={classes.muted}>Loading studies...</Text>
+          <Text ta="center" mt="sm" mb="md" c="dimmed">Loading studies...</Text>
           <StudyCardSkeletons />
         </>
       )}
@@ -902,7 +902,7 @@ export function ConfigSwitcher({
                     </Title>
                   </Box>
                   {description && (
-                    <Box mt={4} className={classes.muted}>
+                    <Box mt={4} c="dimmed">
                       <ReactMarkdownWrapper text={description} />
                     </Box>
                   )}
@@ -922,7 +922,7 @@ export function ConfigSwitcher({
           </Flex>
 
           {configsFiltered.length === 0 && modeLoadErrors.length === 0 && (
-            <Text ta="center" mt="xl" className={classes.muted}>
+            <Text ta="center" mt="xl" c="dimmed">
               No studies found. Studies can be added in your
               {' '}
               <Text span ff="monospace">global.json</Text>
@@ -938,7 +938,7 @@ export function ConfigSwitcher({
             </Text>
           )}
           {tabs.length === 0 && configsFiltered.length > 0 && modeLoadErrors.length === 0 && (
-            <Text ta="center" mt="xl" className={classes.muted}>
+            <Text ta="center" mt="xl" c="dimmed">
               No studies are currently shown. Create your first study or enable some of the hidden studies to populate the corresponding sections.
             </Text>
           )}
@@ -976,7 +976,7 @@ export function ConfigSwitcher({
                 <ReactMarkdownWrapper text={introduction.text} />
               )}
               {!introduction.loading && introduction.text === null && (
-                <Text role="alert" className={classes.muted}>
+                <Text role="alert" c="dimmed">
                   Unable to load the introduction from
                   {' '}
                   <Text span ff="monospace">{globalConfig.introductionPath}</Text>

@@ -1,38 +1,3 @@
-/*
- * Landing-page palette. Mantine's `dimmed` and default status shades fall below WCAG contrast on the
- * card, card footer, and page backgrounds, so the landing page uses darker (light) or lighter (dark) shades:
- * text needs 4.5:1 and status icons 3:1 against the white/gray-1 (light) and dark-6/dark-5 (dark) surfaces.
- */
-:root {
-  --landing-muted-color: var(--mantine-color-gray-7);
-  --landing-status-on-color: var(--mantine-color-green-8);
-  --landing-status-off-color: var(--mantine-color-red-9);
-  --landing-status-warn-color: var(--mantine-color-orange-9);
-}
-
-:root[data-mantine-color-scheme='dark'] {
-  --landing-muted-color: var(--mantine-color-dark-1);
-  --landing-status-on-color: var(--mantine-color-green-4);
-  --landing-status-off-color: var(--mantine-color-red-4);
-  --landing-status-warn-color: var(--mantine-color-orange-4);
-}
-
-.muted {
-  color: var(--landing-muted-color);
-}
-
-.statusOn {
-  color: var(--landing-status-on-color);
-}
-
-.statusOff {
-  color: var(--landing-status-off-color);
-}
-
-.statusWarn {
-  color: var(--landing-status-warn-color);
-}
-
 /* Headings receive focus from the contents links; show the ring only for keyboard users. */
 .focusTarget:focus:not(:focus-visible) {
   outline: none;
