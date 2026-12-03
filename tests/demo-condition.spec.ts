@@ -234,7 +234,7 @@ test.describe('Test study condition logic', () => {
     await expect(conditions).toBeVisible();
     await conditions.click();
     await page.getByRole('option', { name: /^size/ }).click();
-    await card.getByRole('button', { name: 'Go to Study', exact: true }).click();
+    await card.getByRole('link', { name: 'Go to Study', exact: true }).click();
 
     await expect(page).toHaveURL(/\/demo-condition\/.*\?condition=size|\/demo-condition\?condition=size/);
     await advanceStudyStep(page);

@@ -9,7 +9,7 @@ test('shows the timeout warning and auto-advances to the next component', async 
     .getByRole('region', { name: 'Tests', exact: true })
     .locator('.mantine-Card-root')
     .filter({ hasText: 'Component Timeout Auto-Advance Test' })
-    .getByRole('button', { name: 'Go to Study', exact: true })
+    .getByRole('link', { name: 'Go to Study', exact: true })
     .click();
 
   await expect(page.getByText('Press next to begin the timeout auto-advance test.')).toBeVisible();

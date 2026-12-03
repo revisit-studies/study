@@ -31,8 +31,8 @@ test('shows the configured introduction on the left and compact study cards on t
   await expect(cards).toHaveCount(2);
   const htmlCard = cards.filter({ hasText: 'HTML as a Stimulus' });
   const tutorialCard = cards.filter({ hasText: 'A tutorial that you will build with us' });
-  await expect(htmlCard.getByRole('button', { name: 'Go to Study', exact: true })).toBeVisible();
-  await expect(tutorialCard.getByRole('button', { name: 'Go to Study', exact: true })).toBeVisible();
+  await expect(htmlCard.getByRole('link', { name: 'Go to Study', exact: true })).toBeVisible();
+  await expect(tutorialCard.getByRole('link', { name: 'Go to Study', exact: true })).toBeVisible();
 
   // The introduction sits to the left of the studies, and the cards share a row.
   const introBox = await introduction.boundingBox();
@@ -42,7 +42,7 @@ test('shows the configured introduction on the left and compact study cards on t
   expect(introBox!.x + introBox!.width).toBeLessThanOrEqual(Math.min(htmlBox!.x, tutorialBox!.x));
   expect(Math.abs(htmlBox!.y - tutorialBox!.y)).toBeLessThan(1);
 
-  await htmlCard.getByRole('button', { name: 'Go to Study', exact: true }).click();
+  await htmlCard.getByRole('link', { name: 'Go to Study', exact: true }).click();
   await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
 });
 
@@ -58,6 +58,6 @@ test('keeps the studies-only layout when no introduction is configured', async (
   await page.goto('/');
 
   const cards = page.getByRole('region', { name: 'Studies', exact: true }).locator('.mantine-Card-root');
-  await expect(cards.filter({ hasText: 'HTML as a Stimulus' }).getByRole('button', { name: 'Go to Study', exact: true })).toBeVisible();
+  await expect(cards.filter({ hasText: 'HTML as a Stimulus' }).getByRole('link', { name: 'Go to Study', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Introduction' })).toHaveCount(0);
 });

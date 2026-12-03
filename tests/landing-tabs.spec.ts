@@ -20,7 +20,7 @@ test('resumes the saved participant after launching a different study and return
 
   await page.goto('/');
   const cards = page.getByRole('region', { name: 'Studies', exact: true }).locator('.mantine-Card-root');
-  await cards.filter({ hasText: 'A tutorial that you will build with us' }).getByRole('button', { name: 'Go to Study', exact: true }).click();
+  await cards.filter({ hasText: 'A tutorial that you will build with us' }).getByRole('link', { name: 'Go to Study', exact: true }).click();
   await expect(page).toHaveURL(/\/tutorial\//);
   await expect(page.getByTestId('app-aside')).toBeVisible();
   const tutorialParticipantId = await readStoredValue<string>(page, 'dev-tutorial/currentParticipantId');
@@ -28,7 +28,7 @@ test('resumes the saved participant after launching a different study and return
   expect(tutorialParticipantId).not.toBe(participantId);
 
   await page.goBack();
-  await cards.filter({ hasText: 'HTML as a Stimulus' }).getByRole('button', { name: 'Go to Study', exact: true }).click();
+  await cards.filter({ hasText: 'HTML as a Stimulus' }).getByRole('link', { name: 'Go to Study', exact: true }).click();
   await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
 
   const assignments = await readStoredValue<Record<string, unknown>>(page, 'dev-demo-html/sequenceAssignment');
@@ -66,12 +66,12 @@ test('shows configured tabs as sections with side navigation and study buttons',
   await expect(page.getByRole('heading', { level: 3, name: 'Studies', exact: true })).toBeInViewport();
 
   const nav = page.getByRole('navigation', { name: 'Study navigation' });
-  await expect(nav.getByRole('button')).toHaveText(['Images', customLabel, 'Studies']);
-  await nav.getByRole('button', { name: 'Images', exact: true }).click();
+  await expect(nav.getByRole('link')).toHaveText(['Images', customLabel, 'Studies']);
+  await nav.getByRole('link', { name: 'Images', exact: true }).click();
   await expect(page.getByRole('heading', { level: 3, name: 'Images', exact: true })).toBeInViewport();
   // The section is recorded as an anchor, so a refresh returns to it.
   await expect(page).toHaveURL(/#images$/);
-  await nav.getByRole('button', { name: 'Studies', exact: true }).click();
+  await nav.getByRole('link', { name: 'Studies', exact: true }).click();
   await expect(page).toHaveURL(/#studies$/);
   await page.reload();
   await expect(page.getByRole('heading', { level: 3, name: 'Studies', exact: true })).toBeInViewport();
@@ -79,13 +79,13 @@ test('shows configured tabs as sections with side navigation and study buttons',
   const customSection = page.getByRole('region', { name: customLabel, exact: true });
   await expect(customSection.locator('strong')).toHaveText('selected studies');
   await expect(customSection.getByRole('link', { name: 'study guide', exact: true })).toHaveAttribute('href', 'https://revisit.dev/docs/');
-  const studyButtons = customSection.getByRole('button', { name: 'Go to Study', exact: true });
-  await expect(studyButtons).toHaveCount(2);
-  await studyButtons.nth(1).click();
+  const studyLinks = customSection.getByRole('link', { name: 'Go to Study', exact: true });
+  await expect(studyLinks).toHaveCount(2);
+  await studyLinks.nth(1).click();
   await expect(page).toHaveURL(/\/tutorial\//);
 
   await page.goto('/');
-  await studyButtons.first().click();
+  await studyLinks.first().click();
   await expect(page).toHaveURL(/\/demo-html\//);
   await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
 });
