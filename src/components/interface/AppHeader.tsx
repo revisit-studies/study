@@ -295,24 +295,24 @@ export function AppHeader({
                 ))}
               </Group>
             )}
-            {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red">Storage Disconnected</Badge></Tooltip>}
+            {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
             {showDefaultFirebaseWarning && (
               <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange" autoContrast>Default Firebase</Badge>
+                <Badge size="lg" color="orange.6" autoContrast>Default Firebase</Badge>
               </Tooltip>
             )}
             {showLocalStorageWarning && (
               <Tooltip multiline withArrow arrowSize={6} w={360} label={LOCAL_STORAGE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange" autoContrast>Local Storage</Badge>
+                <Badge size="lg" color="orange.6" autoContrast>Local Storage</Badge>
               </Tooltip>
             )}
             {showDefaultSupabaseWarning && (
               <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_SUPABASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange" autoContrast>Default Supabase</Badge>
+                <Badge size="lg" color="orange.6" autoContrast>Default Supabase</Badge>
               </Tooltip>
             )}
-            {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange" autoContrast>Demo Mode</Badge></Tooltip>}
-            {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red">Device Requirement Not Met</Badge></Tooltip>}
+            {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange.6" autoContrast>Demo Mode</Badge></Tooltip>}
+            {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red.9" autoContrast>Device Requirement Not Met</Badge></Tooltip>}
             {getHelpTextPath(componentConfig, studyConfig) !== undefined && (
               <Button
                 variant="outline"
