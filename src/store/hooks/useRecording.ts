@@ -76,7 +76,6 @@ export function useRecording() {
   const isMounted = useRef(true);
 
   const currentTrialName = useRef<string | null>(null);
-  const assetIdentifier = useTrialAssetIdentifier();
   const identifier = useCurrentIdentifier();
   const status = useStoredAnswer();
   const isAnalysis = useIsAnalysis();
@@ -94,6 +93,7 @@ export function useRecording() {
 
   const {
     isScreenRecordingPermission,
+    isBeforeScreenRecordingPermission,
     studyHasScreenRecording,
     studyHasAudioRecording,
     studyHasWebcamRecording,
@@ -103,15 +103,16 @@ export function useRecording() {
     currentComponentHasClickToRecord,
   } = useRecordingConfig();
 
+  const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
-  const requiresMonitorCapture = !!requireEntireScreen && currentComponentHasScreenRecording
+  const requiresScreenCapture = currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
     && !isAnalysis && !completed && currentComponent !== 'end'
     && dataCollectionEnabled && !developmentModeEnabled;
-  const hasVerifiedMonitorCapture = useCallback(() => {
+  const hasActiveScreenCapture = useCallback(() => {
     const videoTrack = screenMediaStream.current?.getVideoTracks()[0];
-    return isScreenCapturing && !isStartingCapture.current
-      && videoTrack?.readyState === 'live' && videoTrack.getSettings().displaySurface === 'monitor';
-  }, [isScreenCapturing]);
+    return isScreenCapturing && !isStartingCapture.current && videoTrack?.readyState === 'live'
+      && (!requireEntireScreen || videoTrack.getSettings().displaySurface === 'monitor');
+  }, [isScreenCapturing, requireEntireScreen]);
 
   useLayoutEffect(() => {
     setIsMuted(currentComponentHasClickToRecord);
@@ -722,9 +723,9 @@ export function useRecording() {
     setIsMuted,
     recordAudio,
     startScreenCapture,
-    requiresMonitorCapture,
+    requiresScreenCapture,
     isScreenPermission,
-    hasVerifiedMonitorCapture,
+    hasActiveScreenCapture,
     startWebcamCapture,
     stopScreenCapture,
     startScreenRecording,

@@ -1,4 +1,4 @@
-import { createElement, type PropsWithChildren } from 'react';
+import { createElement, type ContextType, type PropsWithChildren } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
@@ -11,6 +11,7 @@ import type {
 import { makeStudyConfig } from '../../../tests/utils';
 import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../useNextStep.utils';
 import { useNextStep } from '../useNextStep';
+import { RecordingContext } from '../useRecording';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
 
 // ── mutable state ────────────────────────────────────────────────────────────
@@ -966,19 +967,25 @@ describe('useNextStep', () => {
     expect(mockNavigate).toHaveBeenCalled();
   });
 
-  test('keeps the existing recording when resubmitting a completed whole-monitor trial', async () => {
-    mockStudyConfig = createStudyConfig();
-    mockStudyConfig.uiConfig.requireEntireScreen = true;
-    mockClickedPrevious = true;
-    mockStoredAnswer = { ...defaultStoredAnswer, endTime: 100, assetIdentifier: 'previous-screen-recording' };
-    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'revisit-without-recording' } } as StudyStore;
+  test.each([
+    { endTime: -1, assetIdentifier: 'current-visit' },
+    { endTime: 100, assetIdentifier: 'previous-screen-recording' },
+  ])('saves recording $assetIdentifier for a screen-recorded trial with endTime $endTime', async ({ endTime, assetIdentifier }) => {
+    mockClickedPrevious = endTime > 0;
+    mockStoredAnswer = { ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording' };
+    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' } } as StudyStore;
+    const recording = { studyHasScreenRecording: true } as ContextType<typeof RecordingContext>;
     const { result } = renderHook(() => useNextStep(), {
-      wrapper: ({ children }: PropsWithChildren) => createElement(StudyStoreContext.Provider, { value }, children),
+      wrapper: ({ children }: PropsWithChildren) => createElement(
+        StudyStoreContext.Provider,
+        { value },
+        createElement(RecordingContext.Provider, { value: recording }, children),
+      ),
     });
 
     await act(async () => { await result.current.goToNextStep(); });
 
-    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier: 'previous-screen-recording' }));
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier }));
   });
 
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {

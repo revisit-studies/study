@@ -16,4 +16,4 @@ None
 
 The `screenRecordingPermission` component is required before any screen recording begins. It also handles webcam permission for combined screen and webcam studies, and includes a microphone check when audio recording is enabled. See [Record Screen and Webcam](https://revisit.dev/docs/designing-studies/record-screen/) for setup and participant permission details.
 
-To require a verified entire-monitor share, set `uiConfig.requireEntireScreen` to `true` alongside `uiConfig.recordScreen: true`. Participants must share a monitor again after reloading a recorded task.
+To require a verified entire-monitor share, set `uiConfig.requireEntireScreen` to `true` alongside `uiConfig.recordScreen: true`. Outside Development Mode, participants must start a new share after reloading a screen-recorded task.

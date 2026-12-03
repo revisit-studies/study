@@ -305,7 +305,7 @@ describe('useRecording startScreenCapture', () => {
 
     await waitFor(() => expect(result.current.screenRecordingError).toMatch(message));
     expect(track.stop).toHaveBeenCalledOnce();
-    expect(result.current.hasVerifiedMonitorCapture()).toBe(false);
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
   });
 
   test('verifies a live monitor and releases the gate in Development Mode', async () => {
@@ -316,19 +316,19 @@ describe('useRecording startScreenCapture', () => {
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(new MockMediaStream([track]) as unknown as MediaStream);
     const { result, rerender } = renderHook(() => useRecording());
 
-    expect(result.current.requiresMonitorCapture).toBe(true);
+    expect(result.current.requiresScreenCapture).toBe(true);
     act(() => { result.current.startScreenCapture(); });
-    await waitFor(() => expect(result.current.hasVerifiedMonitorCapture()).toBe(true));
+    await waitFor(() => expect(result.current.hasActiveScreenCapture()).toBe(true));
     expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({
       video: expect.objectContaining({ displaySurface: 'monitor' }),
     }));
     expect(vi.mocked(navigator.mediaDevices.getDisplayMedia).mock.calls[0][0]).not.toHaveProperty('preferCurrentTab');
 
     track.readyState = 'ended';
-    expect(result.current.hasVerifiedMonitorCapture()).toBe(false);
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
     mockModes.developmentModeEnabled = true;
     rerender();
-    expect(result.current.requiresMonitorCapture).toBe(false);
+    expect(result.current.requiresScreenCapture).toBe(false);
   });
 
   test('success path: sets isScreenCapturing, isAudioCapturing, isMediaCapturing', async () => {

@@ -3,6 +3,7 @@ import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 
+import { useCurrentStep } from '../../../routes/utils';
 import { useStudyConfig } from '../useStudyConfig';
 import { useRecordingConfig } from '../useRecordingConfig';
 import { makeStudyConfig } from '../../../tests/utils';
@@ -15,6 +16,7 @@ const mockStoreState = vi.hoisted(() => ({
     skip: [],
   },
   funcSequence: {} as Record<string, string[]>,
+  answers: {} as Record<string, { componentName: string; endTime: number }>,
 }));
 
 vi.mock('../useStudyConfig', () => ({
@@ -28,6 +30,7 @@ vi.mock('../useStudyConfig', () => ({
 
 vi.mock('../../../routes/utils', () => ({
   useCurrentComponent: vi.fn(() => 'trial1'),
+  useCurrentStep: vi.fn(() => 0),
 }));
 
 vi.mock('../../store', () => ({
@@ -37,6 +40,7 @@ vi.mock('../../store', () => ({
 afterEach(() => {
   mockStoreState.sequence.components = ['trial1'];
   mockStoreState.funcSequence = {};
+  mockStoreState.answers = {};
   vi.restoreAllMocks();
 });
 
@@ -56,6 +60,35 @@ describe('useRecordingConfig', () => {
     vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({ uiConfig: { recordScreen: true } }));
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.studyHasScreenRecording).toBe(true);
+  });
+
+  test.each([[0, true], [1, false], [2, false]])('finds the permission step relative to study position %i', (step, beforePermission) => {
+    mockStoreState.sequence.components = ['intro', 'permissionAlias', 'trial1'];
+    vi.mocked(useCurrentStep).mockReturnValueOnce(step);
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      uiConfig: { recordScreen: true },
+      baseComponents: {
+        permission: { type: 'react-component', path: 'libraries/screen-recording/assets/ScreenRecording.tsx' },
+      },
+      components: { permissionAlias: { baseComponent: 'permission' } },
+    }));
+
+    expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
+  });
+
+  test.each([false, true])('honors a dynamic permission step when completed=%s', (completed) => {
+    mockStoreState.sequence.components = ['intro', { order: 'dynamic', id: 'dynamicBlock', components: [] }];
+    if (completed) mockStoreState.answers.permission = { componentName: 'permissionAlias', endTime: 100 };
+    vi.mocked(useCurrentStep).mockReturnValueOnce(completed ? 1 : 0);
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      uiConfig: { recordScreen: true },
+      baseComponents: {
+        permission: { type: 'react-component', path: 'libraries/screen-recording/assets/ScreenRecording.tsx' },
+      },
+      components: { permissionAlias: { baseComponent: 'permission' } },
+    }));
+
+    expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(!completed);
   });
 
   test('resolves recording options inherited by a component', () => {

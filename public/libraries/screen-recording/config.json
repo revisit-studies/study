@@ -21,5 +21,5 @@
     }
   },
   "sequences": {},
-  "additionalDescription": "The `screenRecordingPermission` component is required before any screen recording begins. It also handles webcam permission for combined screen and webcam studies, and includes a microphone check when audio recording is enabled. Set `uiConfig.requireEntireScreen` to `true` alongside `uiConfig.recordScreen: true` to require a verified entire-monitor share. Participants must share again after reloading a recorded task. See [Record Screen and Webcam](https://revisit.dev/docs/designing-studies/record-screen/) for setup and participant permission details."
+  "additionalDescription": "The `screenRecordingPermission` component is required before any screen recording begins. It also handles webcam permission for combined screen and webcam studies, and includes a microphone check when audio recording is enabled. Set `uiConfig.requireEntireScreen` to `true` alongside `uiConfig.recordScreen: true` to require a verified entire-monitor share. Outside Development Mode, participants must start a new share after reloading a screen-recorded task. See [Record Screen and Webcam](https://revisit.dev/docs/designing-studies/record-screen/) for setup and participant permission details."
 }

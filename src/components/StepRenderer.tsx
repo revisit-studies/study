@@ -72,8 +72,9 @@ export function StepRenderer() {
   const replay = useReplay();
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
-  const isMonitorShareBlocked = screenRecording.requiresMonitorCapture
-    && !screenRecording.isScreenPermission && !screenRecording.hasVerifiedMonitorCapture();
+  const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
+  const isScreenShareBlocked = screenRecording.requiresScreenCapture
+    && !screenRecording.isScreenPermission && !screenRecording.hasActiveScreenCapture();
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -376,7 +377,7 @@ export function StepRenderer() {
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
             {isScreenRecordingUserRejected
-              && !(studyConfig.uiConfig.requireEntireScreen && developmentModeEnabled)
+              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
               && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
@@ -419,7 +420,7 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && !isMonitorShareBlocked && (
+                {!startupInteractionBlocked && !isScreenShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
@@ -458,11 +459,11 @@ export function StepRenderer() {
                     }}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && !isMonitorShareBlocked && <Outlet />}
-                    {!startupInteractionBlocked && isMonitorShareBlocked && !isScreenRecordingUserRejected && (
+                    {!startupInteractionBlocked && !isScreenShareBlocked && <Outlet />}
+                    {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
                       <div>
-                        <p>Share an entire monitor to continue this task.</p>
-                        <Button onClick={screenRecording.startScreenCapture}>Share entire monitor</Button>
+                        <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
+                        <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>
                         {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
                         {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
                       </div>

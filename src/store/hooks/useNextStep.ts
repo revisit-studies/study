@@ -45,7 +45,8 @@ import { useStartupInteractionBlocked } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
-  const assetIdentifier = useTrialAssetIdentifier();
+  const { studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture } = useContext(RecordingContext) ?? {};
+  const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
   const submitting = useStoreSelector((state) => state.globalStoreSubmitting);
   const completed = useStoreSelector((state) => state.completed);
@@ -74,10 +75,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const startupInteractionBlocked = useStartupInteractionBlocked();
 
   const { dataCollectionEnabled } = modes;
-  const { requiresMonitorCapture, hasVerifiedMonitorCapture } = useContext(RecordingContext) ?? {};
-  const isMonitorShareBlocked = useCallback(
-    () => !!requiresMonitorCapture && !hasVerifiedMonitorCapture?.(),
-    [requiresMonitorCapture, hasVerifiedMonitorCapture],
+  const isScreenShareBlocked = useCallback(
+    () => !!requiresScreenCapture && !hasActiveScreenCapture?.(),
+    [requiresScreenCapture, hasActiveScreenCapture],
   );
 
   // Status of the next button. If false, the next button should be disabled
@@ -112,7 +112,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     const route = window.location.href;
     if (startupInteractionBlocked) return;
     try {
-      if (isNextDisabled || isMonitorShareBlocked()) {
+      if (isNextDisabled || isScreenShareBlocked()) {
         return;
       }
       const live = usesGlobalStore ? context.store.getState() : undefined;
@@ -271,7 +271,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
       // Ordinary revisits reuse the saved recording. The recorder only starts for an unfinished trial.
-      const saveVisitAssetIdentifier = usesGlobalStore || (studyConfig.uiConfig?.requireEntireScreen && storedAnswer.endTime === -1);
+      const saveVisitAssetIdentifier = usesGlobalStore || (studyHasScreenRecording && storedAnswer.endTime === -1);
       const toSave = {
         ...storedAnswer,
         identifier,
@@ -301,7 +301,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         const preparationIsCurrent = () => {
           const current = context.store.getState();
           const currentValidation = current.trialValidation[identifier];
-          return !isMonitorShareBlocked() && route === window.location.href && !current.completed && current.participantId === live!.participantId
+          return !isScreenShareBlocked() && route === window.location.href && !current.completed && current.participantId === live!.participantId
             && current.globalStoreRevision === live!.globalStoreRevision
             && (!collectData || (updater === context.globalStoreUpdaters.get(identifier)
               && currentValidation && (currentValidation.assetStatus === undefined || currentValidation.assetStatus === 'ready' || currentValidation.assetStatus === 'missing')
@@ -338,7 +338,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
           graph: next.graph, answers: activeAnswers, revision, invalidateAfter: replacing ? toSave.trialOrder : undefined,
         }));
         // Keep the answer sent while sharing was active, but stay on the stopped screen if capture ended during the write.
-        if (route !== window.location.href || isMonitorShareBlocked()) return;
+        if (route !== window.location.href || isScreenShareBlocked()) return;
         committedValues = next.unchanged ? update.values : getGlobalStoreNodeState(next.graph).values;
       } else if (dataCollectionEnabled && (storedAnswer.endTime === -1 || clickedPrevious)) {
         const answersToPersist = { ...answers, [identifier]: toSave };
@@ -433,10 +433,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, resolvedComponentConfig, isNextDisabled, isMonitorShareBlocked, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, resolvedComponentConfig, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig]);
 
   return {
-    isNextDisabled: isNextDisabled || startupInteractionBlocked || isMonitorShareBlocked(),
+    isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked(),
     goToNextStep,
   };
 }
