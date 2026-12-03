@@ -61,3 +61,35 @@ test('keeps the studies-only layout when no introduction is configured', async (
   await expect(cards.filter({ hasText: 'HTML as a Stimulus' }).getByRole('link', { name: 'Go to Study', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Introduction' })).toHaveCount(0);
 });
+
+test('reveals the mobile study column below the loaded introduction', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/global.json', (route) => route.fulfill({
+    json: {
+      $schema: '',
+      introductionPath: 'delayed-introduction.md',
+      configsList: ['demo-html'],
+      configs: { 'demo-html': { path: 'demo-html/config.json' } },
+    },
+  }));
+  let releaseIntroduction = () => {};
+  const pending = new Promise<void>((resolve) => { releaseIntroduction = resolve; });
+  await page.route('**/delayed-introduction.md', async (route) => {
+    await pending;
+    await route.fulfill({ contentType: 'text/markdown', body: introductionMarkdown });
+  });
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const introduction = page.getByRole('region', { name: 'Introduction' });
+    await expect(introduction).toHaveAttribute('aria-busy', 'true');
+    // The study data can finish first. Its column gets its final position once the text above it arrives.
+    const studyLink = page.locator('a').filter({ hasText: /^Go to Study$/ });
+    await expect(studyLink).toBeAttached();
+    await expect(studyLink).toBeHidden();
+    releaseIntroduction();
+    await expect(introduction.getByRole('heading', { name: 'About these studies' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Go to Study' })).toBeVisible();
+  } finally {
+    releaseIntroduction();
+  }
+});

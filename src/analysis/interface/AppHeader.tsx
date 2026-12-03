@@ -84,6 +84,8 @@ export function AppHeader({
             justify="flex-end"
             direction="row"
           >
+            {/* First in the right-aligned group: it appears once study configs load, and only the spacer gives way. */}
+            {revisitVersion && <Text c="dimmed" size="sm" mr="sm">{`reVISit ${revisitVersion}`}</Text>}
             {inAnalysis && (
               <>
                 <Select
@@ -107,7 +109,6 @@ export function AppHeader({
                 </ActionIcon>
               </Tooltip>
             )}
-            {revisitVersion && <Text c="dimmed" size="sm" mr="sm">{`reVISit ${revisitVersion}`}</Text>}
             <Menu position="bottom-end" shadow="md" withinPortal closeOnItemClick={false}>
               <Menu.Target>
                 <ActionIcon aria-label="Settings menu" variant="subtle" color="gray" size="lg">

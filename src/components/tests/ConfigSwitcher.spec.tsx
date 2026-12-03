@@ -20,6 +20,7 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { useAuth } from '../../store/hooks/useAuth';
 import * as ConditionLogic from '../../utils/handleConditionLogic';
 import * as StorageTypes from '../../storage/engines/types';
+import { StudyStorageReadyProvider } from '../StartupContext';
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
@@ -1245,6 +1246,47 @@ describe('ConfigSwitcher tab groups', () => {
     expect(tab.id).toBe('demos');
     expect(group.id).toBe('demos--stimuli');
     await waitFor(() => expect(scrollIntoViewMock.mock.contexts).toContain(group));
+  });
+
+  test('lays out the expected first tab while loading, without exposing its labels', async () => {
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={groupedConfig} studyConfigs={{}} />));
+
+    // The loading message takes the place of the tab heading, so the loaded heading replaces it in place.
+    expect(view.getByRole('status').textContent).toBe('Loading studies...');
+    // Known text reserves its exact space, but stays hidden until visibility settings confirm the tab is shown.
+    expect(view.getByText('Stimuli').closest('[style*="visibility: hidden"]')).not.toBeNull();
+    expect(view.getByText('Ways to show things.').closest('[style*="visibility: hidden"]')).not.toBeNull();
+    expect(view.queryByRole('heading')).toBeNull();
+    expect(view.queryByRole('region', { name: 'Demos' })).toBeNull();
+    // The contents column is reserved, but stays out of the accessibility tree until it can be used.
+    expect(view.container.querySelector('[data-landing-nav-skeleton]')).not.toBeNull();
+    expect(view.queryByRole('navigation')).toBeNull();
+  });
+
+  test('does not reserve the contents column while loading a page that will not show it', async () => {
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={{}} />));
+
+    expect(view.getByRole('status')).toBeDefined();
+    expect(view.container.querySelector('[data-landing-nav-skeleton]')).toBeNull();
+  });
+
+  test('waits for the landing storage engine to be selected before reading study settings', async () => {
+    const engine = makeLandingEngine();
+    vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
+    const ui = (ready: boolean) => (
+      <StudyStorageReadyProvider value={ready}>
+        <ConfigSwitcher globalConfig={groupedConfig} studyConfigs={groupedStudyConfigs} />
+      </StudyStorageReadyProvider>
+    );
+
+    const view = await act(async () => render(ui(false)));
+    expect(view.getByRole('status').textContent).toBe('Loading studies...');
+    expect(engine.getStudyHiddenFromLandingPage).not.toHaveBeenCalled();
+
+    await act(async () => view.rerender(ui(true)));
+    expect(engine.getStudyHiddenFromLandingPage).toHaveBeenCalled();
+    expect(view.getByRole('region', { name: 'Demos' })).toBeDefined();
+    expect(view.queryByRole('status')).toBeNull();
   });
 
   const navLink = (view: ReturnType<typeof render>, name: string) => within(view.getByRole('navigation', { name: 'Study navigation' })).getByRole('link', { name });

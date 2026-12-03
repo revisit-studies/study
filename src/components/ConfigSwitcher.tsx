@@ -7,7 +7,7 @@ import {
   IconAlertTriangle, IconBan, IconBrandFirebase, IconBrandGithub, IconBrandSupabase, IconCamera, IconCheck, IconCopy, IconDatabase, IconDeviceDesktop, IconGraph, IconGraphOff, IconMicrophone, IconSchema, IconSchemaOff,
 } from '@tabler/icons-react';
 import {
-  MouseEvent as ReactMouseEvent, ReactElement, useEffect, useMemo, useState,
+  MouseEvent as ReactMouseEvent, ReactElement, ReactNode, useEffect, useMemo, useState,
 } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import {
@@ -32,6 +32,7 @@ import { getStaticAssetByPath } from '../utils/getStaticAsset';
 import { AppHeader } from '../analysis/interface/AppHeader';
 import classes from './ConfigSwitcher.module.css';
 import { isTabVisible, useLandingPreferences } from '../utils/landingPreferences';
+import { useStudyStorageReady } from './StartupContext';
 
 const DEFAULT_TAB_LABEL = 'Studies';
 const STUDY_FULL_STATUS = 'Reached Participant Limit, Study Full';
@@ -75,22 +76,42 @@ function useIntroduction(introductionPath: string | undefined) {
   return { enabled: true, loading: current === null, text: current?.text ?? null };
 }
 
-function StudyCardSkeletons() {
+/** Mirrors the layout of `ValidStudyCard` (thumbnail, title, description, actions, status footer) so cards replace it in place. */
+function StudyCardSkeleton() {
   return (
-    <SimpleGrid type="container" cols={STUDY_GRID_COLS} spacing="sm" verticalSpacing="sm">
-      {[55, 45, 50].map((titleWidth) => (
-        <Card key={titleWidth} shadow="sm" radius="md" padding="sm" withBorder>
-          <Skeleton height={20} width={`${titleWidth}%`} mb="sm" />
-          <Skeleton height={12} mb="xs" />
-          <Skeleton height={12} mb="xs" />
-          <Skeleton height={12} width="85%" mb="md" />
-          <Flex justify="flex-end" gap="xs">
-            <Skeleton height={28} width={80} radius="md" />
-            <Skeleton height={28} width={100} radius="md" />
-          </Flex>
-        </Card>
+    <Card shadow="sm" radius="md" padding="sm" h="100%" withBorder>
+      <Card.Section h={140}>
+        <Skeleton height="100%" radius={0} />
+      </Card.Section>
+      <Skeleton height={16} width="60%" mt={16} mb={4} />
+      {[100, 100, 100, 70].map((width, index) => (
+        <Skeleton key={index} height={12} width={`${width}%`} mt={10} />
       ))}
-    </SimpleGrid>
+      <Flex gap={6} mt="auto" pt="sm">
+        <Skeleton height={30} radius="sm" flex={1} />
+        <Skeleton height={30} radius="sm" flex={1} />
+      </Flex>
+      <Card.Section
+        mt="sm"
+        px="sm"
+        py={6}
+        style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
+      >
+        <Skeleton height={12} width={120} my={4} />
+      </Card.Section>
+    </Card>
+  );
+}
+
+/**
+ * Reserves exactly the space of content known before studies load (such as a description from the global
+ * config, which wraps differently at each width), while hiding it from view, focus and assistive technology.
+ */
+function TextPlaceholder({ children }: { children: ReactNode }) {
+  return (
+    <Skeleton visible>
+      <Box style={{ visibility: 'hidden' }}>{children}</Box>
+    </Skeleton>
   );
 }
 
@@ -744,6 +765,102 @@ function GroupSections({
   ));
 }
 
+type LandingTab = ReturnType<typeof buildLandingTabs>[number];
+
+/** Arranges the given studies into the landing page's visible tabs and, where configured, their groups. */
+function buildLandingTabs(
+  globalConfig: GlobalConfig,
+  configNames: string[],
+  preferences: { showTutorials: boolean; showTests: boolean },
+) {
+  const configuredTabs = globalConfig.tabs ?? [];
+  const tabDefinitions = configuredTabs.some(({ label }) => label === DEFAULT_TAB_LABEL)
+    ? configuredTabs
+    : [...configuredTabs, { label: DEFAULT_TAB_LABEL }];
+
+  return tabDefinitions.filter(({ label }) => isTabVisible(label, preferences)).map((definition) => ({
+    ...definition,
+    configNames: configNames.filter((configName) => (
+      (globalConfig.configs[configName]?.tab ?? DEFAULT_TAB_LABEL) === definition.label
+    )),
+  })).filter(({ configNames: tabConfigNames }) => tabConfigNames.length > 0).map((definition) => ({
+    ...definition,
+    sections: definition.groups?.length
+      ? groupConfigNames(definition.groups, definition.configNames, globalConfig.configs)
+      : null,
+  }));
+}
+
+const getNavEntries = (tabs: LandingTab[]) => tabs.flatMap(({ label, sections }) => [label, ...(sections ?? []).map((section) => `${label}/${section.label}`)]);
+
+/** The tab heading bar, which stays pinned below the app header while its section scrolls by. */
+function TabHeadingBar({ children }: { children: ReactNode }) {
+  return (
+    <Box
+      pos="sticky"
+      top={APP_HEADER_HEIGHT}
+      py="xs"
+      style={{
+        zIndex: 3,
+        minHeight: STICKY_TAB_HEADING_HEIGHT,
+        backgroundColor: 'var(--mantine-color-body)',
+        borderBottom: '1px solid var(--mantine-color-default-border)',
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+const MAX_SKELETON_CARDS = 3;
+
+/**
+ * Placeholder for the first tab while studies load. It follows the structure the tab is expected to
+ * render with (heading, description, first group, card grid) so the loaded content replaces it in place.
+ * Labels stay hidden because visibility settings may still remove the tab.
+ */
+function StudiesSkeleton({ tab }: { tab: LandingTab | undefined }) {
+  const firstSection = tab?.sections?.[0];
+  const cardCount = Math.min(firstSection?.configNames.length ?? tab?.configNames.length ?? 0, MAX_SKELETON_CARDS);
+  return (
+    <>
+      <TabHeadingBar>
+        <Text role="status" c="dimmed">Loading studies...</Text>
+      </TabHeadingBar>
+      {tab?.description && (
+        <Box mt={4}>
+          <TextPlaceholder><ReactMarkdownWrapper text={tab.description} /></TextPlaceholder>
+        </Box>
+      )}
+      {firstSection && (
+        <Box mt="md">
+          <TextPlaceholder><Title order={4}>{firstSection.label}</Title></TextPlaceholder>
+          {firstSection.description && (
+            <Box mt={4}>
+              <TextPlaceholder><ReactMarkdownWrapper text={firstSection.description} /></TextPlaceholder>
+            </Box>
+          )}
+        </Box>
+      )}
+      {cardCount > 0 && (
+        <SimpleGrid type="container" cols={STUDY_GRID_COLS} spacing="sm" verticalSpacing="sm" mt="sm" aria-hidden>
+          {Array.from({ length: cardCount }, (_, index) => <StudyCardSkeleton key={index} />)}
+        </SimpleGrid>
+      )}
+    </>
+  );
+}
+
+/** Placeholder for the contents list, reserving its column while studies load. */
+function LandingNavSkeleton() {
+  return (
+    <Box aria-hidden data-landing-nav-skeleton>
+      <Text size="xs" fw={700} tt="uppercase" mb="xs" c="dimmed">Contents</Text>
+      {[70, 55, 80, 60].map((width) => <Skeleton key={width} height={12} width={`${width}%`} mt="sm" mb={12} />)}
+    </Box>
+  );
+}
+
 export function ConfigSwitcher({
   globalConfig,
   studyConfigs,
@@ -752,6 +869,8 @@ export function ConfigSwitcher({
   studyConfigs: Record<string, ParsedConfig<StudyConfig> | null>;
 }) {
   const { storageEngine } = useStorageEngine();
+  // The landing page renders before the global storage engine is selected so its skeleton shows right away.
+  const storageReady = useStudyStorageReady();
   const { configsList } = globalConfig;
 
   const [studyVisibility, setStudyVisibility] = useState<Record<string, boolean>>({});
@@ -763,7 +882,7 @@ export function ConfigSwitcher({
     let isCancelled = false;
 
     async function getVisibilitiesAndModes() {
-      if (storageEngine === undefined) {
+      if (storageEngine === undefined || !storageReady) {
         setIsLoadingVisibility(true);
         return;
       }
@@ -803,7 +922,7 @@ export function ConfigSwitcher({
     return () => {
       isCancelled = true;
     };
-  }, [configsList, storageEngine]);
+  }, [configsList, storageEngine, storageReady]);
 
   const isLoadingStudyConfigs = useMemo(
     () => configsList.some((configName) => !(configName in studyConfigs)),
@@ -813,26 +932,16 @@ export function ConfigSwitcher({
   const configsFiltered = useMemo(() => configsList.filter((configName) => studyVisibility[configName]), [configsList, studyVisibility]);
 
   const { showTutorials, showTests } = useLandingPreferences();
-  const tabs = useMemo(() => {
-    const configuredTabs = globalConfig.tabs ?? [];
-    const tabDefinitions = configuredTabs.some(({ label }) => label === DEFAULT_TAB_LABEL)
-      ? configuredTabs
-      : [...configuredTabs, { label: DEFAULT_TAB_LABEL }];
-
-    return tabDefinitions.filter(({ label }) => isTabVisible(label, { showTutorials, showTests })).map((definition) => ({
-      ...definition,
-      configNames: configsFiltered.filter((configName) => (
-        (globalConfig.configs[configName].tab ?? DEFAULT_TAB_LABEL) === definition.label
-      )),
-    })).filter(({ configNames }) => configNames.length > 0).map((definition) => ({
-      ...definition,
-      // Mantine derives ARIA IDs from tab values, which must not contain whitespace.
-      value: encodeURIComponent(definition.label),
-      sections: definition.groups?.length
-        ? groupConfigNames(definition.groups, definition.configNames, globalConfig.configs)
-        : null,
-    }));
-  }, [configsFiltered, globalConfig.configs, globalConfig.tabs, showTests, showTutorials]);
+  const tabs = useMemo(
+    () => buildLandingTabs(globalConfig, configsFiltered, { showTutorials, showTests }),
+    [configsFiltered, globalConfig, showTests, showTutorials],
+  );
+  // Until visibility is known, lay the page out as if every study were shown, so the skeleton
+  // reserves the same columns and widths as the loaded page. Hidden studies can still remove sections.
+  const expectedTabs = useMemo(
+    () => (isLoadingStudies ? buildLandingTabs(globalConfig, configsList, { showTutorials, showTests }) : tabs),
+    [configsList, globalConfig, isLoadingStudies, showTests, showTutorials, tabs],
+  );
 
   const headingIds = useMemo(() => getUniqueHeadingIds(globalConfig), [globalConfig]);
   const [searchParams] = useSearchParams();
@@ -840,87 +949,70 @@ export function ConfigSwitcher({
   // Restore the section in the URL hash once studies render; links that used to select a tab
   // (`?tab=`) scroll to that tab's section instead.
   const { hash } = useLocation();
+  const introduction = useIntroduction(globalConfig.introductionPath);
   useEffect(() => {
-    if (isLoadingStudies) return;
+    if (isLoadingStudies || introduction.loading) return;
     const anchor = hash ? decodeHashAnchor(hash.slice(1)) : requestedTab && headingIds.get(tabHeadingKey(requestedTab));
     if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
-  }, [hash, headingIds, isLoadingStudies, requestedTab]);
+  }, [hash, headingIds, introduction.loading, isLoadingStudies, requestedTab]);
 
-  const navEntries = tabs.flatMap(({ label, sections }) => [label, ...(sections ?? []).map((section) => `${label}/${section.label}`)]);
+  const navEntries = getNavEntries(tabs);
+  const showNav = getNavEntries(expectedTabs).length > 1;
 
-  const introduction = useIntroduction(globalConfig.introductionPath);
   useLandingScrollPadding();
 
   const studies = (
     <>
-      {isLoadingStudies && (
-        <>
-          <Text ta="center" mt="sm" mb="md" c="dimmed">Loading studies...</Text>
-          <StudyCardSkeletons />
-        </>
+      {!isLoadingStudies && modeLoadErrors.length > 0 && (
+        <Text c="red" role="alert" mb="md">
+          Unable to load study visibility for:
+          {' '}
+          {modeLoadErrors.join(', ')}
+          . Check the storage connection and try again.
+        </Text>
       )}
+      <Flex gap="lg" align="flex-start">
+        <Box style={{ flex: 1, minWidth: 0 }} aria-busy={isLoadingStudies || undefined}>
+          {isLoadingStudies ? <StudiesSkeleton tab={expectedTabs[0]} /> : tabs.map(({
+            label, description, sections, configNames,
+          }, index) => (
+            <Box
+              component="section"
+              key={label}
+              id={headingIds.get(tabHeadingKey(label))}
+              aria-labelledby={`${headingIds.get(tabHeadingKey(label))}-heading`}
+              data-landing-nav="1"
+              data-landing-label={label}
+              mt={index === 0 ? 0 : 72}
+              style={{ scrollMarginTop: TAB_SECTION_SCROLL_MARGIN }}
+            >
+              <TabHeadingBar>
+                <Title order={3} id={`${headingIds.get(tabHeadingKey(label))}-heading`} tabIndex={-1} className={classes.focusTarget}>
+                  {label}
+                </Title>
+              </TabHeadingBar>
+              {description && (
+                <Box mt={4} c="dimmed">
+                  <ReactMarkdownWrapper text={description} />
+                </Box>
+              )}
+              {sections ? (
+                <GroupSections tabLabel={label} sections={sections} headingIds={headingIds} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+              ) : (
+                <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+              )}
+            </Box>
+          ))}
+        </Box>
+        {showNav && (
+          <Box w={190} visibleFrom="md" pos="sticky" top={NAV_SCROLL_MARGIN} mah="calc(100vh - 102px)" style={{ flexShrink: 0, overflowY: 'auto' }}>
+            {isLoadingStudies ? <LandingNavSkeleton /> : <LandingNav navKey={navEntries.join('|')} />}
+          </Box>
+        )}
+      </Flex>
 
       {!isLoadingStudies && (
         <>
-          {modeLoadErrors.length > 0 && (
-            <Text c="red" role="alert" mb="md">
-              Unable to load study visibility for:
-              {' '}
-              {modeLoadErrors.join(', ')}
-              . Check the storage connection and try again.
-            </Text>
-          )}
-          <Flex gap="lg" align="flex-start">
-            <Box style={{ flex: 1, minWidth: 0 }}>
-              {tabs.map(({
-                label, description, sections, configNames,
-              }, index) => (
-                <Box
-                  component="section"
-                  key={label}
-                  id={headingIds.get(tabHeadingKey(label))}
-                  aria-labelledby={`${headingIds.get(tabHeadingKey(label))}-heading`}
-                  data-landing-nav="1"
-                  data-landing-label={label}
-                  mt={index === 0 ? 0 : 72}
-                  style={{ scrollMarginTop: TAB_SECTION_SCROLL_MARGIN }}
-                >
-                  {/* The tab heading stays pinned while its section scrolls by, so its groups read as part of it. */}
-                  <Box
-                    pos="sticky"
-                    top={APP_HEADER_HEIGHT}
-                    py="xs"
-                    style={{
-                      zIndex: 3,
-                      minHeight: STICKY_TAB_HEADING_HEIGHT,
-                      backgroundColor: 'var(--mantine-color-body)',
-                      borderBottom: '1px solid var(--mantine-color-default-border)',
-                    }}
-                  >
-                    <Title order={3} id={`${headingIds.get(tabHeadingKey(label))}-heading`} tabIndex={-1} className={classes.focusTarget}>
-                      {label}
-                    </Title>
-                  </Box>
-                  {description && (
-                    <Box mt={4} c="dimmed">
-                      <ReactMarkdownWrapper text={description} />
-                    </Box>
-                  )}
-                  {sections ? (
-                    <GroupSections tabLabel={label} sections={sections} headingIds={headingIds} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
-                  ) : (
-                    <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
-                  )}
-                </Box>
-              ))}
-            </Box>
-            {navEntries.length > 1 && (
-              <Box w={190} visibleFrom="md" pos="sticky" top={NAV_SCROLL_MARGIN} mah="calc(100vh - 102px)" style={{ flexShrink: 0, overflowY: 'auto' }}>
-                <LandingNav navKey={navEntries.join('|')} />
-              </Box>
-            )}
-          </Flex>
-
           {configsFiltered.length === 0 && modeLoadErrors.length === 0 && (
             <Text ta="center" mt="xl" c="dimmed">
               No studies found. Studies can be added in your
@@ -957,6 +1049,7 @@ export function ConfigSwitcher({
             <Box
               component="section"
               aria-label="Introduction"
+              aria-busy={introduction.loading || undefined}
               className={classes.introduction}
               pos={{ sm: 'sticky' }}
               top={{ sm: 86 }}
@@ -966,6 +1059,7 @@ export function ConfigSwitcher({
             >
               {introduction.loading && (
                 <>
+                  <VisuallyHidden role="status">Loading introduction...</VisuallyHidden>
                   <Skeleton height={28} width="60%" mb="md" />
                   <Skeleton height={14} mb="xs" />
                   <Skeleton height={14} mb="xs" />
@@ -985,7 +1079,7 @@ export function ConfigSwitcher({
               )}
             </Box>
           </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 8, lg: 9 }}>
+          <Grid.Col span={{ base: 12, sm: 8, lg: 9 }} display={introduction.loading ? { base: 'none', sm: 'block' } : undefined}>
             {studies}
           </Grid.Col>
         </Grid>
@@ -994,7 +1088,7 @@ export function ConfigSwitcher({
   ) : (
     <AppShell.Main>
       {/* With neither an introduction nor navigation beside it, a narrower column keeps the cards centered. */}
-      <Container size={navEntries.length > 1 ? 1440 : 960} px={0}>
+      <Container size={showNav ? 1440 : 960} px={0}>
         {studies}
       </Container>
     </AppShell.Main>
