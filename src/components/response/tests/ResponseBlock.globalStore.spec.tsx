@@ -16,19 +16,29 @@ import type { IndividualComponent } from '../../../parser/types';
 import { generateInitFields } from '../utils';
 import { evaluateGlobalStoreUpdates } from '../../../utils/globalStore';
 
-const { saveAnswers } = vi.hoisted(() => ({ saveAnswers: vi.fn(async (_answers: unknown) => {}) }));
-vi.mock('../../../storage/storageEngineHooks', () => ({ useStorageEngine: () => ({ storageEngine: { saveAnswers } }) }));
+const { openConfirmModal, saveAnswers, saveGlobalStoreSubmission } = vi.hoisted(() => ({
+  openConfirmModal: vi.fn<(options: { onCancel: () => void }) => void>(),
+  saveAnswers: vi.fn(async (_answers: unknown) => {}),
+  saveGlobalStoreSubmission: vi.fn(async () => {}),
+}));
+vi.mock('@mantine/modals', () => ({ openConfirmModal }));
+vi.mock('../../../storage/storageEngineHooks', () => ({ useStorageEngine: () => ({ storageEngine: { saveAnswers, saveGlobalStoreSubmission } }) }));
 vi.mock('../../../routes/utils', () => ({
   useCurrentIdentifier: () => 'purchase_0', useCurrentComponent: () => 'purchase', useCurrentStep: () => 0, useStudyId: () => 'study',
 }));
 vi.mock('react-router', () => ({ useParams: () => ({}), useNavigate: () => vi.fn(), useSearchParams: () => [new URLSearchParams()] }));
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({ useIsAnalysis: () => false }));
 vi.mock('../customResponseModules', () => ({ getCustomResponseModule: () => null, getCustomResponseModuleLoadError: () => null, getResponseCodeModule: () => ({ validate: (value: unknown, values: Record<string, unknown>) => (Number(value) <= Number(values.limit) ? null : 'Too large') }) }));
-vi.mock('../../NextButton', () => ({ NextButton: ({ checkAnswer }: { checkAnswer: ReactNode }) => checkAnswer }));
+vi.mock('../../NextButton', () => ({
+  NextButton: ({ checkAnswer, onNext }: { checkAnswer?: ReactNode; onNext: () => void }) => (
+    checkAnswer ?? <button type="button" onClick={() => onNext()}>Next</button>
+  ),
+}));
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
-  saveAnswers.mockClear();
+  vi.clearAllMocks();
 });
 
 test('captured numerical fields and untouched sliders submit their numeric store actions', () => {
@@ -144,4 +154,69 @@ test('followup: correcting another location refreshes dependent validity', async
   expect(context.store.getState().trialValidation.purchase_0.aboveStimulus.valid).toBe(false);
   fireEvent.change(screen.getByRole('textbox', { name: /Limit/ }), { target: { value: '10' } });
   await waitFor(() => expect(context.store.getState().trialValidation.purchase_0.aboveStimulus.valid).toBe(true));
+});
+
+test('canceling manual Next does not let a pending selection reopen the confirmation', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  const component: IndividualComponent = {
+    type: 'questionnaire',
+    response: [{
+      id: 'choice',
+      type: 'buttons',
+      prompt: 'Choose',
+      options: ['A', 'B'],
+      location: 'aboveStimulus',
+      autoAdvanceToNextStep: true,
+      autoAdvanceDelay: 1000,
+    }],
+  };
+  const definitions = { budget: { initialValue: 100 } };
+  const original = makeStoredAnswer({
+    identifier: 'purchase_0', componentName: 'purchase', trialOrder: '0', answer: { choice: 'A' }, endTime: 100,
+  });
+  const later = makeStoredAnswer({
+    identifier: 'review_1', componentName: 'review', trialOrder: '1', endTime: 200,
+  });
+  const first = createGlobalStoreSubmission(undefined, definitions, original, { budget: 100 }, [], {});
+  const second = createGlobalStoreSubmission(first.graph, definitions, later, { budget: 100 }, [], {});
+  const config = makeStudyConfig({
+    globalVariables: definitions,
+    components: { purchase: component, review: { type: 'questionnaire', previousButton: true, response: [] } },
+  });
+  const context = await studyStoreCreator('study', config, {
+    order: 'fixed', orderPath: 'root', components: ['purchase', 'review'], skip: [],
+  }, {
+    userAgent: '', resolution: {}, language: '', ip: null,
+  }, { purchase_0: original, review_1: later }, {
+    dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false,
+  }, 'participant', false, false, false, undefined, second.graph, 2);
+  render(
+    <Provider store={context.store}>
+      <StudyStoreContext.Provider value={context}>
+        <MantineProvider>
+          <WindowEventsContext.Provider value={{ current: [] }}>
+            <ResponseBlock config={component} location="aboveStimulus" status={original} />
+            <ResponseBlock config={component} location="belowStimulus" status={original} />
+          </WindowEventsContext.Provider>
+        </MantineProvider>
+      </StudyStoreContext.Provider>
+    </Provider>,
+  );
+
+  const selection = screen.getByRole('radio', { name: 'B' });
+  const next = screen.getByRole('button', { name: 'Next' });
+  fireEvent.click(selection);
+  await act(async () => fireEvent.click(next));
+  expect(openConfirmModal).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  await act(async () => { openConfirmModal.mock.calls[0][0].onCancel(); });
+
+  expect(openConfirmModal).toHaveBeenCalledTimes(1);
+  expect(saveGlobalStoreSubmission).not.toHaveBeenCalled();
+  expect(context.store.getState().globalStoreGraph?.current).toBe(second.graph.current);
+  expect(selection.getAttribute('aria-checked')).toBe('true');
+
+  await act(async () => fireEvent.click(next));
+  expect(openConfirmModal).toHaveBeenCalledTimes(2);
 });
