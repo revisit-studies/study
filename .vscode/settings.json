@@ -1,24 +1,4 @@
 {
-  "eslint.validate": [
-    "javascript",
-    "javascriptreact",
-    "typescript",
-    "typescriptreact"
-  ],
-  "editor.codeActionsOnSave": {
-    "source.fixAll.eslint": "explicit"
-  },
-  "files.associations": {
-    "**/public/**/config.json": "jsonc",
-    "**/public/global.json": "jsonc"
-  },
-  "files.insertFinalNewline": true,
-  "files.trimFinalNewlines": false,
-  "json.format.enable": true,
-  "[jsonc]": {
-    "editor.defaultFormatter": "vscode.json-language-features",
-    "editor.formatOnSave": true
-  },
   "yaml.schemas": {
     "./src/parser/StudyConfigSchema.json": "*.yaml"
   }

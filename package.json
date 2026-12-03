@@ -9,6 +9,9 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "lint": "eslint src",
+    "format:configs": "node scripts/format-study-configs.mjs",
+    "watch:format": "node scripts/watch-format.mjs",
+    "check:configs": "node scripts/format-study-configs.mjs --check",
     "generate-schema:StudyConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/StudyConfigSchema.json --type StudyConfig --no-type-check",
     "generate-schema:GlobalConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/GlobalConfigSchema.json --type GlobalConfig --no-type-check",
     "generate-schema:LibraryConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/LibraryConfigSchema.json --type LibraryConfig --no-type-check",
@@ -22,7 +25,9 @@
     "postinstall": "husky && node scripts/patch-mantine-react-table.cjs"
   },
   "lint-staged": {
-    "*.{tsx,jsx,ts,js}": "yarn lint"
+    "*.{tsx,jsx,ts,js}": "eslint --fix",
+    "public/**/config.json": "node scripts/format-study-configs.mjs",
+    "public/global.json": "node scripts/format-study-configs.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",
