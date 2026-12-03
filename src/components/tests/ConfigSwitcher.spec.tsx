@@ -18,8 +18,8 @@ import {
 } from '../../tests/utils';
 import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { useAuth } from '../../store/hooks/useAuth';
-import { getSequenceConditions } from '../../utils/handleConditionLogic';
-import { StudyModes } from '../../storage/engines/types';
+import * as ConditionLogic from '../../utils/handleConditionLogic';
+import * as StorageTypes from '../../storage/engines/types';
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
@@ -48,7 +48,7 @@ vi.mock('@mantine/core', async () => ({
   ),
   Divider: () => <hr />,
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
+  Image: ({ src }: { src?: string; }) => <img src={src} />,
   MultiSelect: ({
     value, data, onChange, 'aria-label': ariaLabel,
   }: { value: string[]; data: { value: string; label: string }[]; onChange: (value: string[]) => void; 'aria-label'?: string }) => (
@@ -129,7 +129,8 @@ vi.mock('../../store/hooks/useAuth', () => ({
   useAuth: vi.fn(() => ({ user: { isAdmin: true, determiningStatus: false } })),
 }));
 
-vi.mock('../../utils/handleConditionLogic', () => ({
+vi.mock('../../utils/handleConditionLogic', async () => ({
+  ...await vi.importActual<typeof ConditionLogic>('../../utils/handleConditionLogic'),
   getSequenceConditions: vi.fn(() => []),
 }));
 
@@ -195,7 +196,7 @@ const makeAuthValue = (isAdmin: boolean): ReturnType<typeof useAuth> => ({
   verifyAdminStatus: async () => false,
 });
 
-const makeLandingEngine = (modes: Partial<StudyModes> = {}, hidden = false) => ({
+const makeLandingEngine = (modes: Partial<StorageTypes.StudyModes> = {}, hidden = false) => ({
   getModes: vi.fn().mockResolvedValue({
     dataCollectionEnabled: true,
     developmentModeEnabled: false,
@@ -203,9 +204,11 @@ const makeLandingEngine = (modes: Partial<StudyModes> = {}, hidden = false) => (
     ...modes,
   }),
   getStudyHiddenFromLandingPage: vi.fn().mockResolvedValue(hidden),
-  getParticipantsStatusCounts: vi.fn().mockResolvedValue({
-    completed: 5, inProgress: 2, rejected: 1, minTime: 1000, maxTime: 2000,
-  }),
+  getAllSequenceAssignments: vi.fn().mockResolvedValue([
+    makeSequenceAssignment({ completed: 1 }),
+    makeSequenceAssignment({ participantId: 'p2', conditions: ['condA'] }),
+    makeSequenceAssignment({ participantId: 'p3', conditions: ['condA'] }),
+  ]),
   getConditionData: vi.fn().mockResolvedValue({ conditionCounts: { default: 5, condA: 2 } }),
   getEngine: vi.fn().mockReturnValue('firebase'),
 });
@@ -225,7 +228,7 @@ beforeEach(() => {
   }));
   vi.mocked(useAuth).mockReturnValue(makeAuthValue(true));
   vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(makeLandingEngine({ dataSharingEnabled: true })), setStorageEngine: vi.fn() });
-  vi.mocked(getSequenceConditions).mockReturnValue([]);
+  vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -263,7 +266,7 @@ describe('ConfigSwitcher', () => {
 
   test('launches all selected conditions under a base path', async () => {
     prefixMock.value = '/study/';
-    vi.mocked(getSequenceConditions).mockReturnValue(['parent', 'child']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['parent', 'child']);
     const view = await act(async () => render(
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
       '/study/',
@@ -280,7 +283,7 @@ describe('ConfigSwitcher', () => {
   });
 
   test('selecting All conditions clears a condition and conditions can be selected again', async () => {
-    vi.mocked(getSequenceConditions).mockReturnValue(['size']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['size']);
     const view = await act(async () => render(
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
     ));
@@ -315,7 +318,7 @@ describe('ConfigSwitcher', () => {
     engine.getEngine.mockReturnValue(engineName);
     vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
     vi.mocked(useAuth).mockReturnValue(makeAuthValue(isAdmin));
-    vi.mocked(getSequenceConditions).mockReturnValue(['condA']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
     const configs = {
       'test-study': {
         ...parsedStudyConfig,
@@ -338,21 +341,13 @@ describe('ConfigSwitcher', () => {
     expect(view.getByTitle(/storage|Firebase|Supabase/)).toBeDefined();
     expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
     expect(view.container.textContent).not.toContain('participants');
-    expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledWith('test-study');
     expect(engine.getConditionData).not.toHaveBeenCalled();
   });
 
   test('treats completed-late participant data as collected data', async () => {
     const engine = makeLandingEngine();
-    engine.getParticipantsStatusCounts.mockResolvedValue({
-      completed: 0,
-      completedLate: 1,
-      inProgress: 0,
-      timedOut: 0,
-      rejected: 0,
-      minTime: 1000,
-      maxTime: 2000,
-    });
+    engine.getAllSequenceAssignments.mockResolvedValue([makeSequenceAssignment({ completed: 1, autoTimedOutAt: 1 })]);
     vi.mocked(useStorageEngine).mockReturnValue({
       storageEngine: makeStorageEngine(engine),
       setStorageEngine: vi.fn(),
@@ -374,7 +369,7 @@ describe('ConfigSwitcher', () => {
 
     expect(view.queryByText('Test Study')).toBeNull();
     expect(view.queryByRole('button', { name: 'Go to Study' })).toBeNull();
-    expect(engine.getParticipantsStatusCounts).not.toHaveBeenCalled();
+    expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
   });
 
@@ -388,7 +383,7 @@ describe('ConfigSwitcher', () => {
 
     expect(view.queryByText('Test Study')).toBeNull();
     expect(view.queryByRole('button', { name: 'Go to Study' })).toBeNull();
-    expect(engine.getParticipantsStatusCounts).not.toHaveBeenCalled();
+    expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
   });
 
@@ -403,7 +398,7 @@ describe('ConfigSwitcher', () => {
 
     expect(view.getByRole('alert').textContent).toBe('Unable to load study visibility for: test-study. Check the storage connection and try again.');
     expect(view.queryByText('Test Study')).toBeNull();
-    expect(engine.getParticipantsStatusCounts).not.toHaveBeenCalled();
+    expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
@@ -412,7 +407,7 @@ describe('ConfigSwitcher', () => {
     const engine = makeLandingEngine({ dataSharingEnabled: true, autoTimeoutMinutes: 60 });
     vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
     vi.mocked(useAuth).mockReturnValue(makeAuthValue(isAdmin));
-    vi.mocked(getSequenceConditions).mockReturnValue(['condA']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
     const configs = {
       'test-study': {
         ...parsedStudyConfig,
@@ -435,8 +430,9 @@ describe('ConfigSwitcher', () => {
     expect(view.getByTitle(/Data sharing/)).toBeDefined();
     expect(view.getByTitle('Firebase enabled')).toBeDefined();
     expect(view.getByRole('option', { name: 'condA (2 participants)' })).toBeDefined();
-    expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
-    expect(engine.getConditionData).toHaveBeenCalledWith('test-study');
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledWith('test-study');
+    expect(engine.getConditionData).not.toHaveBeenCalled();
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledExactlyOnceWith('test-study');
   });
 
   test.each([
@@ -445,9 +441,10 @@ describe('ConfigSwitcher', () => {
     { timedOut: 0, completedLate: 3, expected: 'true' },
   ])('shows timeout badges after auto-timeout is disabled only when timed-out ($timedOut) or completed-late ($completedLate) participants remain', async ({ timedOut, completedLate, expected }) => {
     const engine = makeLandingEngine({ dataSharingEnabled: true });
-    engine.getParticipantsStatusCounts.mockResolvedValue({
-      completed: 5, inProgress: 2, rejected: 1, timedOut, completedLate, minTime: 1000, maxTime: 2000,
-    });
+    engine.getAllSequenceAssignments.mockResolvedValue([
+      ...Array.from({ length: timedOut }, () => makeSequenceAssignment({ autoTimedOutAt: 1 })),
+      ...Array.from({ length: completedLate }, () => makeSequenceAssignment({ completed: 1, autoTimedOutAt: 1 })),
+    ]);
     vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
 
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
@@ -458,7 +455,7 @@ describe('ConfigSwitcher', () => {
   test('hides count pills and analytics but retains status when sharing is turned off', async () => {
     const engine = makeLandingEngine({ dataSharingEnabled: true });
     vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
-    vi.mocked(getSequenceConditions).mockReturnValue(['condA']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
     expect(view.getByTestId('status-badges')).toBeDefined();
     expect(view.getByTestId('status-badges').getAttribute('data-show-timeout-statuses')).toBe('false');
@@ -471,8 +468,8 @@ describe('ConfigSwitcher', () => {
     expect(view.getByText(/^(Collecting Data|Ready to Collect Data|Data Collection Disabled)$/)).toBeDefined();
     expect(view.getByTitle(/Development mode/)).toBeDefined();
     expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
-    expect(engine.getParticipantsStatusCounts).toHaveBeenCalledWith('test-study');
-    expect(engine.getConditionData).toHaveBeenCalledTimes(1);
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledWith('test-study');
+    expect(engine.getConditionData).not.toHaveBeenCalled();
   });
 
   test('does not expose parser errors for a study with private analytics', async () => {
@@ -492,7 +489,7 @@ describe('ConfigSwitcher', () => {
 
     expect(view.getByText('test-study')).toBeDefined();
     expect(view.queryByTestId('error-loading-config')).toBeNull();
-    expect(getSequenceConditions).not.toHaveBeenCalled();
+    expect(ConditionLogic.getSequenceConditions).not.toHaveBeenCalled();
   });
 
   test('renders without crashing', async () => {
@@ -540,7 +537,7 @@ describe('ConfigSwitcher', () => {
     expect(view.queryByTestId('error-loading-config')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Show 1 error' }));
     expect(await view.findByTestId('error-loading-config')).toBeDefined();
-    expect(vi.mocked(getSequenceConditions)).not.toHaveBeenCalled();
+    expect(vi.mocked(ConditionLogic.getSequenceConditions)).not.toHaveBeenCalled();
     expect(useStudyRecordingsMock).not.toHaveBeenCalled();
   });
 
@@ -565,7 +562,7 @@ describe('ConfigSwitcher', () => {
   });
 
   test('renders study with conditions', async () => {
-    vi.mocked(getSequenceConditions).mockReturnValueOnce(['condA', 'condB']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValueOnce(['condA', 'condB']);
     const { container } = await act(async () => render(
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
     ));
@@ -757,9 +754,7 @@ describe('ConfigSwitcher', () => {
   test('renders with a mock storageEngine that returns modes', async () => {
     const mockEngine = {
       getModes: vi.fn().mockResolvedValue({ dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false }),
-      getParticipantsStatusCounts: vi.fn().mockResolvedValue({
-        completed: 5, inProgress: 2, rejected: 1, minTime: null, maxTime: null,
-      }),
+      getAllSequenceAssignments: vi.fn().mockResolvedValue([makeSequenceAssignment({ completed: 1 })]),
       getConditionData: vi.fn().mockResolvedValue({ conditionCounts: {} }),
       getEngine: vi.fn().mockReturnValue('firebase'),
     };
@@ -797,9 +792,7 @@ describe('ConfigSwitcher', () => {
           ? Promise.reject(new Error('Firestore unavailable'))
           : Promise.resolve({ dataCollectionEnabled: true, developmentModeEnabled: true, dataSharingEnabled: true })
       )),
-      getParticipantsStatusCounts: vi.fn().mockResolvedValue({
-        completed: 0, inProgress: 0, rejected: 0, minTime: null, maxTime: null,
-      }),
+      getAllSequenceAssignments: vi.fn().mockResolvedValue([]),
       isCloudEngine: vi.fn().mockReturnValue(true),
       getEngine: vi.fn().mockReturnValue('firebase'),
     };
@@ -867,12 +860,12 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={withThumbnail} />, '/study/', '/study/'));
 
     const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="/study/test-study/assets/thumbnail.png"]');
-    expect(thumbnail?.getAttribute('alt')).toBe('');
+    expect(thumbnail?.getAttribute('alt')).toBe(null);
 
     cleanup();
     const plain = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
     const defaultThumbnail = plain.container.querySelector<HTMLImageElement>('img[src$="revisitLogoSquare.svg"]');
-    expect(defaultThumbnail?.getAttribute('alt')).toBe('');
+    expect(defaultThumbnail?.getAttribute('alt')).toBe(null);
   });
 
   test('uses absolute thumbnail URLs as-is', async () => {
@@ -885,11 +878,11 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={remote} />));
 
     const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="https://example.com/thumb.png"]');
-    expect(thumbnail?.getAttribute('alt')).toBe('');
+    expect(thumbnail?.getAttribute('alt')).toBe(null);
   });
 
   test('launches the default condition without a condition parameter', async () => {
-    vi.mocked(getSequenceConditions).mockReturnValue(['condA']);
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
     fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
@@ -937,7 +930,7 @@ describe('ConfigSwitcher study cards', () => {
     await waitFor(() => expect(view.getByText(/^Participant limit: 2/)).toBeDefined());
     expect(view.getByText(/1 enrolled \(1 completed\)/)).toBeDefined();
     expect(view.queryByText(/Study Full/i)).toBeNull();
-    expect(engine.getAllSequenceAssignments).toHaveBeenCalledWith('test-study');
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledExactlyOnceWith('test-study');
   });
 
   test('reports a full study and hides counts when data sharing is disabled', async () => {
@@ -952,13 +945,51 @@ describe('ConfigSwitcher study cards', () => {
     expect(view.queryByText(/enrolled/)).toBeNull();
   });
 
-  test('does not read assignments for limits when the stage has no limit', async () => {
+  test('reads history once for status when the stage has no limit', async () => {
     const engine = { ...makeLandingEngine({ dataSharingEnabled: true }), getAllSequenceAssignments: vi.fn().mockResolvedValue([]) };
     vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
     expect(view.queryByText(/Participant limit/)).toBeNull();
-    expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledExactlyOnceWith('test-study');
+  });
+
+  test.each([
+    { name: 'missing stage', stage: undefined, expansions: 0 },
+    { name: 'unlimited stage', stage: { stageName: 'DEFAULT', color: '#000' }, expansions: 0 },
+    {
+      name: 'disabled limit',
+      stage: {
+        stageName: 'DEFAULT', color: '#000', maxParticipants: 2, participantLimitEnabled: false,
+      },
+      expansions: 0,
+    },
+    { name: 'enabled limit', stage: { stageName: 'DEFAULT', color: '#000', maxParticipants: 2 }, expansions: 1 },
+  ])('expands between-subject conditions only for an enforced limit ($name)', async ({ stage, expansions }) => {
+    const expandConditions = vi.spyOn(StorageTypes, 'getConfigConditionKeys');
+    const engine = makeLandingEngine({ dataSharingEnabled: true });
+    engine.getModes.mockResolvedValue({
+      dataCollectionEnabled: true,
+      developmentModeEnabled: false,
+      dataSharingEnabled: true,
+      stage: stage ? { currentStage: stage, allStages: [stage] } : undefined,
+    });
+    vi.mocked(useStorageEngine).mockReturnValue({ storageEngine: makeStorageEngine(engine), setStorageEngine: vi.fn() });
+    const configs = {
+      'test-study': {
+        ...parsedStudyConfig,
+        betweenSubjects: ['color'],
+        factors: { color: ['red', 'blue'] },
+      },
+    };
+
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={configs} />));
+
+    expect(expandConditions).toHaveBeenCalledTimes(expansions);
+    expect(view.queryByText(/^Participant limit:/) !== null).toBe(expansions > 0);
+    expect(engine.getAllSequenceAssignments).toHaveBeenCalledExactlyOnceWith('test-study');
+    expect(engine.getConditionData).not.toHaveBeenCalled();
+    expandConditions.mockRestore();
   });
 
   test('links the GitHub icon to the study folder in a new tab', async () => {

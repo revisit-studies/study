@@ -7,7 +7,6 @@ import {
 import {
   MouseEvent as ReactMouseEvent, useEffect, useMemo, useState,
 } from 'react';
-import { Timestamp } from 'firebase/firestore';
 import { useLocation, useSearchParams } from 'react-router';
 import {
   GlobalConfig, ParsedConfig, StudyConfig,
@@ -17,13 +16,13 @@ import { PREFIX } from '../utils/Prefix';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ReactMarkdownWrapper } from './ReactMarkdownWrapper';
 import { ParticipantStatusBadges } from '../analysis/interface/ParticipantStatusBadges';
-import { ParticipantStatusCounts } from '../storage/participantStatus';
+import { countParticipantStatuses, getSequenceAssignmentStatus, ParticipantStatusCounts } from '../storage/participantStatus';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import {
   getConfigConditionKeys, isStageParticipantLimitEnabled, StageData, StudyModes,
 } from '../storage/engines/types';
 import { ParticipantLimitSummary, summarizeParticipantLimits } from '../utils/participantLimits';
-import { getSequenceConditions } from '../utils/handleConditionLogic';
+import { getConditionParticipantCounts, getSequenceConditions } from '../utils/handleConditionLogic';
 import { useStudyRecordings } from '../utils/useStudyRecordings';
 import { useDeviceRules } from '../utils/useDeviceRules';
 import { getUnmetDeviceRestrictionLines, getUnmetDeviceRestrictionTooltip } from './interface/DeviceRestrictionString';
@@ -144,58 +143,59 @@ function ValidStudyCard({
 }) {
   const { storageEngine } = useStorageEngine();
 
-  const [studyStatusAndTiming, setStudyStatusAndTiming] = useState<ParticipantStatusCounts & { minTime: Timestamp | number | null; maxTime: Timestamp | number | null } | null>(null);
+  const conditions = useMemo(() => getSequenceConditions(config.sequence), [config.sequence]);
+  const defaultConditionOptionValue = useMemo(() => getDefaultConditionOptionValue(conditions), [conditions]);
 
-  useEffect(() => {
-    if (!storageEngine) return undefined;
-    let isCancelled = false;
-    storageEngine.getParticipantsStatusCounts(configName).then((status) => {
-      if (!isCancelled) setStudyStatusAndTiming(status);
-    }).catch((error) => {
-      console.error('Failed to load participant counts:', error);
-    });
-    return () => { isCancelled = true; };
-  }, [configName, storageEngine]);
-
-  // Participant limits belong to the current stage; only read assignments when one is enforced.
   // `currentStage` is a name-and-color snapshot, so resolve the full stage from `allStages` the way admission does.
   const stageData = modes?.stage;
   const currentStage = useMemo(() => (stageData
     ? stageData.allStages.find((stage) => stage.stageName === stageData.currentStage.stageName) ?? stageData.currentStage
     : undefined), [stageData]);
-  const limitEnabled = !!currentStage && isStageParticipantLimitEnabled(currentStage);
-  const [participantLimits, setParticipantLimits] = useState<ParticipantLimitSummary | null>(null);
+  const [participantSummary, setParticipantSummary] = useState<{
+    status: ParticipantStatusCounts;
+    limits: ParticipantLimitSummary | null;
+    conditionCounts: Record<string, number>;
+  } | null>(null);
+
   useEffect(() => {
-    if (!storageEngine || !limitEnabled) {
-      setParticipantLimits(null);
-      return undefined;
-    }
+    setParticipantSummary(null);
+    if (!storageEngine) return undefined;
     let isCancelled = false;
-    const conditionKeys = config.betweenSubjects?.length ? getConfigConditionKeys(config) : [];
-    storageEngine.getAllSequenceAssignments(configName).then((assignments) => {
-      if (!isCancelled) setParticipantLimits(summarizeParticipantLimits(currentStage, assignments, conditionKeys));
+    storageEngine.getAllSequenceAssignments(configName).then((history) => {
+      if (isCancelled) return;
+      const limitEnabled = !!currentStage && isStageParticipantLimitEnabled(currentStage);
+      const conditionKeys = limitEnabled && config.betweenSubjects?.length ? getConfigConditionKeys(config) : [];
+      // Share one download, and retain only aggregates instead of the full participant history.
+      setParticipantSummary({
+        status: countParticipantStatuses(history, getSequenceAssignmentStatus),
+        limits: limitEnabled ? summarizeParticipantLimits(currentStage, history, conditionKeys) : null,
+        conditionCounts: canViewAnalytics && conditions.length > 0 ? getConditionParticipantCounts(history) : {},
+      });
     }).catch((error) => {
-      console.error('Failed to load participant limits:', error);
+      console.error('Failed to load participant counts:', error);
     });
     return () => { isCancelled = true; };
-  }, [config, configName, currentStage, limitEnabled, storageEngine]);
+  }, [canViewAnalytics, conditions, config, configName, currentStage, storageEngine]);
+
+  const studyStatus = participantSummary?.status;
+  const participantLimits = participantSummary?.limits;
 
   const currentMode = useMemo(() => {
     if (!modes) return 'Unknown';
 
     if (modes.dataCollectionEnabled) {
       if (participantLimits?.full) return STUDY_FULL_STATUS;
-      if (studyStatusAndTiming && (
-        studyStatusAndTiming.inProgress > 0
-        || studyStatusAndTiming.completed > 0
-        || studyStatusAndTiming.completedLate > 0
+      if (studyStatus && (
+        studyStatus.inProgress > 0
+        || studyStatus.completed > 0
+        || studyStatus.completedLate > 0
       )) {
         return 'Collecting Data';
       }
       return 'Ready to Collect Data';
     }
     return 'Data Collection Disabled';
-  }, [modes, participantLimits, studyStatusAndTiming]);
+  }, [modes, participantLimits, studyStatus]);
   const { hasAudioRecording, hasScreenRecording, hasWebcamRecording } = useStudyRecordings(config);
   const {
     isBrowserAllowed,
@@ -216,28 +216,8 @@ function ValidStudyCard({
     isDisplayAllowed,
   }), [config.studyRules, isBrowserAllowed, isDeviceAllowed, isDisplayAllowed, isInputAllowed]);
 
-  const conditions = useMemo(() => getSequenceConditions(config.sequence), [config.sequence]);
-  const defaultConditionOptionValue = useMemo(() => getDefaultConditionOptionValue(conditions), [conditions]);
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
-  const [conditionParticipantCounts, setConditionParticipantCounts] = useState<Record<string, number>>({});
-
-  // Load participant counts into dropdown for each condition
-  useEffect(() => {
-    let isCancelled = false;
-    async function loadConditionCounts() {
-      if (!storageEngine || !canViewAnalytics) return;
-      try {
-        const conditionData = await storageEngine.getConditionData(configName);
-        if (!isCancelled) setConditionParticipantCounts(conditionData.conditionCounts);
-      } catch (error) {
-        if (!isCancelled) setConditionParticipantCounts({});
-        console.error('Failed to load condition counts:', error);
-      }
-    }
-
-    loadConditionCounts();
-    return () => { isCancelled = true; };
-  }, [configName, storageEngine, canViewAnalytics]);
+  const conditionParticipantCounts = participantSummary?.conditionCounts;
 
   const conditionOptions = useMemo(() => (
     [
@@ -245,7 +225,7 @@ function ValidStudyCard({
       ...conditions.map((condition) => ({
         value: condition,
         // e.g. condA (10 participants)
-        label: canViewAnalytics ? `${condition} (${conditionParticipantCounts[condition] || 0} participant${(conditionParticipantCounts[condition] || 0) === 1 ? '' : 's'})` : condition,
+        label: canViewAnalytics ? `${condition} (${conditionParticipantCounts?.[condition] || 0} participant${(conditionParticipantCounts?.[condition] || 0) === 1 ? '' : 's'})` : condition,
       })),
     ]
   ), [conditions, conditionParticipantCounts, canViewAnalytics, defaultConditionOptionValue]);
@@ -285,7 +265,6 @@ function ValidStudyCard({
         <Card.Section h={140} pos="relative" style={{ backgroundColor: 'light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-7))' }}>
           <Image
             src={thumbnailSrc}
-            alt=""
             h="100%"
             w="100%"
             fit="contain"
@@ -353,10 +332,6 @@ function ValidStudyCard({
           </Flex>
         </Flex>
       </Flex>
-      {/* <Text c="dimmed" size="xs" lineClamp={1}>
-        <Text span fw={500} size="xs">Authors: </Text>
-        {config.studyMetadata.authors.join(', ')}
-      </Text> */}
       <Text size="sm" component="div" mt={4} mb="xs">
         <ReactMarkdownWrapper text={config.studyMetadata.description} inline linkTarget="_blank" />
       </Text>
@@ -379,7 +354,6 @@ function ValidStudyCard({
         </Box>
       )}
 
-      {/* Push the conditions and actions to the bottom so cards in a row align. */}
       <Box mt="auto" />
 
       {conditions.length > 0 && (
@@ -468,19 +442,19 @@ function ValidStudyCard({
           ) : (
             <Text size="xs" fw={600} c="dimmed">{currentMode}</Text>
           )}
-          {canViewAnalytics && studyStatusAndTiming && (
+          {canViewAnalytics && studyStatus && (
           <ParticipantStatusBadges
-            completed={studyStatusAndTiming.completed}
-            inProgress={studyStatusAndTiming.inProgress}
-            rejected={studyStatusAndTiming.rejected}
-            timedOut={studyStatusAndTiming.timedOut}
-            completedLate={studyStatusAndTiming.completedLate}
+            completed={studyStatus.completed}
+            inProgress={studyStatus.inProgress}
+            rejected={studyStatus.rejected}
+            timedOut={studyStatus.timedOut}
+            completedLate={studyStatus.completedLate}
             // Turning auto-timeout off does not clear earlier timeouts, and those
             // participants are not counted in any other badge.
             showTimeoutStatuses={
               modes?.autoTimeoutMinutes !== undefined
-              || studyStatusAndTiming.timedOut > 0
-              || studyStatusAndTiming.completedLate > 0
+              || studyStatus.timedOut > 0
+              || studyStatus.completedLate > 0
             }
           />
           )}
@@ -647,7 +621,7 @@ function LandingNav({ navKey }: { navKey: string }) {
         getControlProps={({ data, active }) => {
           const isTab = data.depth === 1;
           // Mantine types controls as buttons; rendering them as links gives each entry a real, shareable anchor.
-          const linkProps = { component: 'a', href: `#${data.id}` } as Record<string, string>;
+          const linkProps = { component: 'button', href: `#${data.id}` } as Record<string, string>;
           return {
             ...linkProps,
             onClick: (event: ReactMouseEvent) => {

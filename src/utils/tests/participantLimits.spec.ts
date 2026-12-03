@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { formatCombinationKey, summarizeParticipantLimits } from '../participantLimits';
-import { getBetweenSubjectsCombinationKey, StageInfo } from '../../storage/engines/types';
-import { makeSequenceAssignment } from '../../tests/utils';
+import { getBetweenSubjectsCombinationKey, getConfigConditionKeys, StageInfo } from '../../storage/engines/types';
+import { makeSequenceAssignment, makeStudyConfig } from '../../tests/utils';
+import { validateBetweenSubjects } from '../../parser/libraryParser';
+import { ParserErrorWarning } from '../../parser/types';
 
 const red = getBetweenSubjectsCombinationKey({ color: 'red' }, ['color']);
 const blue = getBetweenSubjectsCombinationKey({ color: 'blue' }, ['color']);
@@ -21,6 +23,25 @@ describe('formatCombinationKey', () => {
 });
 
 describe('summarizeParticipantLimits', () => {
+  test('matches admission targets when factor levels repeat', () => {
+    const config = makeStudyConfig({
+      betweenSubjects: ['color'],
+      factors: { color: ['red', 'red', 'blue'] },
+    });
+    const errors: ParserErrorWarning[] = [];
+    validateBetweenSubjects(config, [], errors);
+    expect(errors).toEqual([]);
+
+    const summary = summarizeParticipantLimits(stage, [
+      completed({ betweenSubjectsCombinationKey: red }),
+      completed({ betweenSubjectsCombinationKey: red }),
+      completed({ betweenSubjectsCombinationKey: blue }),
+    ], getConfigConditionKeys(config));
+
+    expect(summary?.conditions.map(({ key, target }) => [key, target])).toEqual([[red, 2], [blue, 2]]);
+    expect(summary?.full).toBe(false);
+  });
+
   test('returns null without a stage or an enforced limit', () => {
     expect(summarizeParticipantLimits(undefined, [], [])).toBeNull();
     expect(summarizeParticipantLimits({ stageName: 'Pilot', color: '#000' }, [], [])).toBeNull();
@@ -50,6 +71,9 @@ describe('summarizeParticipantLimits', () => {
       completed({ betweenSubjectsCombinationKey: red }),
       inProgress({ betweenSubjectsCombinationKey: red }),
       completed({ betweenSubjectsCombinationKey: blue }),
+      completed({ betweenSubjectsCombinationKey: red, rejected: true }),
+      inProgress({ betweenSubjectsCombinationKey: blue, autoTimedOutAt: 1 }),
+      completed({ betweenSubjectsCombinationKey: red, stage: 'Other' }),
     ], [red, blue]);
 
     expect(summary?.conditions).toEqual([

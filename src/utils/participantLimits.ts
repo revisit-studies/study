@@ -1,8 +1,8 @@
 import {
-  consumesCapacity, isStageParticipantLimitEnabled, SequenceAssignment, StageInfo,
+  isStageParticipantLimitEnabled, SequenceAssignment, StageInfo,
 } from '../storage/engines/types';
 import { getStageCombinationTargets } from '../storage/engines/utils/stageAllocation';
-import { getSequenceAssignmentStatus } from '../storage/participantStatus';
+import { getSequenceAssignmentStatus, statusConsumesCapacity } from '../storage/participantStatus';
 
 export interface ConditionLimitSummary {
   /** The stored between-subjects combination key. */
@@ -48,28 +48,41 @@ export function summarizeParticipantLimits(
 ): ParticipantLimitSummary | null {
   if (!stage || !isStageParticipantLimitEnabled(stage)) return null;
 
-  const inStage = assignments.filter((assignment) => assignment.stage === stage.stageName);
-  const count = (items: SequenceAssignment[]) => ({
-    enrolled: items.filter(consumesCapacity).length,
-    completed: items.filter((assignment) => getSequenceAssignmentStatus(assignment) === 'completed').length,
+  // Admission counts distinct combinations, even when a factor repeats a level.
+  const uniqueConditionKeys = [...new Set(conditionKeys)];
+  const overall = { enrolled: 0, completed: 0 };
+  const countsByCondition = new Map<string, typeof overall>();
+  assignments.forEach((assignment) => {
+    if (assignment.stage !== stage.stageName) return;
+    const status = getSequenceAssignmentStatus(assignment);
+    const enrolled = statusConsumesCapacity(status) ? 1 : 0;
+    const completed = status === 'completed' ? 1 : 0;
+    overall.enrolled += enrolled;
+    overall.completed += completed;
+    const key = assignment.betweenSubjectsCombinationKey;
+    if (key !== undefined) {
+      const counts = countsByCondition.get(key) ?? { enrolled: 0, completed: 0 };
+      counts.enrolled += enrolled;
+      counts.completed += completed;
+      countsByCondition.set(key, counts);
+    }
   });
-  const overall = count(inStage);
 
   const assignmentMode = stage.participantAssignmentMode ?? (stage.desiredParticipantsByCombination ? 'manual' : 'even');
   const manualTargets = assignmentMode === 'manual'
     ? stage.manualDesiredParticipantsByCombination ?? stage.desiredParticipantsByCombination
     : undefined;
   const disabled = stage.disabledBetweenSubjectsCombinations ?? [];
-  const targets = conditionKeys.length > 0
-    ? getStageCombinationTargets(stage.maxParticipants, conditionKeys, manualTargets, disabled) ?? {}
+  const targets = uniqueConditionKeys.length > 0
+    ? getStageCombinationTargets(stage.maxParticipants, uniqueConditionKeys, manualTargets, disabled) ?? {}
     : {};
 
-  const conditions = conditionKeys.map((key) => ({
+  const conditions = uniqueConditionKeys.map((key) => ({
     key,
     label: formatCombinationKey(key),
     target: targets[key] ?? 0,
     enabled: !disabled.includes(key),
-    ...count(inStage.filter((assignment) => assignment.betweenSubjectsCombinationKey === key)),
+    ...countsByCondition.get(key) ?? { enrolled: 0, completed: 0 },
   }));
 
   const enabledConditions = conditions.filter((condition) => condition.enabled);
