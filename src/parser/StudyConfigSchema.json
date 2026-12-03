@@ -642,6 +642,10 @@
           "description": "The conditional property shows the block only when the URL condition matches its `id`.",
           "type": "boolean"
         },
+        "construct": {
+          "description": "Is the response collected from this block a construct. If it is, then it can be displayed as a single node in the Experiment Wizard module.",
+          "type": "string"
+        },
         "id": {
           "description": "The id of the block. This is used to identify the block in the SkipConditions and is only required if you want to refer to the whole block in the condition.to property.",
           "type": "string"
@@ -1269,6 +1273,10 @@
           "description": "The conditional property shows the block only when the URL condition matches its `id`.",
           "type": "boolean"
         },
+        "construct": {
+          "description": "Is the response collected from this block a construct. If it is, then it can be displayed as a single node in the Experiment Wizard module.",
+          "type": "string"
+        },
         "functionPath": {
           "description": "The path to the function that generates the components. This should be a relative path from the src/public folder.",
           "type": "string"
@@ -1339,6 +1347,10 @@
         },
         "conditional": {
           "type": "boolean"
+        },
+        "construct": {
+          "description": "Is the response collected from this block a construct. If it is, then it can be displayed as a single node in the Experiment Wizard module.",
+          "type": "string"
         },
         "factor": {
           "$ref": "#/definitions/FactorOption",

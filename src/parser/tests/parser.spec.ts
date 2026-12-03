@@ -2984,6 +2984,10 @@ describe('Parser Warnings', () => {
   });
 
   test('parses the factorized correlation study', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      mockFetchText(readFileSync('public/libraries/nasa-tlx/config.json', 'utf8')),
+    );
+
     const config = readFileSync('public/incentives-corr/config.json', 'utf8');
     const result = await parseStudyConfig(config);
     const generatedComponents = Object.values(result.components);
@@ -3576,4 +3580,87 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
   expect(parsed.errors).toEqual([]);
   config.factors.visit = ['invalid'];
   expect((await parseStudyConfig(JSON.stringify(config))).errors).not.toEqual([]);
+});
+
+describe('Sequence block construct labels', () => {
+  function makeStudyConfig(construct: unknown = 'cognitive-load') {
+    return {
+      $schema: '',
+      studyMetadata: {
+        title: 'Construct Test',
+        version: '1.0',
+        authors: ['Test'],
+        date: '2026-12-03',
+        description: 'Validates optional construct labels on sequence blocks.',
+        organizations: ['Test Org'],
+      },
+      uiConfig: {
+        contactEmail: '',
+        logoPath: '',
+        withProgressBar: true,
+        withSidebar: false,
+      },
+      baseComponents: {
+        trial: { type: 'questionnaire', response: [] },
+      },
+      components: {
+        trialComp: { type: 'questionnaire', response: [] },
+      },
+      factors: {
+        level: ['A', 'B'],
+      },
+      sequence: {
+        order: 'fixed',
+        construct,
+        components: [
+          {
+            id: 'componentBlock',
+            construct: 'testA',
+            order: 'fixed',
+            components: ['trialComp'],
+          },
+          {
+            type: 'factor',
+            id: 'factorBlock',
+            construct,
+            factor: 'level',
+            components: 'trial',
+          },
+          {
+            id: 'dynamicBlock',
+            construct,
+            order: 'dynamic',
+            functionPath: 'dynamic-function.js',
+          },
+        ],
+      },
+    };
+  }
+
+  test('accepts a construct label on component, factor, and dynamic blocks', async () => {
+    const result = await parseStudyConfig(JSON.stringify(makeStudyConfig()));
+
+    expect(result.errors).toEqual([]);
+
+    if (isComponentBlock(result.sequence)) {
+      expect((result.sequence.components[0] as ComponentBlock).construct).toBe('testA');
+    }
+  });
+
+  test('accepts blocks without a construct label', async () => {
+    const config = makeStudyConfig();
+    delete (config.sequence as { construct?: unknown }).construct;
+    config.sequence.components.forEach((block) => {
+      delete (block as { construct?: unknown }).construct;
+    });
+
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toEqual([]);
+  });
+
+  test.each([4, true, null, ['cognitive-load']])('rejects a non-string construct %s', async (construct) => {
+    const result = await parseStudyConfig(JSON.stringify(makeStudyConfig(construct)));
+
+    expect(result.errors.length).toBeGreaterThan(0);
+  });
 });
