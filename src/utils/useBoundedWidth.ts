@@ -33,9 +33,9 @@ export function useBoundedWidth(style: CSSProperties) {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    const resize = new ResizeObserver(schedule);
-    resize.observe(parent);
-    resize.observe(element);
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    resize?.observe(parent);
+    resize?.observe(element);
     const content = new MutationObserver((records) => {
       if (records.some((record) => record.target !== element || record.attributeName !== 'style' || element.style.cssText !== appliedStyle)) schedule();
     });
@@ -51,16 +51,17 @@ export function useBoundedWidth(style: CSSProperties) {
       ancestor = ancestor.parentElement;
     }
     document.addEventListener('load', schedule, true);
-    document.fonts.addEventListener('loadingdone', schedule);
+    const fonts = document.fonts;
+    fonts?.addEventListener('loadingdone', schedule);
     const interactionEvents = ['pointerover', 'pointerout', 'pointerdown', 'pointerup', 'focusin', 'focusout', 'change'];
     interactionEvents.forEach((event) => element.addEventListener(event, schedule));
     update();
     return () => {
       cancelAnimationFrame(frame);
-      resize.disconnect();
+      resize?.disconnect();
       content.disconnect();
       document.removeEventListener('load', schedule, true);
-      document.fonts.removeEventListener('loadingdone', schedule);
+      fonts?.removeEventListener('loadingdone', schedule);
       interactionEvents.forEach((event) => element.removeEventListener(event, schedule));
       element.style.maxWidth = configuredMaxWidth;
       element.style.minWidth = configuredMinWidth;
