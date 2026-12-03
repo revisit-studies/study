@@ -7,15 +7,24 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.route('**/global.json', (route) => route.fulfill({
       json: { $schema: '', configsList: ['demo-html'], configs: { 'demo-html': { path: 'demo-html/config.json' } } },
     }));
-    await page.goto('/analysis/stats/demo-html/live-monitor');
-    await page.getByLabel('Auto-timeout minutes', { exact: true }).fill('30');
-    const toggle = page.getByLabel('Enable auto-timeout', { exact: true });
-    await toggle.press('Space');
-    await page.getByRole('dialog', { name: 'Enable auto-timeout?' }).getByRole('button', { name: 'Enable auto-timeout', exact: true }).click();
-    await expect(toggle).toBeChecked();
-    await expect.poll(() => readStoredValue(page, 'dev-demo-html/modes')).toMatchObject({ autoTimeoutMinutes: 30 });
-
     await page.goto('/');
+    const modesKey = 'dev-demo-html/modes';
+    await expect.poll(() => readStoredValue(page, modesKey)).toMatchObject({ dataSharingEnabled: true });
+    // Seed a study that displays all five statuses. The settings UI has its own persistence test.
+    await page.evaluate((key) => new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('revisit');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('keyvaluepairs', 'readwrite');
+        const store = tx.objectStore('keyvaluepairs');
+        const get = store.get(key);
+        get.onsuccess = () => store.put({ ...get.result, autoTimeoutMinutes: 30 }, key);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }), modesKey);
+    await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
     const card = page.getByRole('region', { name: 'Studies', exact: true });
     const statuses = ['Completed', 'In Progress', 'Rejected', 'Timed Out', 'Completed Late'];
