@@ -1,15 +1,23 @@
-:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus, .stimulus, .stimulus-instruction, .responseBlock-actions) {
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus, .stimulus, .stimulus-instruction, .responseBlock-actions, .responseBlock-actions-viewport) {
   box-sizing: border-box;
   width: 100%;
-  max-width: 880px;
+  max-width: min(880px, 100%);
   margin-inline: auto;
 }
 
-:where(.stimulus:not(.markdown):not(.image):not(.video):not(:has(.revisit-drawing-surface))) {
+:where(.stimulus[data-has-configured-width="true"]:not([data-has-configured-max-width="true"]), .responseBlock-actions[data-has-configured-width="true"]:not([data-has-configured-max-width="true"])) {
+  max-width: 100%;
+}
+
+:where(.stimulus-content:not(.image):not(.video):not(.markdown[data-has-stylesheet="true"]):not([data-has-configured-padding="true"]):not(:has(.revisit-drawing-surface))) {
   padding-inline: var(--stimulus-content-inset);
 }
 
-:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus, .stimulus.markdown, .stimulus-instruction) {
+:where(.stimulus-content.markdown[data-has-stylesheet="true"]:not([data-has-configured-padding="true"])) {
+  padding-inline: var(--stimulus-content-inset);
+}
+
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus, .stimulus-instruction) {
   padding-inline: clamp(16px, 3vw, 40px);
 }
 
@@ -19,21 +27,55 @@
   --stimulus-content-inset: 0px;
 }
 
+:where(.main[data-sidebar-open="true"] .study-content) {
+  padding-left: var(--sidebar-content-offset);
+}
+
 :where(.main) {
   --stimulus-content-inset: clamp(16px, 3vw, 40px);
 }
 
-:where(.main[data-sidebar-open="true"] .responseBlock-aboveStimulus, .main[data-sidebar-open="true"] .responseBlock-belowStimulus, .main[data-sidebar-open="true"] .stimulus, .main[data-sidebar-open="true"] .stimulus-instruction, .main[data-sidebar-open="true"] .responseBlock-actions) {
-  max-width: min(880px, calc(100% - var(--sidebar-content-offset)));
-  margin-left: var(--sidebar-content-offset);
+:where(.main[data-sidebar-open="true"] .responseBlock-aboveStimulus, .main[data-sidebar-open="true"] .responseBlock-belowStimulus, .main[data-sidebar-open="true"] .stimulus-instruction, .main[data-sidebar-open="true"] .responseBlock-actions-viewport) {
+  max-width: min(880px, 100%);
+  margin-left: 0 !important;
   margin-right: auto;
+}
+
+:where(.stimulus-content) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+:where(.responseBlock-actions-viewport) {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+:where(.responseBlock-actions) {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+:where(.main[data-sidebar-open="true"] .stimulus-content) {
+  margin-left: 0 !important;
+  margin-right: auto;
+}
+
+:where(.main[data-sidebar-open="true"] .responseBlock-actions) {
+  margin-left: 0 !important;
 }
 
 :where(.responseBlock-actions[data-alignment="left"]) {
   padding-left: clamp(16px, 3vw, 40px);
 }
 
-:where(.main[data-sidebar-open="true"] .responseBlock-aboveStimulus, .main[data-sidebar-open="true"] .responseBlock-belowStimulus, .main[data-sidebar-open="true"] .stimulus.markdown, .main[data-sidebar-open="true"] .stimulus-instruction, .main[data-sidebar-open="true"] .responseBlock-actions[data-alignment="left"]) {
+:where(.main[data-sidebar-open="true"] .responseBlock-aboveStimulus, .main[data-sidebar-open="true"] .responseBlock-belowStimulus, .main[data-sidebar-open="true"] .stimulus-content.markdown, .main[data-sidebar-open="true"] .stimulus-instruction, .main[data-sidebar-open="true"] .responseBlock-actions[data-alignment="left"]) {
   padding-left: 0;
 }
 

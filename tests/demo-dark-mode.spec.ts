@@ -181,7 +181,7 @@ test('all dark demo controls render and respond under a light system preference'
   await expectDarkSurface(page.locator('.revisit-drawing'));
   await nextClick(page);
 
-  const image = page.locator('.stimulus img');
+  const image = page.locator('.stimulus-content img');
   await expect(image).toBeVisible();
   expect(await image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
   await nextClick(page);

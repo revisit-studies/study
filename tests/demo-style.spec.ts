@@ -28,15 +28,49 @@ for (const example of [
     await openComponent(page, example.component);
     const card = page.locator(`#${example.component}`);
     await expect(card).toBeVisible();
+    await expect(card).toHaveCSS('width', example.width);
     await expect(card).toHaveCSS('padding-left', example.padding);
     await expect(card).toHaveCSS('padding-right', example.padding);
     await expect(card).toHaveCSS('background-color', example.background);
     await expect(card).toHaveCSS('border-left-width', '1px');
-    await expect(card).toHaveCSS('width', example.width);
     await expect(page.locator('.study-content')).toHaveCSS('padding-left', '0px');
     await expect(page.locator('.study-content')).toHaveCSS('padding-right', '0px');
   });
 }
+
+test('configured stimulus width includes its padding and border', async ({ page }) => {
+  await page.route('**/demo-style/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.uiConfig.withSidebar = false;
+    config.components['markdown-component'].style = {
+      width: '700px',
+      padding: '24px',
+      border: '1px solid black',
+      margin: '20px auto',
+      backgroundColor: 'red',
+    };
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-style/reviewer-markdown-component');
+
+  const card = page.locator('#markdown-component');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('box-sizing', 'border-box');
+  await expect(card).toHaveCSS('width', '700px');
+  await expect(card).toHaveCSS('padding-left', '24px');
+  await expect(card).toHaveCSS('border-left-width', '1px');
+  await expect(card).toHaveCSS('margin-top', '20px');
+  const contentWidth = await card.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return element.getBoundingClientRect().width
+      - Number.parseFloat(style.paddingLeft)
+      - Number.parseFloat(style.paddingRight)
+      - Number.parseFloat(style.borderLeftWidth)
+      - Number.parseFloat(style.borderRightWidth);
+  });
+  expect(contentWidth).toBe(650);
+});
 
 test('demo-style explicit response width overrides the default field limit', async ({ page }) => {
   await openComponent(page, 'responses');
@@ -57,8 +91,8 @@ test('demo-style explicit response width overrides the default field limit', asy
 
 test('demo-style preserves configured video player width without default padding', async ({ page }) => {
   await openComponent(page, 'video-component');
-  const stimulus = page.locator('.stimulus.video');
-  const video = stimulus.locator('video');
+  const stimulus = page.locator('.stimulus-content.video');
+  const video = page.locator('.stimulus-content video');
   await expect(video).toBeVisible();
   await expect(stimulus).toHaveCSS('padding-left', '0px');
   const widths = await Promise.all([
@@ -71,6 +105,42 @@ test('demo-style preserves configured video player width without default padding
     video.evaluate((element) => element.getBoundingClientRect().width),
   ]);
   expect(widths[1]).toBeCloseTo(widths[0], 0);
+});
+
+test('demo stylesheet typography and padding apply to markdown content once', async ({ page }) => {
+  await page.goto('/demo-style/reviewer-markdown-styling');
+  const closeBrowser = page.getByRole('complementary').locator('.mantine-CloseButton-root');
+  if (await closeBrowser.isVisible()) await closeBrowser.click();
+  await expect(page.locator('#markdown-styling')).toBeVisible();
+  await page.addStyleTag({ content: '.markdown { font-size: 30px; font-family: Georgia, serif; }' });
+  const stimulus = page.locator('#markdown-styling');
+  await expect(stimulus).toHaveCSS('font-family', 'Georgia, serif');
+  await expect(stimulus).toHaveCSS('font-size', '30px');
+  await expect(stimulus).toHaveCSS('padding-left', '30px');
+});
+
+test('configured markdown typography takes precedence over study stylesheet declarations', async ({ page }) => {
+  await page.route('**/demo-style/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.components['markdown-component'].style = {
+      fontSize: '30px',
+      fontFamily: 'Georgia, serif',
+    };
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-style/reviewer-markdown-component');
+  const viewport = page.locator('#markdown-component');
+  await expect(viewport).toBeVisible();
+  await page.addStyleTag({ content: '.markdown { font-size: 20px; font-family: monospace; }' });
+  const configuredTypography = await viewport.evaluate((element) => ({
+    inlineStyle: element.getAttribute('style'),
+    fontFamily: getComputedStyle(element).fontFamily,
+    fontSize: getComputedStyle(element).fontSize,
+  }));
+  expect(configuredTypography).toMatchObject({ fontFamily: 'Georgia, serif', fontSize: '30px' });
+  await expect(viewport).toHaveCSS('font-family', 'Georgia, serif');
+  await expect(viewport).toHaveCSS('font-size', '30px');
 });
 
 test('demo-style custom form and grid styles still apply', async ({ page }) => {
