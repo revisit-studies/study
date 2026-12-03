@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback.",
+    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback. Learn more about [input devices](https://revisit.dev/docs/designing-studies/input-devices/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -32,8 +32,16 @@
           "type": "buttons",
           "prompt": "Choose with a mapped key",
           "options": [
-            { "label": "Left (J)", "value": "left", "key": "j" },
-            { "label": "Right (K)", "value": "right", "key": "k" }
+            {
+              "label": "Left (J)",
+              "value": "left",
+              "key": "j"
+            },
+            {
+              "label": "Right (K)",
+              "value": "right",
+              "key": "k"
+            }
           ],
           "autoAdvanceToNextStep": true,
           "autoAdvanceDelay": 1000,
@@ -53,9 +61,21 @@
           "location": "aboveStimulus",
           "prompt": "Change your answer before it advances",
           "options": [
-            { "label": "A", "value": "a", "key": "a" },
-            { "label": "B", "value": "b", "key": "b" },
-            { "label": "C", "value": "c", "key": "c" }
+            {
+              "label": "A",
+              "value": "a",
+              "key": "a"
+            },
+            {
+              "label": "B",
+              "value": "b",
+              "key": "b"
+            },
+            {
+              "label": "C",
+              "value": "c",
+              "key": "c"
+            }
           ],
           "autoAdvanceToNextStep": true,
           "autoAdvanceDelay": 3000,
@@ -73,8 +93,16 @@
           "type": "buttons",
           "prompt": "Choose with a mapped key",
           "options": [
-            { "label": "First (1)", "value": "first", "key": "1" },
-            { "label": "Second (2)", "value": "second", "key": "2" }
+            {
+              "label": "First (1)",
+              "value": "first",
+              "key": "1"
+            },
+            {
+              "label": "Second (2)",
+              "value": "second",
+              "key": "2"
+            }
           ],
           "autoAdvanceToNextStep": true,
           "autoAdvanceDelay": 500,
@@ -102,9 +130,21 @@
           "type": "buttons",
           "prompt": "What is 7 × 8?",
           "options": [
-            { "label": "54", "value": "54", "key": "1" },
-            { "label": "56", "value": "56", "key": "2" },
-            { "label": "58", "value": "58", "key": "3" }
+            {
+              "label": "54",
+              "value": "54",
+              "key": "1"
+            },
+            {
+              "label": "56",
+              "value": "56",
+              "key": "2"
+            },
+            {
+              "label": "58",
+              "value": "58",
+              "key": "3"
+            }
           ],
           "autoAdvanceToNextStep": true,
           "autoAdvanceDelay": 300,
@@ -122,7 +162,7 @@
         }
       ]
     },
-    "letter-mapper":{
+    "letter-mapper": {
       "response": [
         {
           "id": "letter-response",
@@ -130,11 +170,31 @@
           "prompt": "Pick a letter",
           "location": "belowStimulus",
           "options": [
-            { "label": "A", "value": "a", "key": "a" },
-            { "label": "S", "value": "s", "key": "s" },
-            { "label": "D", "value": "d", "key": "d" },
-            { "label": "F", "value": "f", "key": "f" },
-            { "label": "shift+r", "value": "shift+r", "key": "shift+r" }
+            {
+              "label": "A",
+              "value": "a",
+              "key": "a"
+            },
+            {
+              "label": "S",
+              "value": "s",
+              "key": "s"
+            },
+            {
+              "label": "D",
+              "value": "d",
+              "key": "d"
+            },
+            {
+              "label": "F",
+              "value": "f",
+              "key": "f"
+            },
+            {
+              "label": "shift+r",
+              "value": "shift+r",
+              "key": "shift+r"
+            }
           ]
         },
         {
@@ -143,17 +203,33 @@
           "prompt": "Pick a number",
           "location": "belowStimulus",
           "options": [
-            { "label": "1", "value": "1", "key": "1" },
-            { "label": "2", "value": "2", "key": "2" },
-            { "label": "3", "value": "3", "key": "3" },
-            { "label": "4", "value": "4", "key": "4" },
+            {
+              "label": "1",
+              "value": "1",
+              "key": "1"
+            },
+            {
+              "label": "2",
+              "value": "2",
+              "key": "2"
+            },
+            {
+              "label": "3",
+              "value": "3",
+              "key": "3"
+            },
+            {
+              "label": "4",
+              "value": "4",
+              "key": "4"
+            }
           ]
         }
       ],
       "type": "questionnaire",
       "nextOnEnter": true
     },
-    "special-mapper":{
+    "special-mapper": {
       "response": [
         {
           "id": "letter-response",
@@ -161,18 +237,39 @@
           "prompt": "Indicate correlation direction",
           "location": "belowStimulus",
           "options": [
-            { "label": "Left", "value": "arrowleft", "key": "ArrowLeft" },
-            { "label": "Right", "value": "ArrowRight", "key": "ArrowRight" },
-            { "label": "Up", "value": "ARROWUP", "key": "ArrowUp" },
-            { "label": "Down", "value": "arrowDown", "key": "ArrowDown" },
-            { "label": "Space", "value": "space", "key": "Space" }
+            {
+              "label": "Left",
+              "value": "arrowleft",
+              "key": "ArrowLeft"
+            },
+            {
+              "label": "Right",
+              "value": "ArrowRight",
+              "key": "ArrowRight"
+            },
+            {
+              "label": "Up",
+              "value": "ARROWUP",
+              "key": "ArrowUp"
+            },
+            {
+              "label": "Down",
+              "value": "arrowDown",
+              "key": "ArrowDown"
+            },
+            {
+              "label": "Space",
+              "value": "space",
+              "key": "Space"
+            }
           ]
-        }],
+        }
+      ],
       "type": "questionnaire",
       "nextOnEnter": true
     }
   },
-    "sequence": {
+  "sequence": {
     "order": "fixed",
     "components": [
       "auto-advance-keymapper",

@@ -7,11 +7,12 @@
       "The reVISit Team"
     ],
     "date": "2026-10-06",
-    "description": "Try correct and incorrect answers with numeric ranges, alternative answers, selection sets, custom feedback, and hints for each attempt.",
+    "description": "Try correct and incorrect answers with numeric ranges, alternative answers, selection sets, custom feedback, and hints for each attempt. Learn more about [correct answers and training](https://revisit.dev/docs/designing-studies/answers-trainings/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
-    ]
+    ],
+    "thumbnail": "demo-answer-feedback/assets/thumbnail.png"
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -213,7 +214,7 @@
             "D"
           ]
         },
-        { 
+        {
           "id": "checkbox-multiple",
           "type": "checkbox",
           "prompt": "What is the square root of 16?",
@@ -319,11 +320,27 @@
         {
           "id": "checkbox-matrix",
           "answer": [
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail", "Is taller than a human"],
-            ["Has wings", "Has tail"]
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail",
+              "Is taller than a human"
+            ],
+            [
+              "Has wings",
+              "Has tail"
+            ]
           ],
           "feedback": {
             "correctText": "All five rows match the accepted traits.",
