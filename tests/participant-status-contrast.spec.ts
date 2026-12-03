@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readStoredValue } from './utils';
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`participant status badges have readable text in ${scheme} mode`, async ({ page }) => {
@@ -12,6 +13,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await toggle.press('Space');
     await page.getByRole('dialog', { name: 'Enable auto-timeout?' }).getByRole('button', { name: 'Enable auto-timeout', exact: true }).click();
     await expect(toggle).toBeChecked();
+    await expect.poll(() => readStoredValue(page, 'dev-demo-html/modes')).toMatchObject({ autoTimeoutMinutes: 30 });
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
