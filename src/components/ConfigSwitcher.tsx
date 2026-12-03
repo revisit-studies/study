@@ -191,10 +191,10 @@ function ValidStudyCard({
     status: ParticipantStatusCounts;
     limits: ParticipantLimitSummary | null;
     conditionCounts: Record<string, number>;
-  } | null>(null);
+  } | null>();
 
   useEffect(() => {
-    setParticipantSummary(null);
+    setParticipantSummary(undefined);
     if (!storageEngine) return undefined;
     let isCancelled = false;
     storageEngine.getAllSequenceAssignments(configName).then((history) => {
@@ -208,6 +208,8 @@ function ValidStudyCard({
         conditionCounts: canViewAnalytics && conditions.length > 0 ? getConditionParticipantCounts(history) : {},
       });
     }).catch((error) => {
+      if (isCancelled) return;
+      setParticipantSummary(null);
       console.error('Failed to load participant counts:', error);
     });
     return () => { isCancelled = true; };
@@ -218,20 +220,13 @@ function ValidStudyCard({
 
   const currentMode = useMemo(() => {
     if (!modes) return 'Unknown';
-
-    if (modes.dataCollectionEnabled) {
-      if (participantLimits?.full) return STUDY_FULL_STATUS;
-      if (studyStatus && (
-        studyStatus.inProgress > 0
-        || studyStatus.completed > 0
-        || studyStatus.completedLate > 0
-      )) {
-        return 'Collecting Data';
-      }
-      return 'Ready to Collect Data';
-    }
-    return 'Data Collection Disabled';
-  }, [modes, participantLimits, studyStatus]);
+    if (!modes.dataCollectionEnabled) return 'Data Collection Disabled';
+    if (participantSummary === undefined) return 'Loading study status…';
+    if (participantSummary === null) return 'Study status unavailable';
+    if (participantSummary.limits?.full) return STUDY_FULL_STATUS;
+    const { inProgress, completed, completedLate } = participantSummary.status;
+    return inProgress || completed || completedLate ? 'Collecting Data' : 'Ready to Collect Data';
+  }, [modes, participantSummary]);
   const { hasAudioRecording, hasScreenRecording, hasWebcamRecording } = useStudyRecordings(config);
   const {
     isBrowserAllowed,
@@ -282,11 +277,13 @@ function ValidStudyCard({
   const conditionOptions = useMemo(() => (
     [
       { value: defaultConditionOptionValue, label: 'All conditions' },
-      ...conditions.map((condition) => ({
-        value: condition,
-        // e.g. condA (10 participants)
-        label: canViewAnalytics ? `${condition} (${conditionParticipantCounts?.[condition] || 0} participant${(conditionParticipantCounts?.[condition] || 0) === 1 ? '' : 's'})` : condition,
-      })),
+      ...conditions.map((condition) => {
+        const count = conditionParticipantCounts?.[condition] ?? 0;
+        return {
+          value: condition,
+          label: canViewAnalytics && conditionParticipantCounts ? `${condition} (${count} participant${count === 1 ? '' : 's'})` : condition,
+        };
+      }),
     ]
   ), [conditions, conditionParticipantCounts, canViewAnalytics, defaultConditionOptionValue]);
 

@@ -974,7 +974,7 @@ describe('ConfigSwitcher study cards', () => {
     currentStage: { stageName: 'DEFAULT', color: '#000' },
     allStages: [{ stageName: 'Earlier', color: '#111', maxParticipants: 1 }, { stageName: 'DEFAULT', color: '#000', maxParticipants: 2 }],
   };
-  const renderLimited = async (dataSharingEnabled: boolean, assignments: ReturnType<typeof makeSequenceAssignment>[]) => {
+  const renderLimited = async (dataSharingEnabled: boolean, assignments: ReturnType<typeof makeSequenceAssignment>[] | Promise<ReturnType<typeof makeSequenceAssignment>[]>) => {
     const engine = {
       ...makeLandingEngine({ dataSharingEnabled }),
       getAllSequenceAssignments: vi.fn().mockResolvedValue(assignments),
@@ -986,6 +986,28 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
     return { view, engine };
   };
+
+  test.each(['empty', 'failed'])('waits for participant history before reporting readiness (%s)', async (outcome) => {
+    const history = Promise.withResolvers<ReturnType<typeof makeSequenceAssignment>[]>();
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
+    const { view } = await renderLimited(true, history.promise);
+
+    expect(view.getByText('Loading study status…')).toBeDefined();
+    expect(view.queryByText('Ready to Collect Data')).toBeNull();
+    expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
+    if (outcome === 'failed') {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await act(async () => history.reject(new Error('Study history unavailable')));
+      expect(view.getByText('Study status unavailable')).toBeDefined();
+      expect(view.queryByText('Ready to Collect Data')).toBeNull();
+      expect(view.getByRole('option', { name: 'condA' })).toBeDefined();
+      log.mockRestore();
+    } else {
+      await act(async () => history.resolve([]));
+      expect(view.getByText('Ready to Collect Data')).toBeDefined();
+      expect(view.getByRole('option', { name: 'condA (0 participants)' })).toBeDefined();
+    }
+  });
 
   test('shows the participant limit with counts when data sharing is enabled', async () => {
     const { view, engine } = await renderLimited(true, [makeSequenceAssignment({ completed: 1 })]);
