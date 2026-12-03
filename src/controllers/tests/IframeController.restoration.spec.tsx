@@ -62,7 +62,12 @@ const sequence: Sequence = {
 };
 const formGraph = (form: Record<string, string>) => initializeTrrack({ registry: Registry.create(), initialState: { form, showResponseErrors: false, interactionSource: 'click' } }).graph.backend;
 
-async function restore(provenance: Partial<StoredProvenance>, answer = { controller: 'yes', dependent: 'University' }, config: WebsiteComponent = component) {
+async function restore(
+  provenance: Partial<StoredProvenance>,
+  answer = { controller: 'yes', dependent: 'University' },
+  config: WebsiteComponent = component,
+  developmentModeEnabled = false,
+) {
   getProvenance.mockResolvedValue(provenance);
   const status = makeStoredAnswer({
     identifier: 'trial_0', componentName: 'trial', startTime: 10, endTime: 20, answer,
@@ -75,7 +80,7 @@ async function restore(provenance: Partial<StoredProvenance>, answer = { control
       userAgent: 'test', resolution: { width: 1000, height: 800 }, language: 'en', ip: null,
     },
     { trial_0: status },
-    { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false },
+    { dataCollectionEnabled: true, developmentModeEnabled, dataSharingEnabled: false },
     'participant',
     false,
     false,
@@ -189,4 +194,22 @@ test('delivers configured parameters to a handler registered after asynchronous 
     api.completeRegistration();
   });
   expect(receive).toHaveBeenCalledWith({ taskId: 'configured-task' });
+});
+
+test('warns in Development Mode when a website has saved reactive answers and reports unsupported restoration', async () => {
+  await restore({}, undefined, component, true);
+  const iframe = document.querySelector('iframe')!;
+  fireEvent.load(iframe);
+  const messages = vi.spyOn(iframe.contentWindow!, 'postMessage');
+  const iframeId = new URL(iframe.src).searchParams.get('id');
+  const send = (type: string, message: unknown) => act(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { type: `@REVISIT_COMMS/${type}`, iframeId, message },
+    }));
+  });
+  send('WINDOW_READY', { protocolVersion: 1, documentId: 'document' });
+  const resume = messages.mock.calls.map(([data]) => data).find((data) => data.type === '@REVISIT_COMMS/RESUME');
+  send('RESTORATION_CAPABILITY', { protocolVersion: 1, requestId: resume.message.requestId, supported: false });
+  expect(screen.getByRole('alert').textContent).toContain('has not registered state restoration');
 });

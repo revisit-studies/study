@@ -5,7 +5,8 @@ import {
 } from 'vitest';
 import { ReactComponentController } from '../ReactComponentController';
 import { makeStoredAnswer } from '../../tests/utils';
-import type { StimulusParams } from '../../store/types';
+import type { ReactComponent } from '../../parser/types';
+import type { StimulusParams, StoreState } from '../../store/types';
 
 vi.mock('../../store/hooks/useGlobalStore', () => ({ useGlobalStore: () => ({ budget: 100 }), useGlobalStoreUpdaterRegistration: () => vi.fn() }));
 vi.mock('../../public/demo-react-trrack/assets/DemoReactTrrack', () => ({
@@ -21,7 +22,10 @@ vi.mock('../../store/hooks/useAssetStatus', () => ({
   useAssetLoadStatus: () => ({ status: 'ready' }),
 }));
 vi.mock('../../store/store', () => ({
-  useStoreSelector: () => ({}),
+  useStoreSelector: (selector: (state: Pick<StoreState, 'modes' | 'trialValidation'>) => unknown) => selector({
+    modes: { developmentModeEnabled: true, dataCollectionEnabled: true, dataSharingEnabled: false },
+    trialValidation: {},
+  }),
   useStoreDispatch: () => vi.fn(),
   useStoreActions: () => ({ updateProvenance: vi.fn(), updateResponseBlockValidation: vi.fn(), setReactiveAnswers: vi.fn() }),
 }));
@@ -41,4 +45,25 @@ test('React content receives the globalVariables prop directly', async () => {
     </MantineProvider>,
   );
   expect(await screen.findByText('Budget: 100')).toBeDefined();
+});
+
+test.each(['reactive', 'shortText'] as const)('Development Mode distinguishes saved %s answers from host inputs', (type) => {
+  const config: ReactComponent = {
+    type: 'react-component',
+    path: 'demo-react-trrack/assets/DemoReactTrrack.tsx',
+    response: [{ id: 'answer', type, prompt: 'Answer' }],
+  };
+  render(
+    <MantineProvider>
+      <ReactComponentController
+        currentConfig={config}
+        answers={{ trial_0: makeStoredAnswer({ identifier: 'trial_0', answer: { answer: 'saved' } }) }}
+      />
+    </MantineProvider>,
+  );
+  if (type === 'reactive') {
+    expect(screen.getByRole('alert').textContent).toContain('has not registered state restoration');
+  } else {
+    expect(screen.queryByRole('alert')).toBeNull();
+  }
 });

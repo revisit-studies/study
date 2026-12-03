@@ -1,5 +1,5 @@
 import {
-  createContext, ReactNode, useContext, useEffect, useInsertionEffect, useMemo, useRef,
+  createContext, ReactNode, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef,
 } from 'react';
 import type { ConfigureTrrackOptions, Trrack } from '@trrack/core';
 import { appendProvenanceTraversalEvent } from '../provenance';
@@ -11,6 +11,7 @@ export type ProvenanceChangeHandler = (provenance: TrrackedProvenance) => void;
 interface RevisitProvenanceContextValue {
   onChange: ProvenanceChangeHandler;
   provenance?: TrrackedProvenance;
+  onGraphReady?: () => () => void;
 }
 const RevisitProvenanceContext = createContext<RevisitProvenanceContextValue | null>(null);
 
@@ -90,19 +91,24 @@ function useRevisitTrrack<State, Event extends string = string>(
     throw new Error('useRevisitTrrack must be used within a reVISit React stimulus.');
   }
 
-  return useManagedTrrack(options, context.onChange, 'stimulus', context.provenance);
+  const trrack = useManagedTrrack(options, context.onChange, 'stimulus', context.provenance);
+  const { onGraphReady } = context;
+  useLayoutEffect(() => onGraphReady?.(), [onGraphReady]);
+  return trrack;
 }
 
 export function RevisitProvenanceProvider({
   children,
   onProvenanceChange,
   provenance,
+  onGraphReady,
 }: {
   children: (useTrrack: UseTrrack) => ReactNode;
   onProvenanceChange: ProvenanceChangeHandler;
   provenance?: TrrackedProvenance;
+  onGraphReady?: () => () => void;
 }) {
-  const value = useMemo(() => ({ onChange: onProvenanceChange, provenance }), [onProvenanceChange, provenance]);
+  const value = useMemo(() => ({ onChange: onProvenanceChange, provenance, onGraphReady }), [onProvenanceChange, provenance, onGraphReady]);
   return (
     <RevisitProvenanceContext.Provider value={value}>
       {children(useRevisitTrrack)}

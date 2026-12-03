@@ -25,7 +25,7 @@ const [text, setText] = useStudyState({ responseId: 'response', initialState: ''
 
 A saved empty value is an answer, not a reason to use defaults. External editors may pass `onRestore(state)` to either overload to apply the initial state before interaction; the callback may return a cleanup function. Suppress editor change events while applying restored state. The callback is a mount-time initialization, not a replacement for the editor's ordinary editing logic.
 
-Stateless React components need no restoration hook. Existing calls to `useStatelessStudyComponent()` can be removed. Test return-and-edit behavior for components that store state.
+A component with no state can call `useStatelessStudyComponent()` from the same module. This does not waive resuming an existing provenance graph. Registration states that the component implements restoration; it cannot prove that arbitrary custom code actually renders the returned state correctly. Test return-and-edit behavior.
 
 ## Websites, HTML, and Svelte
 
@@ -58,7 +58,11 @@ The version 1 handshake identifies the iframe document and restore request, repo
 
 Analysis replay remains read-only and uses its existing messages. Restoring an editable graph never replays recorded side effects or adds synthetic participant events.
 
-## Replay and recovery
+## Study Designer warnings
+
+Enable **Development Mode** under **Analyze & Manage Study** to see restoration diagnostics when running the study. This setting applies to everyone who opens the study. Warnings are hidden in Analysis and replay.
+
+A nonblocking warning appears immediately above a revisited React stimulus or iframe when component-owned saved data exists and restoration support is missing after registration settles. Websites must explicitly report unsupported capability; silent/pending helpers do not produce timeout warnings. A static stimulus with only surrounding host response data does not need registration. Warnings never include response content or change navigation, validation, or saved data.
 
 Replay retains the earliest start, latest end, and window events from all visits, including wall-clock gaps between them. Missing legacy provenance falls back to saved answers. Failed or malformed provenance produces Retry restoration instead of overwriting the previous record.
 
