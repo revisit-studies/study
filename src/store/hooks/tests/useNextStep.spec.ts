@@ -1,9 +1,9 @@
 import { createElement, type PropsWithChildren } from 'react';
-import { StudyStoreContext, type StudyStore } from '../../store';
 import { renderHook, act } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
+import { StudyStoreContext, type StudyStore } from '../../store';
 import type { Response, StudyConfig } from '../../../parser/types';
 import type {
   AssetStatus, CheckAnswerState, Sequence, StoredAnswer, StoreState, TrialValidation, TrrackedProvenance,

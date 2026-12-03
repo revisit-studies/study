@@ -1,0 +1,124 @@
+import { expect, test } from '@playwright/test';
+import {
+  advanceStudyStep, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
+} from './utils';
+
+const studyId = 'demo-entire-screen-recording';
+const taskId = 'recorded_task_2';
+type CaptureWindow = Window & { stopTestShare?: () => void };
+
+test('requires a verified monitor, blocks on reload, and preserves an interrupted recording', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d')!;
+      const paint = () => {
+        context.fillStyle = `hsl(${Date.now() % 360}, 60%, 70%)`;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      };
+      paint();
+      const stream = canvas.captureStream(10);
+      const [track] = stream.getVideoTracks();
+      const painting = window.setInterval(paint, 100);
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        window.clearInterval(painting);
+        stop();
+      };
+      const surface = sessionStorage.getItem('test-display-surface');
+      track.getSettings = () => ({ displaySurface: surface === 'unknown' ? undefined : surface ?? 'monitor' });
+      (window as CaptureWindow).stopTestShare = () => {
+        track.stop();
+        track.dispatchEvent(new Event('ended'));
+      };
+      return stream;
+    };
+  });
+
+  await page.goto(`/analysis/stats/${studyId}/manage`);
+  const developmentMode = page.getByLabel('Development Mode', { exact: true });
+  await expect(developmentMode).toBeChecked();
+  await page.locator(`label[for="${await developmentMode.getAttribute('id')}"]`).click();
+  await expect(developmentMode).not.toBeChecked();
+  await page.reload();
+  await expect(developmentMode).not.toBeChecked();
+
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await advanceStudyStep(page);
+  const share = page.getByRole('button', { name: 'Share entire monitor' });
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
+  await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'window'));
+  await share.click();
+  await expect(page.getByRole('main').getByText(/a tab or window cannot be used/i)).toBeVisible();
+  await expect(continueButton).toBeDisabled();
+
+  await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'unknown'));
+  await share.click();
+  await expect(page.getByRole('main').getByText(/browser cannot verify/i)).toBeVisible();
+  await expect(continueButton).toBeDisabled();
+
+  await page.evaluate(() => sessionStorage.removeItem('test-display-surface'));
+  await share.click();
+  await expect(continueButton).toBeEnabled();
+  await advanceStudyStep(page, () => continueButton.click());
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await expect(answer).toBeVisible();
+  await answer.fill('4');
+  await page.evaluate(() => (window as CaptureWindow).stopTestShare?.());
+  await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
+  expect(await readParticipantRecording(page, studyId, taskId)).toBeNull();
+
+  const readRecordings = () => page.evaluate((task) => new Promise<{ key: string; size: number }[]>((resolve, reject) => {
+    const open = indexedDB.open('revisit');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('keyvaluepairs');
+      const store = tx.objectStore('keyvaluepairs');
+      const keys = store.getAllKeys();
+      const recordings = store.getAll();
+      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => {
+        db.close();
+        resolve(keys.result
+          .map((key, index) => ({ key: String(key), size: (recordings.result[index] as Blob).size }))
+          .filter(({ key }) => key.includes('/screenRecording/') && key.includes(`${task}__screen_`)));
+      };
+    };
+  }), taskId);
+  await expect.poll(async () => (await readRecordings()).map(({ size }) => size)).toEqual([expect.any(Number)]);
+  const [interruptedRecording] = await readRecordings();
+  expect(interruptedRecording.size).toBeGreaterThan(0);
+
+  await page.reload();
+  await expect(share).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  await share.click();
+  await expect(answer).toBeVisible();
+  await answer.fill('5');
+  await advanceStudyStep(page);
+  await waitForStudyEndMessage(page);
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 5 });
+  await expect.poll(readRecordings).toHaveLength(2);
+  expect(await readRecordings()).toContainEqual(interruptedRecording);
+  const participantId = (await readParticipantRecording(page, studyId, taskId))?.participantId;
+  const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(
+    page, `dev-${studyId}/participants/${participantId}_participantData`,
+  );
+  const acceptedAsset = saved?.answers[taskId].assetIdentifier;
+  const acceptedRecording = (await readRecordings()).find(({ key }) => key.endsWith(`_${acceptedAsset}`));
+  expect(acceptedRecording?.key).not.toBe(interruptedRecording.key);
+  expect(acceptedRecording?.size).toBeGreaterThan(0);
+});
+
+test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const task = page.getByText('recorded_task', { exact: true });
+  await expect(task).toBeVisible();
+  await advanceStudyStep(page, () => task.click());
+  await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share entire monitor' })).toHaveCount(0);
+});
