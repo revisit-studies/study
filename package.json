@@ -26,8 +26,7 @@
   },
   "lint-staged": {
     "*.{tsx,jsx,ts,js}": "eslint --fix",
-    "public/**/config.json": "node scripts/format-study-configs.mjs",
-    "public/global.json": "node scripts/format-study-configs.mjs"
+    "*.[jJ][sS][oO][nN]": "node scripts/format-study-configs.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",

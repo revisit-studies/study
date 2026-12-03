@@ -1,14 +1,14 @@
 import path from 'node:path';
 import { isMap, parseDocument } from 'yaml';
 
-export function isConfigPath(relative) {
-  return relative === 'global.json' || path.basename(relative) === 'config.json';
-}
-
 export function formatConfig(file, source) {
   try {
     JSON.parse(source);
-  } catch {
+  } catch (error) {
+    const relative = file.split(path.sep).join('/');
+    if (!/^public\/(?!libraries\/)(?:.*\/)?(?:.*-)?config\.json$/i.test(relative)) {
+      throw new Error(`Cannot format ${file}: ${error.message}`);
+    }
     // The study parser also accepts YAML. Keep its comments, anchors and scalar types.
     const doc = parseDocument(source);
     if (doc.errors.length || !isMap(doc.contents)) {

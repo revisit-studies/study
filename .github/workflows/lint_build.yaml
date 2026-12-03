@@ -23,7 +23,7 @@ jobs:
       - name: Install yarn packages (from cache if available)
         run: yarn install --frozen-lockfile
 
-      - name: Check study config formatting
+      - name: Check repository JSON formatting
         run: yarn check:configs
 
       - name: Run linter

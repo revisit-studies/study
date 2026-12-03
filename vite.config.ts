@@ -17,7 +17,7 @@ export default defineConfig(({ command, mode }) => {
         name: 'format-saved-files',
         configureServer(server) {
           if (server.httpServer && !process.env.VITEST) {
-            const stop = watchFormat(server.config.root);
+            const stop = watchFormat(server.config.root, server.watcher);
             server.httpServer.once('close', stop);
           }
         },
