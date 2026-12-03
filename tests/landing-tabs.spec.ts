@@ -66,12 +66,12 @@ test('shows configured tabs as sections with side navigation and study buttons',
   await expect(page.getByRole('heading', { level: 3, name: 'Studies', exact: true })).toBeInViewport();
 
   const nav = page.getByRole('navigation', { name: 'Study navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Images', customLabel, 'Studies']);
-  await nav.getByRole('link', { name: 'Images', exact: true }).click();
+  await expect(nav.getByRole('button')).toHaveText(['Images', customLabel, 'Studies']);
+  await nav.getByRole('button', { name: 'Images', exact: true }).click();
   await expect(page.getByRole('heading', { level: 3, name: 'Images', exact: true })).toBeInViewport();
   // The section is recorded as an anchor, so a refresh returns to it.
   await expect(page).toHaveURL(/#images$/);
-  await nav.getByRole('link', { name: 'Studies', exact: true }).click();
+  await nav.getByRole('button', { name: 'Studies', exact: true }).click();
   await expect(page).toHaveURL(/#studies$/);
   await page.reload();
   await expect(page.getByRole('heading', { level: 3, name: 'Studies', exact: true })).toBeInViewport();
