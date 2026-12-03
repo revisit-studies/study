@@ -56,7 +56,7 @@ export function AppHeader({
           <Flex component={Link} to="/" aria-label="reVISit home" align="center" style={{ color: 'inherit', textDecoration: 'none', minWidth: 0 }}>
             <Image
               w={40}
-              src={`${PREFIX}revisitAssets/revisitLogoSquare.svg`}
+              src={`${PREFIX}revisitAssets/favicon.svg`}
               alt="Revisit Logo"
               style={{ flexShrink: 0 }}
             />
