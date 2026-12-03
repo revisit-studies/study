@@ -132,11 +132,10 @@ test('prompts on the first recorded task when the assigned sequence has no permi
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
-  await advanceStudyStep(page);
-
   const share = page.getByRole('button', { name: 'Share entire monitor' });
+  await advanceStudyStep(page, undefined, share);
+
   const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await expect(share).toBeVisible();
   await expect(answer).toHaveCount(0);
 
   await page.reload();
