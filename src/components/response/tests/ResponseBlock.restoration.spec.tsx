@@ -60,16 +60,21 @@ const component: IndividualComponent = {
 const sequence: Sequence = {
   id: 'root', orderPath: 'root', order: 'fixed', components: ['trial', 'review'], skip: [],
 };
-const formGraph = (form: Record<string, string>) => initializeTrrack({ registry: Registry.create(), initialState: { form, showResponseErrors: false, interactionSource: 'click' } }).graph.backend;
+const formGraph = (form: Record<string, string>, selectedButtonResponses?: string[]) => initializeTrrack({
+  registry: Registry.create(),
+  initialState: {
+    form, ...(selectedButtonResponses ? { selectedButtonResponses } : {}), showResponseErrors: false, interactionSource: 'click',
+  },
+}).graph.backend;
 
-async function restore(provenance: Partial<StoredProvenance>, answer = { controller: 'yes', dependent: 'University' }) {
+async function restore(provenance: Partial<StoredProvenance>, answer = { controller: 'yes', dependent: 'University' }, trialConfig = component) {
   getProvenance.mockResolvedValue(provenance);
   const status = makeStoredAnswer({
     identifier: 'trial_0', componentName: 'trial', startTime: 10, endTime: 20, answer,
   });
   const studyStore = await studyStoreCreator(
     'test-study',
-    makeStudyConfig({ components: { trial: component, review: { type: 'questionnaire', previousButton: true, response: [] } } }),
+    makeStudyConfig({ components: { trial: trialConfig, review: { type: 'questionnaire', previousButton: true, response: [] } } }),
     sequence,
     {
       userAgent: 'test', resolution: { width: 1000, height: 800 }, language: 'en', ip: null,
@@ -86,8 +91,8 @@ async function restore(provenance: Partial<StoredProvenance>, answer = { control
         <MantineProvider>
           <WindowEventsContext.Provider value={{ current: [] }}>
             <TrialProvenanceBoundary>
-              <ResponseBlock config={component} location="sidebar" status={status} />
-              <ResponseBlock config={component} location="belowStimulus" status={status} />
+              <ResponseBlock config={trialConfig} location="sidebar" status={status} />
+              <ResponseBlock config={trialConfig} location="belowStimulus" status={status} />
             </TrialProvenanceBoundary>
           </WindowEventsContext.Provider>
         </MantineProvider>
@@ -127,6 +132,25 @@ test('a legacy controller answer restores without adding interactions to the dep
   await waitFor(() => expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('University'));
   expect(store.store.getState().trialValidation.trial_0.belowStimulus.values).toEqual({ dependent: 'University' });
   expect(store.store.getState().trialValidation.trial_0.provenanceGraph.belowStimulus).toEqual(belowStimulus);
+});
+
+test('restores only tracked button selections without rewriting older provenance', async () => {
+  const trialConfig: IndividualComponent = {
+    type: 'questionnaire',
+    response: [{
+      id: 'controller', type: 'buttons', prompt: 'Choose', options: ['yes', 'no'], location: 'sidebar',
+    }, {
+      id: 'dependent', type: 'buttons', prompt: 'Lock a choice', options: ['University', 'Library'], allowResponseChange: false,
+    }],
+  };
+  const sidebar = formGraph({ controller: 'yes' }, ['controller']);
+  const belowStimulus = formGraph({ dependent: 'University' }, ['dependent']);
+  const store = await restore({ sidebar, belowStimulus }, undefined, trialConfig);
+
+  expect(screen.getByRole('radio', { name: 'yes' }).getAttribute('aria-checked')).toBe('true');
+  expect((screen.getByRole('radio', { name: 'University' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(store.store.getState().buttonSelectionIds.trial_0).toEqual(['dependent']);
+  expect(store.store.getState().trialValidation.trial_0.provenanceGraph).toMatchObject({ sidebar, belowStimulus });
 });
 
 async function restoreLockedAutoAdvance(
@@ -235,10 +259,13 @@ async function restoreLockedAutoAdvance(
 }
 
 test('rearms auto-advance for a restored locked button selection without showing Next', async () => {
+  vi.useFakeTimers();
   const store = await restoreLockedAutoAdvance();
-  await waitFor(() => expect(store.store.getState().buttonAutoAdvancePending.trial_0?.responseId).toBe('choice'));
+  await act(async () => {});
   expect(screen.getByTestId('restoration-next').getAttribute('data-hidden')).toBe('true');
-  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  expect(navigate).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(navigate).toHaveBeenCalledTimes(1);
   expect(store.store.getState().checkAnswer.trial_0?.attemptsUsed).toBe(1);
   expect(store.store.getState().buttonSelectionIds.trial_0).toContain('choice');
 });
@@ -554,14 +581,17 @@ test('continues a restored exhausted attempt when failed training is allowed', a
 });
 
 test('does not regrade an unchanged restored incorrect response automatically', async () => {
+  vi.useFakeTimers();
   const store = await restoreLockedAutoAdvance({
     attemptsUsed: 1,
     correct: false,
     responses: { choice: false },
     checkedAnswers: { choice: 'A' },
   }, 'B');
-  await waitFor(() => expect(store.store.getState().buttonAutoAdvancePending.trial_0?.responseId).toBe('choice'));
-  await waitFor(() => expect(store.store.getState().buttonAutoAdvancePending.trial_0).toBeUndefined());
+  await act(async () => {});
+  expect(store.store.getState().buttonAutoAdvancePending.trial_0?.responseId).toBe('choice');
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(store.store.getState().buttonAutoAdvancePending.trial_0).toBeUndefined();
   expect(store.store.getState().checkAnswer.trial_0?.attemptsUsed).toBe(1);
   expect(navigate).not.toHaveBeenCalled();
 });

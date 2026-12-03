@@ -887,10 +887,11 @@ describe('ResponseBlock', () => {
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
-  test('manual grading waits for a required default auto-advance button to be selected', async () => {
+  test.each([false, true])('manually grades a valid default without auto-advancing with hideNextButton=%s', async (hideNextButton) => {
     mockAnswerField.values = { q1: 'correct' };
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton,
       provideFeedback: true,
       response: [{
         id: 'q1',
@@ -907,9 +908,9 @@ describe('ResponseBlock', () => {
     const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
     await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
 
-    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: true, attemptsUsed: 1 });
     expect(capturedSwitcherProps.buttonSelectionMade).toBe(false);
-    expect(capturedSwitcherProps.indexes.at(-1)?.disabled).toBe(false);
+    expect(capturedNextButtonProps.hideNextButton).toBe(false);
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
@@ -1486,19 +1487,27 @@ describe('ResponseBlock', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Incorrect Answer');
   });
 
-  test('records the interaction source of a mapped button answer', async () => {
+  test('records a mapped ordinary button answer without tracking the selection', async () => {
     vi.mocked(isEqual).mockImplementation((left, right) => JSON.stringify(left) === JSON.stringify(right));
-    const { rerender, studyStore } = await renderWithStore(<ResponseBlock config={baseConfig} location="belowStimulus" />);
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'],
+      }],
+    };
+    const { rerender, studyStore, store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
     mockTrrackApply.mockClear();
     mockAnswerField.setFieldValue.mockImplementation((id: string, value: unknown) => {
       mockAnswerField.values = { ...mockAnswerField.values, [id]: value };
     });
 
     act(() => { capturedSwitcherProps.onChange?.('A', 'keyboard'); });
-    rerender(withStore(studyStore, <ResponseBlock config={baseConfig} location="belowStimulus" />));
+    rerender(withStore(studyStore, <ResponseBlock config={config} location="belowStimulus" />));
 
     expect(mockAnswerField.setFieldValue).toHaveBeenCalledWith('q1', 'A');
     expect(mockTrrackApply).toHaveBeenCalledWith('Update form field (keyboard)', undefined);
+    expect(store.getState().trialValidation.trial1_0.belowStimulus.values).toEqual({ q1: 'A' });
+    expect(store.getState().buttonSelectionIds.trial1_0).toBeUndefined();
   });
 
   test('renders without error', async () => {
