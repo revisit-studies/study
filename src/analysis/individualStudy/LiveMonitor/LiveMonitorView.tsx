@@ -14,6 +14,7 @@ import { FirebaseStorageEngine } from '../../../storage/engines/FirebaseStorageE
 import {
   ParticipantStatus, countParticipantStatuses, getSequenceAssignmentStatus,
 } from '../../../storage/participantStatus';
+import { participantColors } from '../../../utils/colors';
 
 export interface LiveMonitorParticipantProgress {
   assignment: SequenceAssignment;
@@ -56,10 +57,10 @@ export function groupParticipantProgress(filteredParticipantProgress: LiveMonito
 }
 
 // Progress label components
-function InProgressLabel({ assignment, progress }: { assignment: SequenceAssignment; progress: number }) {
+function InProgressLabel({ assignment, progress, color }: { assignment: SequenceAssignment; progress: number; color: string }) {
   return (
     <Text
-      c="orange"
+      c={color}
       fw={700}
       ta="center"
       size="xs"
@@ -70,29 +71,24 @@ function InProgressLabel({ assignment, progress }: { assignment: SequenceAssignm
   );
 }
 
-function CompletedLabel() {
+function CompletedLabel({ color }: { color: string }) {
   return (
     <Center>
-      <ActionIcon color="teal" variant="light" radius="xl" size="sm">
+      <ActionIcon color={color} c={color} variant="light" radius="xl" size="sm">
         <IconCheck size={16} />
       </ActionIcon>
     </Center>
   );
 }
 
-function percentLabel(color: string) {
-  return function PercentLabel({ progress }: { progress: number }) {
-    return (
-      <Text c={color} fw={700} ta="center" size="xs">
-        {Math.round(progress)}
-        %
-      </Text>
-    );
-  };
+function PercentLabel({ progress, color }: { progress: number; color: string }) {
+  return (
+    <Text c={color} fw={700} ta="center" size="xs">
+      {Math.round(progress)}
+      %
+    </Text>
+  );
 }
-
-const RejectedLabel = percentLabel('red');
-const TimedOutLabel = percentLabel('yellow');
 
 export function LiveMonitorView({
   studyConfig: _studyConfig, storageEngine, studyId, includedParticipants, selectedStages,
@@ -215,6 +211,12 @@ export function LiveMonitorView({
     [filteredParticipantProgress],
   );
 
+  const connectionColor = {
+    connected: 'var(--mantine-color-green-text)',
+    connecting: 'var(--mantine-color-orange-text)',
+    disconnected: 'var(--mantine-color-red-text)',
+  }[connectionStatus];
+
   return (
     <Stack gap="sm">
       <Card
@@ -238,27 +240,27 @@ export function LiveMonitorView({
               {filteredParticipantProgress.length}
             </Text>
             <Group gap="xs">
-              <Badge color="green" variant="light" size="sm">
+              <Badge color={participantColors.completed} c={participantColors.completed} variant="light" size="sm">
                 {statusCounts.completed}
                 {' '}
                 Completed
               </Badge>
-              <Badge color="orange" variant="light" size="sm">
+              <Badge color={participantColors.inProgress} c={participantColors.inProgress} variant="light" size="sm">
                 {statusCounts.inProgress}
                 {' '}
                 Active
               </Badge>
-              <Badge color="red" variant="light" size="sm">
+              <Badge color={participantColors.rejected} c={participantColors.rejected} variant="light" size="sm">
                 {statusCounts.rejected}
                 {' '}
                 Rejected
               </Badge>
-              <Badge color="yellow" variant="light" size="sm">
+              <Badge color={participantColors.timedOut} c={participantColors.timedOut} variant="light" size="sm">
                 {statusCounts.timedOut}
                 {' '}
                 Timed Out
               </Badge>
-              <Badge color="grape" variant="light" size="sm">
+              <Badge color={participantColors.completedLate} c={participantColors.completedLate} variant="light" size="sm">
                 {statusCounts.completedLate}
                 {' '}
                 Completed Late
@@ -292,21 +294,15 @@ export function LiveMonitorView({
               position="bottom-end"
             >
               <Indicator
-                color={
-                  connectionStatus === 'connected'
-                    ? 'green'
-                    : connectionStatus === 'connecting'
-                      ? 'yellow'
-                      : 'red'
-                }
+                color={connectionColor}
                 position="top-end"
                 size={10}
                 withBorder
               >
                 {connectionStatus === 'connected' ? (
-                  <IconWifi size={22} color="var(--mantine-color-green-text)" />
+                  <IconWifi size={22} color={connectionColor} />
                 ) : (
-                  <IconWifiOff size={22} color={connectionStatus === 'connecting' ? 'var(--mantine-color-orange-text)' : 'var(--mantine-color-red-text)'} />
+                  <IconWifiOff size={22} color={connectionColor} />
                 )}
               </Indicator>
             </Tooltip>
@@ -319,48 +315,43 @@ export function LiveMonitorView({
       <Stack gap="md">
         <ParticipantSection
           title="In Progress"
-          titleColor="orange"
+          status="inProgress"
           participants={participantGroups.inProgress}
           showProgressHeatmap
           showDynamicBadge
           progressValue={(assignment, progress) => (assignment.isDynamic ? 50 : progress)}
-          progressColor="orange"
           progressLabel={InProgressLabel}
         />
 
         <ParticipantSection
           title="Completed"
-          titleColor="teal"
+          status="completed"
           participants={participantGroups.completed}
           progressValue={() => 100}
-          progressColor="teal"
           progressLabel={CompletedLabel}
         />
 
         <ParticipantSection
           title="Rejected"
-          titleColor="red"
+          status="rejected"
           participants={participantGroups.rejected}
           progressValue={(_, progress) => progress}
-          progressColor="red"
-          progressLabel={RejectedLabel}
+          progressLabel={PercentLabel}
         />
 
         <ParticipantSection
           title="Timed Out"
-          titleColor="yellow"
+          status="timedOut"
           participants={participantGroups.timedOut}
           progressValue={(_, progress) => progress}
-          progressColor="yellow"
-          progressLabel={TimedOutLabel}
+          progressLabel={PercentLabel}
         />
 
         <ParticipantSection
           title="Completed Late"
-          titleColor="grape"
+          status="completedLate"
           participants={participantGroups.completedLate}
           progressValue={() => 100}
-          progressColor="grape"
           progressLabel={CompletedLabel}
         />
       </Stack>

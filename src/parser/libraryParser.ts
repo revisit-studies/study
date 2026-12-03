@@ -7,7 +7,7 @@ import {
   ComponentBlock, ComponentOrder, Factor, FactorAction, FactorBlock, FactorExpression, FactorObject, FactorObjectValue, FactorOption, FactorValue, IndividualComponent, LibraryConfig, OrderedFactorValues, ParsedConfig, ParserErrorWarning, StudyConfig,
 } from './types';
 import {
-  FactorPlanBlock, isDynamicBlock, isFactorBlock, isInheritedComponent,
+  FactorPlanBlock, hasSidebarInstruction, isDynamicBlock, isFactorBlock, isInheritedComponent,
 } from './utils';
 import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { PREFIX } from '../utils/Prefix';
@@ -1905,28 +1905,7 @@ export function verifyLibraryUsage(
   warnings: ParserErrorWarning[],
   importedLibrariesData: Record<string, LibraryConfigWithInheritanceMetadata>,
 ) {
-  const allLibraryComponentNames = new Set(
-    Object.values(importedLibrariesData).flatMap((libraryData) => Object.keys(libraryData.components)),
-  );
-  const usedLibraryComponentNames = new Set<string>();
-  const componentsToVisit = [...getSequenceFlatMapWithInterruptions(studyConfig.sequence)];
-  const visited = new Set<string>();
-
-  while (componentsToVisit.length > 0) {
-    const currentComponentName = componentsToVisit.pop()!;
-    if (!visited.has(currentComponentName)) {
-      visited.add(currentComponentName);
-
-      if (allLibraryComponentNames.has(currentComponentName)) {
-        usedLibraryComponentNames.add(currentComponentName);
-      }
-
-      const currentComponent = studyConfig.components[currentComponentName];
-      if (currentComponent && isInheritedComponent(currentComponent)) {
-        componentsToVisit.push(currentComponent.baseComponent);
-      }
-    }
-  }
+  const usedComponents = new Set(getSequenceFlatMapWithInterruptions(studyConfig.sequence));
 
   Object.entries(importedLibrariesData).forEach(([library, libraryData]) => {
     // Verify that the library components are well defined
@@ -1948,21 +1927,20 @@ export function verifyLibraryUsage(
         });
       }
 
-      if (!usedLibraryComponentNames.has(componentName)) {
+      if (!usedComponents.has(componentName)) {
         return;
       }
 
       const baseComponent = baseComponentRef
         ? libraryData.baseComponents?.[baseComponentRef]
         : undefined;
-      const resolvedComponent: Partial<IndividualComponent> = {
-        ...(baseComponent || {}),
-        ...component,
-      };
+      const resolvedComponent = isInheritedComponent(component)
+        ? mergeComponentConfigs(baseComponent, component)
+        : component;
 
       // Verify sidebar is enabled if component uses sidebar locations
       const sidebarDisabled = !(resolvedComponent.withSidebar ?? studyConfig.uiConfig.withSidebar);
-      const isUsingSidebar = resolvedComponent.instructionLocation === 'sidebar'
+      const isUsingSidebar = hasSidebarInstruction(resolvedComponent, studyConfig.uiConfig)
         || resolvedComponent.nextButtonLocation === 'sidebar'
         || resolvedComponent.response?.some((r) => 'location' in r && r.location === 'sidebar');
 
