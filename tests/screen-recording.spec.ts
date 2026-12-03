@@ -118,6 +118,34 @@ test('requires a verified monitor, blocks on reload, and preserves an interrupte
   expect(acceptedRecording?.size).toBeGreaterThan(0);
 });
 
+test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config = await (await route.fetch()).json();
+    // Keep the permission library imported, with a dynamic block unrelated to permission.
+    config.sequence.components = [
+      'introduction',
+      'recorded_task',
+      { id: 'follow-up', order: 'dynamic', functionPath: 'demo-dynamic/assets/dynamic.tsx' },
+    ];
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await advanceStudyStep(page);
+
+  const share = page.getByRole('button', { name: 'Share entire monitor' });
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await expect(share).toBeVisible();
+  await expect(answer).toHaveCount(0);
+
+  await page.reload();
+  await expect(share).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  await share.click();
+  await expect(answer).toBeVisible();
+});
+
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();

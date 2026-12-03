@@ -16,7 +16,6 @@ const mockStoreState = vi.hoisted(() => ({
     skip: [],
   },
   funcSequence: {} as Record<string, string[]>,
-  answers: {} as Record<string, { componentName: string; endTime: number }>,
 }));
 
 vi.mock('../useStudyConfig', () => ({
@@ -40,7 +39,6 @@ vi.mock('../../store', () => ({
 afterEach(() => {
   mockStoreState.sequence.components = ['trial1'];
   mockStoreState.funcSequence = {};
-  mockStoreState.answers = {};
   vi.restoreAllMocks();
 });
 
@@ -76,10 +74,9 @@ describe('useRecordingConfig', () => {
     expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
   });
 
-  test.each([false, true])('honors a dynamic permission step when completed=%s', (completed) => {
-    mockStoreState.sequence.components = ['intro', { order: 'dynamic', id: 'dynamicBlock', components: [] }];
-    if (completed) mockStoreState.answers.permission = { componentName: 'permissionAlias', endTime: 100 };
-    vi.mocked(useCurrentStep).mockReturnValueOnce(completed ? 1 : 0);
+  test('does not exempt a recorded task when an unused permission component and a dynamic block exist', () => {
+    mockStoreState.sequence.components = ['intro', 'trial1', { order: 'dynamic', id: 'dynamicBlock', components: [] }];
+    vi.mocked(useCurrentStep).mockReturnValueOnce(1);
     vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
       uiConfig: { recordScreen: true },
       baseComponents: {
@@ -88,7 +85,9 @@ describe('useRecordingConfig', () => {
       components: { permissionAlias: { baseComponent: 'permission' } },
     }));
 
-    expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(!completed);
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.isBeforeScreenRecordingPermission).toBe(false);
+    expect(result.current.currentComponentHasScreenRecording).toBe(true);
   });
 
   test('resolves recording options inherited by a component', () => {

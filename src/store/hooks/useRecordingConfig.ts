@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useStudyConfig } from './useStudyConfig';
 import { useCurrentComponent, useCurrentStep } from '../../routes/utils';
 import { useStoreSelector } from '../store';
-import { findFuncBlock, getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { getComponent } from '../../utils/handleComponentInheritance';
 import type { IndividualComponent } from '../../parser/types';
 import { getStudyRecordings } from '../../utils/useStudyRecordings';
@@ -49,19 +49,9 @@ export function useRecordingConfig() {
   const currentStep = useCurrentStep();
   const resolvedStepConfig = getComponent(currentComponent, studyConfig);
   const flatSequence = useMemo(() => getSequenceFlatMap(participantSequence), [participantSequence]);
-  const screenPermissionNames = useMemo(() => new Set(Object.keys(studyConfig.components).filter(
-    (name) => isScreenRecordingPermission(getComponent(name, studyConfig)),
-  )), [studyConfig]);
   const firstScreenPermission = useMemo(() => flatSequence.findIndex(
-    (name) => screenPermissionNames.has(name),
-  ), [flatSequence, screenPermissionNames]);
-  const mayHaveDynamicScreenPermission = useMemo(
-    () => firstScreenPermission === -1 && screenPermissionNames.size > 0
-      && flatSequence.some((name) => findFuncBlock(name, participantSequence)),
-    [firstScreenPermission, screenPermissionNames, flatSequence, participantSequence],
-  );
-  const waitingForDynamicScreenPermission = useStoreSelector((state) => mayHaveDynamicScreenPermission
-    && !Object.values(state.answers).some((answer) => answer.endTime > 0 && screenPermissionNames.has(answer.componentName)));
+    (name) => isScreenRecordingPermission(getComponent(name, studyConfig)),
+  ), [flatSequence, studyConfig]);
 
   const {
     recordScreen,
@@ -103,7 +93,7 @@ export function useRecordingConfig() {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
-      && (waitingForDynamicScreenPermission || (typeof currentStep === 'number' && currentStep < firstScreenPermission)),
+      && typeof currentStep === 'number' && currentStep < firstScreenPermission,
     studyHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,
