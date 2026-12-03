@@ -1,10 +1,11 @@
 import { Alert } from '@mantine/core';
-import { useStudyId } from '../../routes/utils';
-import { useDesignerPreview } from '../../store/hooks/useDesignerPreview';
+import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
+import { useStoreSelector } from '../../store/store';
 
 export function RestorationWarning({ component, visible, website = false }: { component: string; visible: boolean; website?: boolean }) {
-  const preview = useDesignerPreview(useStudyId());
-  if (!preview || !visible) return null;
+  const developmentModeEnabled = useStoreSelector((state) => state.modes.developmentModeEnabled);
+  const isAnalysis = useIsAnalysis();
+  if (!developmentModeEnabled || isAnalysis || !visible) return null;
   return (
     <Alert color="yellow" role="alert" title={`State restoration: ${component}`} mb="sm">
       This component has saved participant data but has not registered state restoration.

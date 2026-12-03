@@ -60,7 +60,7 @@ Analysis replay remains read-only and uses its existing messages. Restoring an e
 
 ## Study Designer warnings
 
-Choose **Preview** on the study card to enter an explicit per-tab designer preview. The preview URL and its session marker are both required. Ordinary participant entry, study-wide development/data-collection flags, and build mode do not enable restoration diagnostics. Analysis never shows them.
+Enable **Development Mode** under **Analyze & Manage Study** to see restoration diagnostics when running the study. This setting applies to everyone who opens the study. Warnings are hidden in Analysis and replay.
 
 A nonblocking warning appears immediately above a revisited React stimulus or iframe when component-owned saved data exists and restoration support is missing after registration settles. Websites must explicitly report unsupported capability; silent/pending helpers do not produce timeout warnings. A static stimulus with only surrounding host response data does not need registration. Warnings never include response content or change navigation, validation, or saved data.
 

@@ -5,7 +5,7 @@ import htmlConfig from '../public/demo-html-trrack/config.json' with { type: 'js
 import svelteConfig from '../public/demo-svelte-trrack/config.json' with { type: 'json' };
 import vegaConfig from '../public/demo-vega/config.json' with { type: 'json' };
 import {
-  nextClick, readParticipantRecording, readStoredValue, resetClientStudyState, seekReplay,
+  advanceStudyStep, nextClick, readParticipantRecording, readStoredValue, resetClientStudyState, seekReplay,
 } from './utils';
 
 type Graph = {
@@ -150,7 +150,7 @@ for (const demo of demos) {
   });
 }
 
-test('restoration warnings require the explicit Preview entry', async ({ page }) => {
+test('Development Mode shows a restoration warning only after revisiting a saved trial', async ({ page }) => {
   const config = {
     ...reactConfig,
     components: {
@@ -171,28 +171,19 @@ test('restoration warnings require the explicit Preview entry', async ({ page })
   };
   await page.route('**/demo-react-trrack/config.json', (route) => route.fulfill({ json: config }));
   await resetClientStudyState(page);
-  await page.getByRole('tab', { name: 'Demo Studies', exact: true }).click();
-  await page.locator('a[href="/demo-react-trrack?preview=true"]').click();
-  await nextClick(page);
+  await page.goto('/demo-react-trrack');
+  await advanceStudyStep(page);
   const warning = page.getByRole('alert').filter({ hasText: 'has not registered state restoration' });
+  const editor = page.getByRole('textbox', { name: 'JSON authoring editor' });
+  await expect(editor).toBeVisible();
   await expect(warning).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'JSON authoring editor' }).fill('{"saved":true}');
+  await editor.fill('{"saved":true}');
   await page.getByRole('button', { name: 'Record task response', exact: true }).click();
-  await nextClick(page);
-  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await advanceStudyStep(page);
+  await expect(page.getByText('Review your response')).toBeVisible();
+  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Previous', exact: true }).click());
+  await expect(editor).toBeVisible();
   await expect(warning).toBeVisible();
-  const path = new URL(page.url()).pathname;
-
-  // A normal participant link stays quiet, even in the same Preview session.
-  await page.goto(path);
-  await expect(page.getByRole('textbox', { name: 'JSON authoring editor' })).toBeVisible();
-  await expect(warning).toHaveCount(0);
-
-  // Merely typing the Preview parameter does not establish a Preview session.
-  await page.evaluate(() => sessionStorage.removeItem('revisit-preview:demo-react-trrack'));
-  await page.goto(`${path}?preview=true`);
-  await expect(page.getByRole('textbox', { name: 'JSON authoring editor' })).toBeVisible();
-  await expect(warning).toHaveCount(0);
 });
 
 for (const demo of demos.filter((candidate) => candidate.kind === 'website')) {

@@ -11,6 +11,8 @@ import { useStudyState } from '../../store/hooks/useStudyState';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
 import type { StoreState } from '../../store/types';
 
+const modes = { developmentModeEnabled: true, dataCollectionEnabled: true, dataSharingEnabled: false };
+
 const mocks = vi.hoisted(() => ({
   state: {} as StoreState,
   flat: ['dyn'],
@@ -57,6 +59,7 @@ test('restores saved answer-only state when a dynamic controller mounts', async 
   const config = { type: 'react-component' as const, path: 'demo-react-trrack/assets/DemoReactTrrack.tsx', response: [] };
   mocks.state = {
     participantId: 'p',
+    modes,
     answers: { dyn_0_trial_0: makeStoredAnswer({ componentName: 'trial', endTime: 20, answer: { value: 'saved' } }) },
     trialValidation: { dyn_0_trial_0: { stimulus: { valid: true, values: { value: 'saved' } } } },
     config: makeStudyConfig({ components: { trial: config } }),
@@ -73,6 +76,7 @@ test('analysis switching dynamic iterations refreshes the answer-only snapshot',
   const config = { type: 'react-component' as const, path: 'demo-react-trrack/assets/DemoReactTrrack.tsx', response: [] };
   mocks.state = {
     participantId: 'p',
+    modes,
     answers: { dyn_0_trial_0: makeStoredAnswer({ componentName: 'trial', endTime: 20, answer: { value: 'first' } }), dyn_0_trial_1: makeStoredAnswer({ componentName: 'trial', endTime: 30, answer: { value: 'second' } }) },
     trialValidation: { dyn_0_trial_0: { stimulus: { valid: true, values: { value: 'first' } } } },
     config: makeStudyConfig({ components: { trial: config } }),

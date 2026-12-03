@@ -19,8 +19,7 @@ import type { WebsiteComponent } from '../../parser/types';
 import type { Sequence, StoredProvenance } from '../../store/types';
 import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromAllLocations';
 
-const { getProvenance, preview } = vi.hoisted(() => ({ getProvenance: vi.fn(), preview: { enabled: false } }));
-vi.mock('../../store/hooks/useDesignerPreview', () => ({ useDesignerPreview: () => preview.enabled }));
+const { getProvenance } = vi.hoisted(() => ({ getProvenance: vi.fn() }));
 const storageEngine = { getProvenance };
 vi.mock('../../utils/getStaticAsset', () => ({ getStaticAssetByPath: vi.fn().mockResolvedValue('<html></html>') }));
 vi.mock('../../storage/storageEngineHooks', () => ({ useStorageEngine: () => ({ storageEngine }) }));
@@ -35,7 +34,6 @@ vi.mock('react-router', () => ({ useParams: () => ({}), useNavigate: () => vi.fn
 vi.mock('../../components/NextButton', () => ({ NextButton: () => null }));
 
 beforeEach(() => {
-  preview.enabled = false;
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 });
 afterEach(() => {
@@ -64,7 +62,12 @@ const sequence: Sequence = {
 };
 const formGraph = (form: Record<string, string>) => initializeTrrack({ registry: Registry.create(), initialState: { form, showResponseErrors: false, interactionSource: 'click' } }).graph.backend;
 
-async function restore(provenance: Partial<StoredProvenance>, answer = { controller: 'yes', dependent: 'University' }, config: WebsiteComponent = component) {
+async function restore(
+  provenance: Partial<StoredProvenance>,
+  answer = { controller: 'yes', dependent: 'University' },
+  config: WebsiteComponent = component,
+  developmentModeEnabled = false,
+) {
   getProvenance.mockResolvedValue(provenance);
   const status = makeStoredAnswer({
     identifier: 'trial_0', componentName: 'trial', startTime: 10, endTime: 20, answer,
@@ -77,7 +80,7 @@ async function restore(provenance: Partial<StoredProvenance>, answer = { control
       userAgent: 'test', resolution: { width: 1000, height: 800 }, language: 'en', ip: null,
     },
     { trial_0: status },
-    { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false },
+    { dataCollectionEnabled: true, developmentModeEnabled, dataSharingEnabled: false },
     'participant',
     false,
     false,
@@ -193,9 +196,8 @@ test('delivers configured parameters to a handler registered after asynchronous 
   expect(receive).toHaveBeenCalledWith({ taskId: 'configured-task' });
 });
 
-test('warns in Preview when a website has saved reactive answers and reports unsupported restoration', async () => {
-  preview.enabled = true;
-  await restore({});
+test('warns in Development Mode when a website has saved reactive answers and reports unsupported restoration', async () => {
+  await restore({}, undefined, component, true);
   const iframe = document.querySelector('iframe')!;
   fireEvent.load(iframe);
   const messages = vi.spyOn(iframe.contentWindow!, 'postMessage');
