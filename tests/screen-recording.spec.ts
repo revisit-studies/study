@@ -145,6 +145,69 @@ test('prompts on the first recorded task when the assigned sequence has no permi
   await expect(answer).toBeVisible();
 });
 
+test('records intentional edits and opens a saved question after reload without sharing', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config = await (await route.fetch()).json();
+    config.components.follow_up = {
+      type: 'questionnaire',
+      instruction: 'Follow-up task',
+      instructionLocation: 'aboveStimulus',
+      recordScreen: false,
+      previousButton: true,
+      response: [],
+    };
+    config.sequence.components = ['introduction', 'recorded_task', 'follow_up'];
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const share = page.getByRole('button', { name: 'Share entire monitor' });
+  await advanceStudyStep(page, undefined, share);
+  await share.click();
+
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  const followUp = page.getByText('Follow-up task', { exact: true });
+  const id = 'recorded_task_1';
+  await expect(answer).toBeVisible();
+  const recordedTaskUrl = page.url();
+  await answer.fill('4');
+  await advanceStudyStep(page, undefined, followUp);
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ answer: 4 });
+
+  const participantId = (await readParticipantRecording(page, studyId, id))?.participantId;
+  const assetKey = async () => {
+    const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(
+      page, `dev-${studyId}/participants/${participantId}_participantData`,
+    );
+    return saved?.answers[id].assetIdentifier;
+  };
+  const readClip = (key: string) => readStoredValue(page, `dev-${studyId}/screenRecording/${participantId}_${key}`);
+  const firstAsset = await assetKey();
+  if (!firstAsset) throw new Error('The first answer is missing its recording');
+  await expect.poll(() => readClip(firstAsset)).not.toBeNull();
+
+  await page.reload();
+  await expect(followUp).toBeVisible();
+  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Previous', exact: true }).click(), share);
+  await expect(answer).toHaveCount(0);
+  await share.click();
+  await answer.fill('5');
+  await advanceStudyStep(page, undefined, followUp);
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ answer: 5 });
+  const editedAsset = await assetKey();
+  if (!editedAsset) throw new Error('The edited answer is missing its recording');
+  expect(editedAsset).not.toBe(firstAsset);
+  await expect.poll(() => readClip(editedAsset)).not.toBeNull();
+  expect(await readClip(firstAsset)).not.toBeNull();
+
+  await page.goto(recordedTaskUrl);
+  await expect(answer).toBeDisabled();
+  await expect(share).toHaveCount(0);
+  await advanceStudyStep(page, undefined, followUp);
+  expect(await assetKey()).toBe(editedAsset);
+});
+
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();

@@ -66,8 +66,8 @@ export function useRecordingConfig() {
     hasWebcamRecording: studyHasWebcamRecording,
   } = useMemo(() => getStudyRecordings(
     studyConfig,
-    getAssignedComponentNames(flatSequence, participantSequence, funcSequence),
-  ), [flatSequence, funcSequence, participantSequence, studyConfig]);
+    [...getAssignedComponentNames(flatSequence, participantSequence, funcSequence), currentComponent],
+  ), [currentComponent, flatSequence, funcSequence, participantSequence, studyConfig]);
 
   const currentComponentHasScreenRecording = useMemo(
     () => resolvedStepConfig?.recordScreen ?? !!recordScreen,

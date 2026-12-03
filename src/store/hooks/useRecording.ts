@@ -84,6 +84,7 @@ export function useRecording() {
   const { storageEngine } = useStorageEngine();
   const { dataCollectionEnabled, developmentModeEnabled } = useStoreSelector((state) => state.modes);
   const completed = useStoreSelector((state) => state.completed);
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
   const completedRef = useRef(completed);
   completedRef.current = completed;
 
@@ -105,7 +106,9 @@ export function useRecording() {
 
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
-  const requiresScreenCapture = currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
+  const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
+    || (studyHasScreenRecording && clickedPrevious);
+  const requiresScreenCapture = canRecordScreenVisit && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
     && !isAnalysis && !completed && currentComponent !== 'end'
     && dataCollectionEnabled && !developmentModeEnabled;
   const hasActiveScreenCapture = useCallback(() => {
@@ -113,6 +116,10 @@ export function useRecording() {
     return isScreenCapturing && !isStartingCapture.current && videoTrack?.readyState === 'live'
       && (!requireEntireScreen || videoTrack.getSettings().displaySurface === 'monitor');
   }, [isScreenCapturing, requireEntireScreen]);
+  const hasVisitRecording = useCallback(
+    () => currentTrialName.current === identifier && !!currentMediaRecorder.current,
+    [identifier],
+  );
 
   useLayoutEffect(() => {
     setIsMuted(currentComponentHasClickToRecord);
@@ -428,7 +435,7 @@ export function useRecording() {
 
   // For studies with screen or webcam recording.
   useEffect(() => {
-    if (startupInteractionBlocked || completed || !studyConfig || !(studyHasScreenRecording || studyHasWebcamRecording) || !storageEngine || (status && status.endTime > 0 && !studyConfig.globalVariables) || isAnalysis) {
+    if (startupInteractionBlocked || completed || !studyConfig || !(studyHasScreenRecording || studyHasWebcamRecording) || !storageEngine || isAnalysis) {
       return;
     }
 
@@ -437,7 +444,7 @@ export function useRecording() {
       currentTrialName.current = null;
     }
 
-    if (assetIdentifier && currentComponent !== 'end' && isMediaCapturing && currentTrialName.current !== identifier && (currentComponentHasAudioRecording || currentComponentHasScreenRecording || currentComponentHasWebcamRecording)) {
+    if (canRecordScreenVisit && assetIdentifier && currentComponent !== 'end' && isMediaCapturing && currentTrialName.current !== identifier && (currentComponentHasAudioRecording || currentComponentHasScreenRecording || currentComponentHasWebcamRecording)) {
       currentTrialName.current = identifier;
       startScreenRecording(assetIdentifier);
     }
@@ -447,7 +454,7 @@ export function useRecording() {
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, currentComponentHasScreenRecording, currentComponentHasWebcamRecording, isMediaCapturing, completed]);
+  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, currentComponentHasScreenRecording, currentComponentHasWebcamRecording, isMediaCapturing, completed, canRecordScreenVisit]);
 
   // Start persistent capture. Per-trial recording begins in the navigation effect above.
   const startMediaCapture = useCallback(async ({
@@ -724,8 +731,10 @@ export function useRecording() {
     recordAudio,
     startScreenCapture,
     requiresScreenCapture,
+    isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
     isScreenPermission,
     hasActiveScreenCapture,
+    hasVisitRecording,
     startWebcamCapture,
     stopScreenCapture,
     startScreenRecording,

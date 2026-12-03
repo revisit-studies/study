@@ -45,7 +45,9 @@ import { useStartupInteractionBlocked } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
-  const { studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture } = useContext(RecordingContext) ?? {};
+  const {
+    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording,
+  } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
   const submitting = useStoreSelector((state) => state.globalStoreSubmitting);
@@ -279,17 +281,18 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
-      // Ordinary revisits reuse the saved recording. The recorder only starts for an unfinished trial.
-      const saveVisitAssetIdentifier = usesGlobalStore || (studyHasScreenRecording && storedAnswer.endTime === -1);
+      const isRecordedEdit = clickedPrevious && storedAnswer.endTime > 0 && !!hasVisitRecording?.();
+      const savesNewVisit = usesGlobalStore || isRecordedEdit;
+      const saveVisitAssetIdentifier = savesNewVisit || (studyHasScreenRecording && storedAnswer.endTime === -1);
       const toSave = {
         ...storedAnswer,
         identifier,
         ...(saveVisitAssetIdentifier ? { assetIdentifier } : {}),
         ...(usesGlobalStore ? { globalStoreEntry: { ...entryStore } } : {}),
         answer: answerToPersist,
-        startTime: usesGlobalStore ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
+        startTime: savesNewVisit ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
         endTime: Math.max(storedAnswer.endTime, endTime),
-        windowEvents: [...(usesGlobalStore ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
+        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
         timedOut: !collectData,
         responseSubmitAttempted,
         checkAnswer: submissionCheckAnswer,
@@ -458,7 +461,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, hasVisitRecording, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked(),

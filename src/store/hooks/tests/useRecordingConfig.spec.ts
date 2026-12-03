@@ -129,6 +129,17 @@ describe('useRecordingConfig', () => {
     expect(result.current.studyHasAudioRecording).toBe(true);
   });
 
+  test('includes recording options for a restored dynamic component', () => {
+    mockStoreState.sequence.components = [{ order: 'dynamic', id: 'dynamicBlock', components: [] }];
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      components: { trial1: { recordScreen: true, recordAudio: true } },
+    }));
+
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.studyHasScreenRecording).toBe(true);
+    expect(result.current.studyHasAudioRecording).toBe(true);
+  });
+
   test('ignores recording options on components outside the assigned sequence', () => {
     mockStoreState.sequence.components = ['webcamTrial'];
     vi.mocked(useStudyConfig).mockReturnValueOnce(
