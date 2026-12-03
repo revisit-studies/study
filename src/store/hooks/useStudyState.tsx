@@ -4,11 +4,10 @@ import {
 import type { Trrack } from '@trrack/core';
 import type { StoredAnswer } from '../types';
 
-interface StudyStateRegistration {
+interface StudyStateContextValue {
   answers: StoredAnswer['answer'];
-  register: (kind: 'state' | 'stateless') => () => void;
 }
-export const StudyStateContext = createContext<StudyStateRegistration | null>(null);
+export const StudyStateContext = createContext<StudyStateContextValue | null>(null);
 
 type RestoreCallback<State> = { onRestore?: (state: State) => void | (() => void) };
 type TrackedOptions<State, Event extends string> = RestoreCallback<State> & { trrack: Trrack<State, Event> };
@@ -29,7 +28,6 @@ export function useStudyState<State, Event extends string>(options: TrackedOptio
   });
   // Callback is a mount-time restoration, not a reaction to its function identity.
   const [onRestore] = useState(() => options.onRestore);
-  useLayoutEffect(() => context?.register('state'), [context]);
   useLayoutEffect(() => {
     const unsubscribe = trrack?.currentChange(() => setState(trrack.getState()));
     const cleanup = onRestore?.(trrack ? trrack.getState() : state);
@@ -40,8 +38,5 @@ export function useStudyState<State, Event extends string>(options: TrackedOptio
   return trrack ? state : [state, setState];
 }
 
-/** Explicitly opt out of component-state restoration for a stateless stimulus. */
-export function useStatelessStudyComponent() {
-  const context = useContext(StudyStateContext);
-  useLayoutEffect(() => context?.register('stateless'), [context]);
-}
+/** @deprecated Stateless stimuli no longer need to register. */
+export function useStatelessStudyComponent() {}

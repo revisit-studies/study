@@ -1,6 +1,6 @@
 This demo shows how a URL query parameter can be used to direct participants into specific conditions. Conditional blocks are included or skipped based on the URL query parameter. Blocks without a condition are always included; blocks with a matching condition are included.
 
-**Remember to hit “Next Participant” before trying out a new condition in study preview mode.**
+**Choose “Next Participant” before trying a new condition.**
 
 Try these URLs:
 - [/demo-condition?condition=color](../demo-condition?condition=color)

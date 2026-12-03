@@ -18,7 +18,6 @@ import { ParticipantStatusBadges } from '../analysis/interface/ParticipantStatus
 import { ParticipantStatusCounts } from '../storage/participantStatus';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { StudyModes } from '../storage/engines/types';
-import { startDesignerPreview } from '../store/hooks/useDesignerPreview';
 import { getSequenceConditions } from '../utils/handleConditionLogic';
 import { useStudyRecordings } from '../utils/useStudyRecordings';
 import { useDeviceRules } from '../utils/useDeviceRules';
@@ -316,14 +315,6 @@ function ValidStudyCard({
             Analyze & Manage Study
           </Button>
           )}
-          <Button
-            variant="default"
-            component="a"
-            href={`${studyUrl}${studyUrl.includes('?') ? '&' : '?'}preview=true`}
-            onClick={() => startDesignerPreview(url)}
-          >
-            Preview
-          </Button>
           <Button
             leftSection={<IconListCheck />}
             onClick={() => window.location.assign(studyUrl)}
