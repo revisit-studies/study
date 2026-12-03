@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
 import {
-  mkdirSync, mkdtempSync, rmSync, writeFileSync,
+  mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { repositoryJsonFiles } from '../repository-json.mjs';
+import { isRepositoryFile, repositoryJsonFiles, writeFormattedFile } from '../repository-json.mjs';
 import { formatConfig } from '../study-config-format.mjs';
 
 describe('formatConfig', () => {
@@ -54,5 +54,30 @@ it('discovers tracked and new JSON across the repository and respects Git ignore
     expect(repositoryJsonFiles(root).sort()).toEqual(['cache/tracked.json', 'data/My Dataset.JSON', 'package.json']);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('leaves the external file untouched when a tracked directory becomes a symlink during formatting', () => {
+  const temp = mkdtempSync(path.join(tmpdir(), 'revisit-format-'));
+  try {
+    const root = path.join(temp, 'repo');
+    const directory = path.join(root, 'data');
+    const outside = path.join(temp, 'outside');
+    mkdirSync(directory, { recursive: true });
+    const file = path.join(directory, 'dataset.json');
+    writeFileSync(file, '[1,2]');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', 'data'], { cwd: root });
+    expect(isRepositoryFile(root, file)).toBe(true);
+    const source = readFileSync(file, 'utf8');
+    renameSync(directory, outside);
+    symlinkSync(outside, directory, 'junction');
+
+    expect(repositoryJsonFiles(root)).toContain('data/dataset.json');
+    expect(isRepositoryFile(root, file)).toBe(false);
+    expect(writeFormattedFile(root, file, source, formatConfig(file, source))).toBe(false);
+    expect(readFileSync(path.join(outside, 'dataset.json'), 'utf8')).toBe(source);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });

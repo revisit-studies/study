@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 
 import {
-  matchPath, useLocation, useNavigate, useParams,
+  Link, matchPath, useLocation, useNavigate, useParams,
 } from 'react-router';
 
 import {
@@ -53,7 +53,7 @@ export function AppHeader({
     <AppShell.Header p="md">
       <Flex align="center" gap="md" h="100%">
         <Box style={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Flex align="center" onClick={() => navigate('/')} style={{ cursor: 'pointer', minWidth: 0 }}>
+          <Flex component={Link} to="/" aria-label="reVISit home" align="center" style={{ color: 'inherit', textDecoration: 'none', minWidth: 0 }}>
             <Image
               w={40}
               src={`${PREFIX}revisitAssets/revisitLogoSquare.svg`}
@@ -129,7 +129,7 @@ export function AppHeader({
                     <Menu.Divider />
                   </>
                 )}
-                <Menu.Item leftSection={<IconSettings size={14} />} onClick={() => navigate('/settings')}>
+                <Menu.Item component={Link} to="/settings" closeMenuOnClick leftSection={<IconSettings size={14} />}>
                   Settings
                 </Menu.Item>
               </Menu.Dropdown>

@@ -1,9 +1,9 @@
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ESLint } from 'eslint';
 import { createServer } from 'vite';
-import { repositoryJsonFiles } from './repository-json.mjs';
+import { isRepositoryFile, repositoryJsonFiles, writeFormattedFile } from './repository-json.mjs';
 import { formatConfig } from './study-config-format.mjs';
 
 export function watchFormat(root, watcher) {
@@ -27,12 +27,12 @@ export function watchFormat(root, watcher) {
     pending.set(file, setTimeout(async () => {
       pending.delete(file);
       try {
-        if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+        if (!isRepositoryFile(root, file)) return;
         if (json && !repositoryJsonFiles(root, [relative]).includes(relative)) return;
         const source = readFileSync(file, 'utf8');
         const formatted = json ? formatConfig(relative, source) : await lint(file, source);
         // Linting can overlap another save. Only apply fixes to the version we read.
-        if (formatted !== source && readFileSync(file, 'utf8') === source) writeFileSync(file, formatted);
+        if (formatted !== source) writeFormattedFile(root, file, source, formatted);
       } catch (error) {
         if (error.code !== 'ENOENT') console.error(error.message);
       }

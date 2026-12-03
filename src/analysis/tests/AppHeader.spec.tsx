@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
-import { ReactNode } from 'react';
+import { ElementType, ReactNode } from 'react';
 import { matchPath } from 'react-router';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { AppHeader } from '../interface/AppHeader';
@@ -19,6 +19,7 @@ vi.mock('react-router', async () => {
   const actual = await vi.importActual<{ matchPath: typeof matchPath }>('react-router');
   return {
     matchPath: actual.matchPath,
+    Link: ({ to, ...props }: { to: string }) => <a href={to} {...props} />,
     useNavigate: () => vi.fn(),
     useParams: vi.fn(() => ({ studyId: 'my-study' })),
     useLocation: () => ({ pathname: mockPathname }),
@@ -39,7 +40,11 @@ vi.mock('@mantine/core', () => {
     Box: Div,
     AppShell: AppShellWithHeader,
     Grid: GridWithCol,
-    Flex: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <div onClick={onClick}>{children}</div>,
+    Flex: ({
+      component: Component = 'div', children, to, 'aria-label': label,
+    }: { component?: ElementType; children?: ReactNode; to?: string; 'aria-label'?: string }) => (
+      <Component to={to} aria-label={label}>{children}</Component>
+    ),
     Image: ({ alt }: { alt?: string }) => <img alt={alt} />,
     Space: () => null,
     Title: ({ children }: { children?: ReactNode }) => <h1>{children}</h1>,
@@ -55,7 +60,9 @@ vi.mock('@mantine/core', () => {
       Dropdown: Div,
       Label: Div,
       Divider: () => <hr />,
-      Item: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" role="menuitem" onClick={onClick}>{children}</button>,
+      Item: ({ component: Component = 'button', children, to }: { component?: ElementType; children?: ReactNode; to?: string }) => (
+        <Component role="menuitem" to={to}>{children}</Component>
+      ),
       CheckboxItem: ({ children, checked, onChange }: { children?: ReactNode; checked?: boolean; onChange?: (checked: boolean) => void }) => (
         <button type="button" role="menuitemcheckbox" aria-checked={!!checked} onClick={() => onChange?.(!checked)}>{children}</button>
       ),
@@ -162,6 +169,7 @@ describe('AppHeader', () => {
 
     expect(queryByRole('menuitemcheckbox', { name: 'Show tutorials' })).toBeNull();
     expect(queryByRole('menuitemcheckbox', { name: 'Show tests' })).toBeNull();
-    expect(getByRole('menuitem', { name: 'Settings' })).toBeDefined();
+    expect(getByRole('link', { name: 'reVISit home' }).getAttribute('href')).toBe('/');
+    expect(getByRole('menuitem', { name: 'Settings' }).closest('a')?.getAttribute('href')).toBe('/settings');
   });
 });

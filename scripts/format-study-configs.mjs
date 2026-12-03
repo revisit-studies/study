@@ -1,6 +1,6 @@
-import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { repositoryJsonFiles } from './repository-json.mjs';
+import { isRepositoryFile, repositoryJsonFiles, writeFormattedFile } from './repository-json.mjs';
 import { formatConfig } from './study-config-format.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -16,17 +16,14 @@ async function main() {
   let changed = 0;
   for (const file of files) {
     const absolute = path.join(root, file);
-    const stat = await lstat(absolute).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (!stat?.isFile()) continue;
+    if (!isRepositoryFile(root, absolute)) continue;
     checked += 1;
     const current = await readFile(absolute, 'utf8');
     const formatted = formatConfig(file, current);
     if (current !== formatted) {
-      changed += 1;
       if (checkOnly) console.error(file);
-      else await writeFile(absolute, formatted);
+      else if (!writeFormattedFile(root, absolute, current, formatted)) throw new Error(`File changed during formatting: ${file}`);
+      changed += 1;
     }
   }
   if (checkOnly && changed) throw new Error(`${changed} JSON files need formatting. Run ./autoformat.sh.`);
