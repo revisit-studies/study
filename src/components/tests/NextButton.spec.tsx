@@ -155,7 +155,7 @@ describe('NextButton', () => {
     expect(html).toContain('Continue');
   });
 
-  test('does not render or trigger the hidden Next action from Enter', () => {
+  test('allows Enter to advance when the Next button is hidden and nextOnEnter is enabled', () => {
     mockStudyConfig.uiConfig.nextOnEnter = true;
     const onNext = vi.fn();
     const { queryByRole } = render(<NextButton hideNextButton onNext={onNext} />);
@@ -163,7 +163,7 @@ describe('NextButton', () => {
     fireEvent.keyDown(window, { key: 'Enter' });
 
     expect(queryByRole('button', { name: 'Next' })).toBeNull();
-    expect(onNext).not.toHaveBeenCalled();
+    expect(onNext).toHaveBeenCalledTimes(1);
   });
 
   test('keeps Enter available for a visible Check Answer control when Next is hidden', async () => {

@@ -1407,8 +1407,8 @@ export interface BaseIndividualComponent {
   nextButtonDisableTime?: number;
   /** The time in milliseconds after which the participant is automatically advanced to the next component without saving answers from the current component. */
   nextButtonAutoAdvanceTime?: number;
-  /** Show the Next button when a button response auto-advances. Defaults to false. */
-  showNextButtonOnAutoAdvance?: boolean;
+  /** Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed. */
+  hideNextButton?: boolean;
   /** The time in milliseconds before auto-advance when the warning message is shown. Defaults to 30000. */
   nextButtonAutoAdvanceWarningTime?: number;
   /** The warning message shown before auto-advance. Include `{seconds}` to interpolate the remaining number and `{unit}` to interpolate `second`/`seconds`. */

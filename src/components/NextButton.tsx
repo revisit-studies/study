@@ -118,9 +118,7 @@ export function NextButton({
     warningMessage: nextButtonAutoAdvanceWarningMessage,
   }), [nextButtonAutoAdvanceTime, nextButtonAutoAdvanceWarningMessage, nextButtonAutoAdvanceWarningTime, timer]);
 
-  const nextOnEnterEnabled = config?.nextOnEnter ?? studyConfig.uiConfig.nextOnEnter;
-  const nextOnEnter = !!nextOnEnterEnabled
-    && ((!!checkAnswer && !!onCheckAnswer) || !hideNextButton);
+  const nextOnEnter = config?.nextOnEnter ?? studyConfig.uiConfig.nextOnEnter;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

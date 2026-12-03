@@ -26,7 +26,6 @@
     "auto-advance-keymapper": {
       "type": "questionnaire",
       "instruction": "Press J or K. The selection locks, then advances after one second. Next remains visible here so you can continue after using Previous.",
-      "showNextButtonOnAutoAdvance": true,
       "response": [
         {
           "id": "auto-key-response",
@@ -45,6 +44,7 @@
     "auto-advance-change": {
       "type": "questionnaire",
       "previousButton": true,
+      "hideNextButton": true,
       "instruction": "Press A, B, or C. You can change your answer during the three-second delay; each change restarts it. To test a pending delay, select an option and immediately click Previous. When you return, your draft answer is retained, but Next stays hidden. Select an option again to restart the delay.",
       "response": [
         {

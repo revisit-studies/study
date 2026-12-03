@@ -17,7 +17,11 @@ import type { IndividualComponent } from '../../../parser/types';
 import type { Sequence, StoredAnswer, StoredProvenance } from '../../../store/types';
 
 const { getProvenance, navigate } = vi.hoisted(() => ({ getProvenance: vi.fn(), navigate: vi.fn() }));
-const storageEngine = { getProvenance, saveAnswers: vi.fn(() => Promise.resolve()) };
+const storageEngine = {
+  getProvenance,
+  saveAnswers: vi.fn(() => Promise.resolve()),
+  saveProvenance: vi.fn(() => Promise.resolve()),
+};
 vi.mock('../../../storage/storageEngineHooks', () => ({ useStorageEngine: () => ({ storageEngine }) }));
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({ useIsAnalysis: () => false }));
 vi.mock('../../../routes/utils', () => ({
@@ -129,7 +133,7 @@ async function restoreLockedAutoAdvance(
   checkAnswer?: StoredAnswer['checkAnswer'],
   expectedAnswer = 'A',
   withDontKnow = false,
-  options: { allowResponseChange?: boolean; selectedButtonResponses?: string[]; autoAdvanceDelay?: number; trainingAttempts?: number; allowFailedTraining?: boolean; nextHasPreviousButton?: boolean; choiceLocation?: 'aboveStimulus' | 'belowStimulus'; includeText?: boolean; includeOptionalAutoAdvance?: boolean; optionalAutoAdvanceFirst?: boolean; optionalAutoAdvanceDefault?: boolean; includeOtherButton?: boolean; choiceRequired?: boolean; initialChoice?: string } = {},
+  options: { allowResponseChange?: boolean; selectedButtonResponses?: string[]; autoAdvanceDelay?: number; trainingAttempts?: number; allowFailedTraining?: boolean; nextHasPreviousButton?: boolean; choiceLocation?: 'aboveStimulus' | 'belowStimulus'; includeText?: boolean; includeOptionalAutoAdvance?: boolean; optionalAutoAdvanceFirst?: boolean; optionalAutoAdvanceDefault?: boolean; includeOtherButton?: boolean; choiceRequired?: boolean; initialChoice?: string; endTime?: number; provideFeedback?: boolean } = {},
 ) {
   const optionalAutoAdvanceResponse = {
     id: 'optional',
@@ -142,7 +146,8 @@ async function restoreLockedAutoAdvance(
   };
   const autoAdvanceComponent: IndividualComponent = {
     type: 'questionnaire',
-    provideFeedback: true,
+    hideNextButton: true,
+    provideFeedback: options.provideFeedback ?? true,
     trainingAttempts: options.trainingAttempts,
     allowFailedTraining: options.allowFailedTraining,
     response: [...(options.includeOptionalAutoAdvance && options.optionalAutoAdvanceFirst ? [optionalAutoAdvanceResponse] : []), {
@@ -181,11 +186,12 @@ async function restoreLockedAutoAdvance(
     identifier: 'trial_0',
     componentName: 'trial',
     startTime: 10,
-    endTime: 20,
+    endTime: options.endTime ?? -1,
     answer: { choice: options.initialChoice ?? 'A', ...(withDontKnow ? { 'choice-dontKnow': false } : {}), ...(options.includeText ? { note: 'good' } : {}) },
     checkAnswer,
   });
-  getProvenance.mockResolvedValue({ ...createEmptyProvenance(), belowStimulus: textForm ?? choiceForm, ...(options.choiceLocation === 'aboveStimulus' ? { aboveStimulus: choiceForm } : {}) });
+  const provenance = { ...createEmptyProvenance(), belowStimulus: textForm ?? choiceForm, ...(options.choiceLocation === 'aboveStimulus' ? { aboveStimulus: choiceForm } : {}) };
+  getProvenance.mockResolvedValue(provenance);
   const studyStore = await studyStoreCreator(
     'test-study',
     makeStudyConfig({ components: { trial: autoAdvanceComponent, review: { type: 'questionnaire', previousButton: options.nextHasPreviousButton, response: [] } } }),
@@ -199,6 +205,11 @@ async function restoreLockedAutoAdvance(
     false,
     false,
   );
+  if (status.endTime === -1) {
+    studyStore.store.dispatch(studyStore.actions.restoreTrialProvenance({
+      identifier: status.identifier, provenance, responseValues: {},
+    }));
+  }
   let unmount = () => {};
   const mount = () => {
     const view = render(
@@ -241,6 +252,37 @@ test('resubmits a restored correct locked response without consuming another tra
   });
   await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
   expect(store.store.getState().checkAnswer.trial_0?.attemptsUsed).toBe(1);
+});
+
+test.each([false, true])('keeps a completed trial in place on return with feedback=%s', async (provideFeedback) => {
+  vi.useFakeTimers();
+  const store = await restoreLockedAutoAdvance(provideFeedback ? {
+    attemptsUsed: 1,
+    correct: true,
+    responses: { choice: true },
+    checkedAnswers: { choice: 'A' },
+  } : undefined, 'A', false, { endTime: 20, provideFeedback, nextHasPreviousButton: true });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+  expect(screen.getByRole('radio', { name: 'A' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByTestId('restoration-next').getAttribute('data-hidden')).toBe('false');
+  expect(navigate).not.toHaveBeenCalled();
+  expect(storageEngine.saveAnswers).not.toHaveBeenCalled();
+  expect(storageEngine.saveProvenance).not.toHaveBeenCalled();
+  expect(store.store.getState().answers.trial_0.endTime).toBe(20);
+});
+
+test('starts auto-advance when a participant makes a new selection on a completed trial', async () => {
+  vi.useFakeTimers();
+  await restoreLockedAutoAdvance(undefined, 'A', false, {
+    endTime: 20, provideFeedback: false, allowResponseChange: true, nextHasPreviousButton: true,
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(navigate).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('radio', { name: 'B' }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(navigate).toHaveBeenCalledTimes(1);
 });
 
 test('keeps Next hidden during a restored feedback delay with another unanswered optional auto-advance response', async () => {

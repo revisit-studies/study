@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import isEqual from 'lodash.isequal';
 import { Provider } from 'react-redux';
+import { useSearchParams } from 'react-router';
 import {
   render, act, fireEvent, cleanup,
 } from '@testing-library/react';
@@ -8,7 +9,7 @@ import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import * as FeedbackAlertModule from '../FeedbackAlert';
-import type { IndividualComponent, Response, StudyConfig } from '../../../parser/types';
+import type { IndividualComponent, StudyConfig } from '../../../parser/types';
 import type { CheckAnswerState, Sequence, StoredAnswer } from '../../../store/types';
 import type { REVISIT_MODE } from '../../../storage/engines/types';
 import { studyStoreCreator, StudyStoreContext } from '../../../store/store';
@@ -352,6 +353,7 @@ function countButtons(container: HTMLElement, label: string) {
 beforeEach(() => {
   mockAnswerField.values = { q1: 'correct' };
   vi.mocked(isEqual).mockReturnValue(true);
+  vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams(), vi.fn()]);
   mockStoredAnswerData.formOrder = { response: ['q1'] };
   mockStoredAnswerData.responseSubmitAttempted = undefined;
   mockStoredAnswerData.checkAnswer = undefined;
@@ -389,79 +391,45 @@ afterEach(() => {
 // ── ResponseBlock ─────────────────────────────────────────────────────────────
 
 describe('ResponseBlock', () => {
-  test('hides Next for button auto-advance unless the component opts in', async () => {
+  test.each([
+    { autoAdvanceToNextStep: true, hideNextButton: undefined, expected: false },
+    { autoAdvanceToNextStep: true, hideNextButton: true, expected: true },
+    { autoAdvanceToNextStep: false, hideNextButton: true, expected: true },
+  ])('sets Next visibility to hidden=$expected with auto-advance=$autoAdvanceToNextStep and hideNextButton=$hideNextButton', async ({
+    autoAdvanceToNextStep, hideNextButton, expected,
+  }) => {
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton,
       response: [{
-        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep: true,
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep,
       }],
     };
     await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
-    expect(capturedNextButtonProps.hideNextButton).toBe(true);
+    expect(capturedNextButtonProps.hideNextButton).toBe(expected);
+  });
 
-    cleanup();
-    await renderWithStore(<ResponseBlock config={{ ...config, showNextButtonOnAutoAdvance: true }} location="belowStimulus" />);
-    expect(capturedNextButtonProps.hideNextButton).toBe(false);
-
-    cleanup();
-    const optionalConfig: IndividualComponent = {
-      ...config,
+  test('keeps Next available when a URL parameter fills the only auto-advance response', async () => {
+    vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams({ choice: 'A' }), vi.fn()]);
+    mockAnswerField.values = { q1: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
       response: [{
-        id: 'q1',
-        type: 'buttons',
-        prompt: 'Choose',
-        options: ['A', 'B'],
-        required: false,
-        autoAdvanceToNextStep: true,
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep: true, paramCapture: 'choice',
       }],
     };
-    const { store: optionalStore, studyStore: optionalStudyStore } = await renderWithStore(
-      <ResponseBlock config={optionalConfig} location="belowStimulus" />,
-    );
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
     expect(capturedNextButtonProps.hideNextButton).toBe(false);
-    await act(async () => {
-      optionalStore.dispatch(optionalStudyStore.actions.setButtonSelection({
-        identifier: 'trial1_0', responseId: 'q1', selected: true,
-      }));
-    });
-    expect(capturedNextButtonProps.hideNextButton).toBe(true);
-
-    cleanup();
-    await renderWithStore(
-      <ResponseBlock
-        config={config}
-        location="belowStimulus"
-        status={makeStoredAnswer({ endTime: 123, answer: { q1: 'A' } })}
-      />,
-    );
-    expect(capturedNextButtonProps.hideNextButton).toBe(true);
-
-    cleanup();
-    const { store, studyStore } = await renderWithStore(
-      <ResponseBlock
-        config={{ ...config, response: [{ ...config.response![0], location: 'aboveStimulus' }] }}
-        location="belowStimulus"
-        status={makeStoredAnswer({ endTime: -1, answer: { q1: 'A' } })}
-      />,
-    );
-    await act(async () => {
-      store.dispatch(studyStore.actions.setButtonSelection({ identifier: 'trial1_0', responseId: 'q1', selected: true }));
-    });
-    expect(capturedNextButtonProps.hideNextButton).toBe(true);
-
-    cleanup();
-    await renderWithStore(
-      <ResponseBlock
-        config={{ ...config, response: [{ ...config.response![0], hidden: true } as unknown as Response] }}
-        location="belowStimulus"
-      />,
-    );
-    expect(capturedNextButtonProps.hideNextButton).toBe(false);
+    act(() => { capturedNextButtonProps.onNext?.(); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
   test('keeps manual Next available for an unanswered optional auto-advance button', async () => {
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       response: [{
         id: 'q1',
         type: 'buttons',
@@ -594,6 +562,7 @@ describe('ResponseBlock', () => {
     mockAnswerField.values = { q1: 'A' };
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       response: [{
         id: 'q1',
         type: 'buttons',
@@ -679,6 +648,7 @@ describe('ResponseBlock', () => {
     mockCustomResponseModule.value = { default: () => null, score: () => 1.5 };
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       provideFeedback: true,
       response: [{
         id: 'q1', type: 'buttons', prompt: 'Choose', options: ['correct'], autoAdvanceToNextStep: true, autoAdvanceDelay: 100, allowResponseChange: false,
@@ -708,6 +678,7 @@ describe('ResponseBlock', () => {
     mockStoredAnswerData.formOrder = { response: ['q1', 'q2'] };
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       provideFeedback: true,
       response: [{
         id: 'q1',
@@ -859,6 +830,7 @@ describe('ResponseBlock', () => {
     mockAnswerField.values = { q1: 'incorrect' };
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       provideFeedback: true,
       trainingAttempts: 2,
       hideCheckAnswerButton: true,
@@ -1106,6 +1078,7 @@ describe('ResponseBlock', () => {
   test('offers retry through normal submission after an auto-advance save error', async () => {
     const config: IndividualComponent = {
       ...baseConfig,
+      hideNextButton: true,
       response: [{
         id: 'q1',
         type: 'buttons',

@@ -101,6 +101,10 @@
             "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
             "type": "boolean"
           },
+          "hideNextButton": {
+            "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+            "type": "boolean"
+          },
           "instruction": {
             "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
             "type": "string"
@@ -226,10 +230,6 @@
               "random"
             ],
             "type": "string"
-          },
-          "showNextButtonOnAutoAdvance": {
-            "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-            "type": "boolean"
           },
           "showTitle": {
             "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -1834,6 +1834,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -1934,10 +1938,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -2142,6 +2142,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -2267,10 +2271,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -2751,6 +2751,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -2851,10 +2855,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -3469,6 +3469,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -3565,10 +3569,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -4232,6 +4232,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -4332,10 +4336,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
@@ -5577,6 +5577,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -5674,10 +5678,6 @@
           ],
           "type": "string"
         },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
-        },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
           "type": "boolean"
@@ -5767,6 +5767,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -5870,10 +5874,6 @@
           ],
           "type": "string"
         },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
-        },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
           "type": "boolean"
@@ -5967,6 +5967,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -6070,10 +6074,6 @@
           ],
           "type": "string"
         },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
-        },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
           "type": "boolean"
@@ -6171,6 +6171,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -6273,10 +6277,6 @@
             "random"
           ],
           "type": "string"
-        },
-        "showNextButtonOnAutoAdvance": {
-          "description": "Show the Next button when a button response auto-advances. Defaults to false.",
-          "type": "boolean"
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study. If present, will override the title setting in the uiConfig.",
