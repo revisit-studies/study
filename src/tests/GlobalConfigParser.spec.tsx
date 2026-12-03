@@ -7,6 +7,7 @@ import { GlobalConfigParser, getRequestedParticipantId } from '../GlobalConfigPa
 import { parseGlobalConfig } from '../parser/parser';
 import { initializeStorageEngine } from '../storage/initialize';
 import { makeGlobalConfig } from './utils';
+import { useStudyStorageReady } from '../components/StartupContext';
 
 const setStorageEngine = vi.fn();
 
@@ -32,7 +33,8 @@ vi.mock('../storage/storageEngineHooks', () => ({
 }));
 
 vi.mock('../components/ConfigSwitcher', () => ({
-  ConfigSwitcher: () => null,
+  // Reports whether the landing page is told that storage is ready.
+  ConfigSwitcher: () => <div data-testid="landing" data-storage-ready={String(useStudyStorageReady())} />,
 }));
 
 vi.mock('../components/Shell', () => ({
@@ -89,6 +91,20 @@ describe('GlobalConfigParser startup failures', () => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test('renders the landing page while storage is still being selected, so its skeleton replaces no overlay', async () => {
+    // Storage initialization never settles in this test.
+    vi.mocked(initializeStorageEngine).mockReturnValue(new Promise(() => {}));
+
+    const { findByTestId, container } = render(
+      <MantineProvider>
+        <GlobalConfigParser />
+      </MantineProvider>,
+    );
+
+    expect((await findByTestId('landing')).getAttribute('data-storage-ready')).toBe('false');
+    expect(container.querySelector('.mantine-LoadingOverlay-root')).toBeNull();
   });
 
   test('shows the fallback when global-config parsing rejects', async () => {

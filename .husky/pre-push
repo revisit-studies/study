@@ -1,0 +1,7 @@
+# Git supplies the local object ID of each outgoing ref, including non-HEAD pushes.
+while read -r local_ref local_oid remote_ref remote_oid; do
+  [ "$local_ref" = "(delete)" ] && continue
+  case "$remote_ref" in
+    refs/heads/*) node scripts/check-outgoing-format.mjs "$local_oid" "$remote_oid" || exit 1 ;;
+  esac
+done
