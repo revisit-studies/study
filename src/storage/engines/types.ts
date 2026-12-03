@@ -515,8 +515,6 @@ export abstract class StorageEngine {
 
   private participantFinalizationBarriers = new Set<() => Promise<void>>();
 
-  private assetUploadSuccessListeners = new Set<(assetKey: string) => void>();
-
   private pendingAssetUploads = new Map<string, Promise<void>>();
 
   private pendingAssetOperations = new Set<Promise<unknown>>();
@@ -567,23 +565,6 @@ export abstract class StorageEngine {
     return () => {
       this.participantFinalizationBarriers.delete(callback);
     };
-  }
-
-  subscribeToAssetUploadSuccess(callback: (assetKey: string) => void) {
-    this.assetUploadSuccessListeners.add(callback);
-    return () => {
-      this.assetUploadSuccessListeners.delete(callback);
-    };
-  }
-
-  private notifyAssetUploadSuccess(assetKey: string) {
-    this.assetUploadSuccessListeners.forEach((listener) => {
-      try {
-        listener(assetKey);
-      } catch (error) {
-        console.error('Failed to update recording upload state', error);
-      }
-    });
   }
 
   /*
@@ -1200,10 +1181,6 @@ export abstract class StorageEngine {
     this.failedAssetRetryOperations.delete(assetKey);
 
     const operationPromise = operation()
-      .then((result) => {
-        this.notifyAssetUploadSuccess(assetKey);
-        return result;
-      })
       .catch((error) => {
         const normalizedError = normalizeError(error);
         this.recordAssetUploadError(assetKey, normalizedError);

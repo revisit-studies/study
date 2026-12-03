@@ -4,7 +4,7 @@ import {
   afterEach, beforeEach, expect, test, vi,
 } from 'vitest';
 import { StudyStoreContext, studyStoreCreator, type StudyStore } from '../../store';
-import type { EventType, StoreState } from '../../types';
+import type { EventType, StoredAnswer, StoreState } from '../../types';
 import { makeStoredAnswer, makeStudyConfig } from '../../../tests/utils';
 import type { GlobalStoreValues } from '../../../parser/types';
 import { createGlobalStoreSubmission } from '../../globalStoreProvenance';
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   submissionFinalizing: false,
   submissionDeferredEvents: [] as EventType[],
   pendingDisplayStatus: undefined as Promise<void> | undefined,
+  recordingCheckpoint: undefined as { identifier: string; answer: StoredAnswer } | undefined,
 }));
 vi.mock('../../store', async (original) => ({
   ...await original<Record<string, unknown>>(),
@@ -48,6 +49,8 @@ vi.mock('../useWindowEvents', () => ({
     get submissionDeferredEvents() { return mocks.submissionDeferredEvents; },
     set submissionDeferredEvents(value: EventType[] | undefined) { mocks.submissionDeferredEvents = value ?? []; },
     get pendingDisplayStatus() { return mocks.pendingDisplayStatus; },
+    get recordingCheckpoint() { return mocks.recordingCheckpoint; },
+    set recordingCheckpoint(value: typeof mocks.recordingCheckpoint) { mocks.recordingCheckpoint = value; },
   }),
 }));
 vi.mock('../useIsAnalysis', () => ({ useIsAnalysis: () => false }));
@@ -67,6 +70,7 @@ beforeEach(async () => {
   mocks.submissionFinalizing = false;
   mocks.submissionDeferredEvents.length = 0;
   mocks.pendingDisplayStatus = undefined;
+  mocks.recordingCheckpoint = undefined;
   mocks.save.mockResolvedValue(undefined);
   mocks.saveAnswers.mockResolvedValue(undefined);
   window.history.replaceState({}, '', '/study/purchase');
@@ -376,6 +380,50 @@ test('full-screen global-store submissions keep checkpointed events from an unfi
     [6100, 'displaystatus', 'multiple'],
     [6200, 'focus', 'INPUT'],
   ]);
+});
+
+test('Continue includes observations checkpointed before a failed Previous flush', async () => {
+  const { config: currentConfig, ...stateWithoutConfig } = mocks.context.store.getState();
+  vi.spyOn(mocks.context.store, 'getState').mockReturnValue({
+    ...stateWithoutConfig,
+    config: {
+      ...currentConfig,
+      uiConfig: { ...currentConfig.uiConfig, requireEntireScreen: true, recordScreen: true },
+      components: {
+        ...currentConfig.components,
+        purchase: { ...currentConfig.components.purchase, recordScreen: true },
+      },
+    },
+  });
+  const checkpointAnswer = makeStoredAnswer({
+    identifier: 'purchase_0',
+    componentName: 'purchase',
+    trialOrder: '0',
+    answer: { cost: 10 },
+    assetIdentifier: 'purchase_old_segment',
+    recordingSegments: ['purchase_old_segment'],
+    recordingSegmentRanges: [{ assetIdentifier: 'purchase_old_segment', startTime: 1000, endTime: 2000 }],
+    recordingSegmentTimes: { purchase_old_segment: { startTime: 1000, endTime: 2000 } },
+    recordingEndTime: 2000,
+    endTime: -1,
+    windowEvents: [[1500, 'studyactivity', 'pointer-left']],
+  });
+  mocks.recordingCheckpoint = { identifier: 'purchase_0', answer: checkpointAnswer };
+  mocks.windowEvents.push([2500, 'studyactivity', 'pointer-entered']);
+
+  const hook = mount();
+  await act(async () => { await hook.result.current.goToNextStep(); });
+
+  const submittedAnswer = mocks.save.mock.calls[0][0].purchase_0;
+  expect(submittedAnswer.windowEvents).toEqual(expect.arrayContaining([
+    [1500, 'studyactivity', 'pointer-left'],
+    [2500, 'studyactivity', 'pointer-entered'],
+  ]));
+  expect(submittedAnswer.recordingSegments).toContain('purchase_old_segment');
+  expect(submittedAnswer.recordingSegmentRanges).toContainEqual({
+    assetIdentifier: 'purchase_old_segment', startTime: 1000, endTime: 2000,
+  });
+  expect(submittedAnswer.recordingSegmentTimes.purchase_old_segment).toEqual({ startTime: 1000, endTime: 2000 });
 });
 
 test('keeps display events deferred during a successful Next save off the destination task', async () => {

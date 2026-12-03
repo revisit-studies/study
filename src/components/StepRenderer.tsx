@@ -20,7 +20,10 @@ import { AlertModal, STORAGE_RETRY_SUCCESS_EVENT } from './interface/AlertModal'
 import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal';
 import { EventType, StoredAnswer } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
-import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
+import {
+  WindowEventsContext, type WindowEventsRef,
+} from '../store/hooks/useWindowEvents';
+import { mergeRecordingCheckpointAnswer } from '../store/recordingCheckpoint';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { AnalysisFooter } from './interface/AnalysisFooter';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
@@ -71,6 +74,7 @@ export function StepRenderer() {
   const [, refreshAfterRecordingRotation] = useState(0);
   const assetIdentifier = assetSegments[assetSegments.length - 1];
   const recordingVisitStartRef = useRef({ assetIdentifier, time: Date.now() });
+  const pendingRecordingCheckpoint = useRef<{ identifier: string; answer: StoredAnswer } | null>(null);
   if (recordingVisitStartRef.current.assetIdentifier !== assetIdentifier) {
     recordingVisitStartRef.current = { assetIdentifier, time: Date.now() };
   }
@@ -84,6 +88,7 @@ export function StepRenderer() {
   const globalStoreEnabled = studyConfig.globalVariables !== undefined;
   const [multipleDisplaysDetected, setMultipleDisplaysDetected] = useState(false);
   const [isVisitFinalizing, setIsVisitFinalizing] = useState(false);
+  const [isRecordingRecoveryInProgress, setIsRecordingRecoveryInProgress] = useState(false);
   const [interruptionSaved, setInterruptionSaved] = useState(false);
 
   useFetchStylesheet(studyConfig?.uiConfig.stylesheetPath);
@@ -109,7 +114,6 @@ export function StepRenderer() {
     getScreenRecordingStartTime,
     getRecordingStopTime,
     stopScreenRecording,
-    subscribeToRecordingChunkUpdates,
   } = screenRecording;
   const isScreenRecordingPermission = currentComponent === '$screen-recording.components.screenRecordingPermission'
     || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
@@ -124,6 +128,12 @@ export function StepRenderer() {
     && !isScreenRecordingPermission
     && (recordsScreen || recordsAudio || recordsWebcam);
   const hasActiveVerifiedScreenCapture = screenRecording.hasActiveVerifiedScreenCapture();
+  useEffect(() => {
+    if (isRecordingRecoveryInProgress
+      && (hasActiveVerifiedScreenCapture || screenRecording.screenRecordingError)) {
+      setIsRecordingRecoveryInProgress(false);
+    }
+  }, [hasActiveVerifiedScreenCapture, isRecordingRecoveryInProgress, screenRecording.screenRecordingError]);
   const isEntireScreenTaskBlocked = !isAnalysis
     && modes.dataCollectionEnabled
     && requireEntireScreen
@@ -132,11 +142,11 @@ export function StepRenderer() {
     && !isScreenRecordingPermission
     && (recordsScreen || recordsAudio || recordsWebcam)
     && !windowEvents.visitFinalizing
+    && !isRecordingRecoveryInProgress
     && !hasActiveVerifiedScreenCapture;
   const isEntireScreenVisitInterrupted = isEntireScreenRecordingVisit && !hasActiveVerifiedScreenCapture;
   const persistedInterruptedTask = useRef<string | null>(null);
   const retryInterruptedRecordingSave = useRef<(() => Promise<void>) | null>(null);
-  const recordingAnswersBySegment = useRef(new Map<string, { identifier: string; segments: string[]; answer: StoredAnswer }>());
   const recordingAnswerPersistence = useRef(Promise.resolve(true));
 
   const persistRecordingChunkManifest = useCallback((
@@ -213,20 +223,6 @@ export function StepRenderer() {
     return () => window.removeEventListener(STORAGE_RETRY_SUCCESS_EVENT, retryInterruptedSave);
   }, [dispatch, setAlertModal]);
 
-  useEffect(() => subscribeToRecordingChunkUpdates((segment) => {
-    let recording = recordingAnswersBySegment.current.get(segment);
-    if (!recording) {
-      const matchingAnswer = Object.entries(answersRef.current).find(([, answer]) => (
-        answer.assetIdentifier === segment || answer.recordingSegments?.includes(segment)
-      ));
-      if (!matchingAnswer) return;
-      const [identifier, answer] = matchingAnswer;
-      recording = { identifier, segments: answer.recordingSegments ?? [segment], answer };
-      recording.segments.forEach((recordingSegment) => recordingAnswersBySegment.current.set(recordingSegment, recording!));
-    }
-    persistRecordingChunkManifest(recording).catch(() => undefined);
-  }), [persistRecordingChunkManifest, subscribeToRecordingChunkUpdates]);
-
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
   const analysisCanPlayScreenRecording = useStoreSelector((state) => state.analysisCanPlayScreenRecording);
@@ -247,7 +243,13 @@ export function StepRenderer() {
     setInterruptionSaved(false);
     (async () => {
       await stopScreenRecording();
-      const latestAnswer = answersRef.current[outgoingIdentifier] ?? currentAnswer;
+      const latestReduxAnswer = answersRef.current[outgoingIdentifier] ?? currentAnswer;
+      const checkpointAnswer = windowEvents.recordingCheckpoint?.identifier === outgoingIdentifier
+        ? windowEvents.recordingCheckpoint.answer
+        : undefined;
+      const latestAnswer = checkpointAnswer
+        ? mergeRecordingCheckpointAnswer(checkpointAnswer, latestReduxAnswer)
+        : latestReduxAnswer;
       const recordingEndTime = getRecordingStopTime(outgoingAssetIdentifier) ?? Date.now();
       const acceptedAnswer = latestAnswer.endTime > 0;
       const acceptedGlobalStoreAnswer = acceptedAnswer && globalStoreEnabled;
@@ -302,12 +304,15 @@ export function StepRenderer() {
         })(),
       };
       const interrupted = { identifier: outgoingIdentifier, segments: interruptedAnswer.recordingSegments ?? [outgoingAssetIdentifier], answer: interruptedAnswer };
-      interrupted.segments.forEach((segment) => recordingAnswersBySegment.current.set(segment, interrupted));
       retryInterruptedRecordingSave.current = async () => {
         await storageEngine.flushPendingAssetUploads();
         const saved = await persistRecordingChunkManifest(interrupted, true, true);
         if (saved) {
           retryInterruptedRecordingSave.current = null;
+          if (windowEvents.recordingCheckpoint?.identifier === outgoingIdentifier) {
+            windowEvents.recordingCheckpoint = undefined;
+            pendingRecordingCheckpoint.current = null;
+          }
           setInterruptionSaved(true);
         }
       };
@@ -323,7 +328,6 @@ export function StepRenderer() {
   }, [assetIdentifier, assetSegments, currentIdentifier, dispatch, getScreenRecordingStartTime, getRecordingStopTime, globalStoreEnabled, isEntireScreenVisitInterrupted, isScreenRecordingUserRejected, persistRecordingChunkManifest, saveTrialAnswer, setAlertModal, stopScreenRecording, storageEngine]);
 
   const recordingCheckpointInFlight = useRef(false);
-  const initialCheckpointedAsset = useRef<string | null>(null);
   useEffect(() => {
     if (!requireEntireScreen || !modes.dataCollectionEnabled || isAnalysis || isCompleted
       || currentComponent === 'end' || isScreenRecordingPermission
@@ -340,7 +344,12 @@ export function StepRenderer() {
         || currentIdentifierRef.current !== currentIdentifier
         || currentAssetIdentifierRef.current !== currentAssetIdentifier) return Promise.resolve(false);
       const currentAnswers = answersRef.current;
-      const currentAnswer = currentAnswers[currentIdentifier];
+      const latestAnswer = currentAnswers[currentIdentifier];
+      const answerAtCheckpointStart = latestAnswer;
+      const pendingCheckpoint = pendingRecordingCheckpoint.current;
+      const currentAnswer = pendingCheckpoint?.identifier === currentIdentifier && latestAnswer
+        ? mergeRecordingCheckpointAnswer(pendingCheckpoint.answer, latestAnswer)
+        : latestAnswer;
       const acceptedAnswer = currentAnswer?.endTime > 0;
       const acceptedGlobalStoreAnswer = acceptedAnswer && globalStoreEnabled;
       if (!currentAnswer) return Promise.resolve(false);
@@ -411,43 +420,15 @@ export function StepRenderer() {
       const checkpointPending = storageEngine.saveAnswers(answersToSave).then(async () => {
         if (currentIdentifierRef.current === currentIdentifier
           && currentAssetIdentifierRef.current === currentAssetIdentifier) {
-          const latestAnswer = answersRef.current[currentIdentifier];
-          const rangesByAsset = new Map((checkpointAnswer.recordingSegmentRanges ?? []).map((range) => [range.assetIdentifier, range]));
-          (latestAnswer?.recordingSegmentRanges ?? []).forEach((range) => {
-            const checkpointRange = rangesByAsset.get(range.assetIdentifier);
-            if (!checkpointRange || range.endTime >= checkpointRange.endTime) rangesByAsset.set(range.assetIdentifier, range);
-          });
-          const chunkKeys = { ...checkpointAnswer.recordingChunkKeys, ...latestAnswer?.recordingChunkKeys };
-          Object.keys(chunkKeys).forEach((segment) => {
-            chunkKeys[segment] = Array.from(new Set([
-              ...(checkpointAnswer.recordingChunkKeys?.[segment] ?? []),
-              ...(latestAnswer?.recordingChunkKeys?.[segment] ?? []),
-            ]));
-          });
-          const mergedAnswer = latestAnswer === currentAnswer ? checkpointAnswer : {
-            ...checkpointAnswer,
-            ...latestAnswer,
-            assetIdentifier: checkpointAnswer.assetIdentifier,
-            windowEvents: [...(latestAnswer.windowEvents ?? []), ...newEvents.filter((event) => !(latestAnswer.windowEvents ?? []).some((saved) => saved[0] === event[0] && saved[1] === event[1] && saved[2] === event[2]))],
-            recordingSegments: Array.from(new Set([...(checkpointAnswer.recordingSegments ?? []), ...(latestAnswer.recordingSegments ?? [])])),
-            recordingSegmentRanges: Array.from(rangesByAsset.values()),
-            recordingChunkKeys: chunkKeys,
-            recordingEndTime: Math.max(checkpointAnswer.recordingEndTime ?? 0, latestAnswer.recordingEndTime ?? 0),
-            recordingSegmentTimes: Array.from(new Set([
-              ...Object.keys(checkpointAnswer.recordingSegmentTimes ?? {}),
-              ...Object.keys(latestAnswer.recordingSegmentTimes ?? {}),
-            ])).reduce<Record<string, { startTime: number; endTime: number }>>((times, segment) => {
-              const checkpointTime = checkpointAnswer.recordingSegmentTimes?.[segment];
-              const latestTime = latestAnswer.recordingSegmentTimes?.[segment];
-              const newestTime = !checkpointTime || (latestTime && latestTime.endTime > checkpointTime.endTime) ? latestTime : checkpointTime;
-              if (newestTime) times[segment] = newestTime;
-              return times;
-            }, {}),
-          };
+          const latestAnswerAfterSave = answersRef.current[currentIdentifier];
+          const mergedAnswer = latestAnswerAfterSave && latestAnswerAfterSave !== answerAtCheckpointStart
+            ? mergeRecordingCheckpointAnswer(checkpointAnswer, latestAnswerAfterSave)
+            : checkpointAnswer;
           if (mergedAnswer !== checkpointAnswer) {
             await storageEngine.saveAnswers({ ...answersRef.current, [currentIdentifier]: mergedAnswer });
           }
-          dispatch(saveTrialAnswer(mergedAnswer));
+          pendingRecordingCheckpoint.current = { identifier: currentIdentifier, answer: mergedAnswer };
+          windowEvents.recordingCheckpoint = pendingRecordingCheckpoint.current;
           newEvents.forEach((event) => {
             const eventIndex = windowEvents.current.indexOf(event);
             if (eventIndex !== -1) windowEvents.current.splice(eventIndex, 1);
@@ -498,6 +479,13 @@ export function StepRenderer() {
         saved = await saveAndDrainDeferredEvents();
         if (!saved) return false;
         await beforeComplete?.();
+        await storageEngine.flushPendingParticipantData();
+        const finalizedAnswer = storageEngine.getCurrentParticipantDataSnapshot()?.answers[currentIdentifier];
+        if (finalizedAnswer) {
+          dispatch(saveTrialAnswer(finalizedAnswer));
+        }
+        pendingRecordingCheckpoint.current = null;
+        windowEvents.recordingCheckpoint = undefined;
         return true;
       } catch (error) {
         console.error('Failed to finalize the current screen recording visit', error);
@@ -512,23 +500,15 @@ export function StepRenderer() {
         windowEvents.visitFinalizing = false;
         setIsVisitFinalizing(false);
         if (!saved) {
+          setIsRecordingRecoveryInProgress(true);
           const freshAssetIdentifier = rotateTrialAssetIdentifier();
           if (freshAssetIdentifier) refreshAfterRecordingRotation((revision) => revision + 1);
+          else setIsRecordingRecoveryInProgress(false);
         }
       }
     };
     windowEvents.finalizeVisit = finalizeVisit;
-    const runCheckpoint = () => { checkpoint(); };
-
-    if (initialCheckpointedAsset.current !== currentAssetIdentifier && !isEntireScreenTaskBlocked) {
-      initialCheckpointedAsset.current = currentAssetIdentifier;
-      runCheckpoint();
-    }
-    const interval = window.setInterval(runCheckpoint, 4000);
-    window.addEventListener('pagehide', runCheckpoint);
     return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('pagehide', runCheckpoint);
       if (windowEvents.finalizeVisit === finalizeVisit) windowEvents.finalizeVisit = undefined;
     };
   }, [assetIdentifier, assetSegments, componentConfig.recordAudio, componentConfig.recordScreen, componentConfig.recordWebcam, currentComponent, currentIdentifier, dispatch, getRecordingChunkKeys, getRecordingStopTime, getScreenRecordingStartTime, globalStoreEnabled, isAnalysis, isCompleted, isEntireScreenTaskBlocked, isScreenRecordingPermission, modes.dataCollectionEnabled, recordsAudio, recordsScreen, recordsWebcam, refreshAfterRecordingRotation, requireEntireScreen, rotateTrialAssetIdentifier, saveTrialAnswer, setAlertModal, stopScreenRecording, storageEngine, studyConfig.uiConfig.recordAudio, studyConfig.uiConfig.recordScreen, studyConfig.uiConfig.recordWebcam, windowEvents]);
@@ -939,7 +919,7 @@ export function StepRenderer() {
                   bottom={isAnalysis ? 180 : 0}
                   constrainToViewport={isAnalysis}
                   sidebarOpen={sidebarOpen}
-                  inert={isVisitFinalizing}
+                  inert={isVisitFinalizing || isRecordingRecoveryInProgress}
                 />
                 )}
                 {/* 10px is the gap between the sidebar and the main content */}
@@ -971,8 +951,8 @@ export function StepRenderer() {
                       flexGrow: 1,
                       minWidth: 0,
                     }}
-                    inert={isVisitFinalizing}
-                    aria-busy={isVisitFinalizing}
+                    inert={isVisitFinalizing || isRecordingRecoveryInProgress}
+                    aria-busy={isVisitFinalizing || isRecordingRecoveryInProgress}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
                     {!startupInteractionBlocked && requireEntireScreen && multipleDisplaysDetected && !isAnalysis && (
@@ -980,10 +960,18 @@ export function StepRenderer() {
                         Multiple displays detected. Disconnect extra displays for the most reliable screen recording.
                       </Text>
                     )}
+                    {!startupInteractionBlocked && !isScreenRecordingPermission && screenRecording.isScreenCapturing && screenRecording.screenCaptureWarning && (
+                      <Text c="orange" role="status" ta="center" p="xs">{screenRecording.screenCaptureWarning}</Text>
+                    )}
                     {!startupInteractionBlocked && (isEntireScreenTaskBlocked
                       ? (
                         <Flex direction="column" align="center" justify="center" gap="sm" p="xl" role="alert">
                           <Text>This recorded task is locked until you share an entire monitor.</Text>
+                          {!screenRecording.supportsDisplaySurface && (
+                            <Text c="orange" role="status">
+                              This browser may not be able to verify that you selected an entire screen. Choose the screen option in the browser prompt; if you select a window, recording may continue without the expected screen data.
+                            </Text>
+                          )}
                           <Button onClick={screenRecording.startScreenCapture}>Share entire monitor</Button>
                           {screenRecording.screenCaptureVerificationError && <Text c="red">{screenRecording.screenCaptureVerificationError}</Text>}
                           {screenRecording.screenRecordingError && <Text c="red">{screenRecording.screenRecordingError}</Text>}

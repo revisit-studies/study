@@ -34,13 +34,13 @@ export function usePreviousStep() {
 
   const buildSearch = useCallback(() => window.location.search, []);
 
-  const persistDynamicArchive = useCallback(async () => {
+  const persistDynamicArchive = useCallback(async (): Promise<boolean> => {
     if (
       !funcIndex
       || isAnalysis
       || studyConfig.globalVariables
       || typeof currentStep !== 'number'
-    ) return;
+    ) return false;
     const funcName = getSequenceFlatMap(sequence)[currentStep];
     const currentFuncIndex = decryptIndex(funcIndex);
     const matchesCurrentIteration = (key: string) => key.startsWith(`${funcName}_${currentStep}_`) && key.endsWith(`_${currentFuncIndex}`);
@@ -51,7 +51,7 @@ export function usePreviousStep() {
         return nextAnswers;
       }
       const hasRecording = (answer.recordingSegments?.length ?? 0) > 0
-        || !!answer.assetIdentifier
+        || (answer.recordingSegmentRanges?.length ?? 0) > 0
         || Object.keys(answer.recordingChunkKeys ?? {}).length > 0;
       if (hasRecording) {
         nextAnswers[key] = {
@@ -63,9 +63,9 @@ export function usePreviousStep() {
       }
       return nextAnswers;
     }, {});
-    if (storageEngine && Object.keys(answersToPersist).some((key) => matchesCurrentIteration(key) && answersToPersist[key].recordingArchived)) {
-      await storageEngine.saveAnswers(answersToPersist);
-    }
+    if (!storageEngine || !Object.keys(answersToPersist).some((key) => matchesCurrentIteration(key) && answersToPersist[key].recordingArchived)) return false;
+    await storageEngine.saveAnswers(answersToPersist);
+    return true;
   }, [answers, currentStep, funcIndex, isAnalysis, sequence, storageEngine, studyConfig.globalVariables]);
 
   const navigatePreviousStep = useCallback(async () => {
@@ -138,19 +138,20 @@ export function usePreviousStep() {
     previousNavigationInFlight.current = true;
     try {
       if (!windowEvents?.finalizeVisit) {
-        await persistDynamicArchive();
+        const archived = await persistDynamicArchive();
+        if (archived) await storageEngine?.flushPendingParticipantData();
         await navigatePreviousStep();
         return;
       }
 
-      const saved = await windowEvents.finalizeVisit(persistDynamicArchive);
+      const saved = await windowEvents.finalizeVisit(async () => { await persistDynamicArchive(); });
       if (saved) await navigatePreviousStep();
     } catch (error) {
       console.error('Failed to finalize screen recording before going to the previous task', error);
     } finally {
       previousNavigationInFlight.current = false;
     }
-  }, [completed, currentStep, navigatePreviousStep, persistDynamicArchive, submitting, windowEvents]);
+  }, [completed, currentStep, navigatePreviousStep, persistDynamicArchive, storageEngine, submitting, windowEvents]);
 
   return {
     isPreviousDisabled,

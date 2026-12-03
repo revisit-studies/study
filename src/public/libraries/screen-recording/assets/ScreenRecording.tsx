@@ -24,6 +24,8 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     isMediaCapturing: mediaCapturing,
     screenRecordingError,
     screenCaptureVerificationError,
+    screenCaptureWarning,
+    supportsDisplaySurface,
     requireEntireScreen,
     audioRecordingError,
     audioMediaStream,
@@ -136,7 +138,18 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
       <p>Follow the steps below to grant the required permissions.</p>
       {requireEntireScreen && (
         <p>
-          This study requires you to share one entire monitor. Choose a screen or monitor in the browser prompt; sharing a tab or application window will not unlock the study. Use only one monitor while participating.
+          This study requires you to share one entire monitor. Choose a screen or monitor in the browser prompt.
+          {' '}
+          {supportsDisplaySurface
+            ? 'Sharing a tab or application window will not unlock the study.'
+            : 'This browser cannot verify which surface you choose, so it may not detect tab or window sharing.'}
+          {' '}
+          Use only one monitor while participating.
+        </p>
+      )}
+      {requireEntireScreen && !supportsDisplaySurface && !mediaCapturing && (
+        <p role="status" style={{ color: 'orange' }}>
+          This browser may not be able to verify that you selected an entire screen. Choose the screen option in the browser prompt; if you select a window, recording may continue without the expected screen data.
         </p>
       )}
       {requireEntireScreen && multipleDisplays && <p role="status">More than one display was detected. Please use only one monitor while participating.</p>}
@@ -151,6 +164,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           </Button>
           {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
           {screenCaptureVerificationError && <p role="alert" style={{ color: 'red' }}>{screenCaptureVerificationError}</p>}
+          {mediaCapturing && screenCaptureWarning && <p role="status" style={{ color: 'orange' }}>{screenCaptureWarning}</p>}
           {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
           <p>
             <i>

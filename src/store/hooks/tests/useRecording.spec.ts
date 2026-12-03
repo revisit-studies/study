@@ -337,6 +337,20 @@ describe('useRecording startScreenCapture', () => {
     await act(async () => { resolveWebcam(new MockMediaStream() as unknown as MediaStream); });
   });
 
+  test('keeps recording data in memory until the task recording stops', async () => {
+    mockRequireEntireScreen = true;
+    mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true, currentComponentHasScreenRecording: true };
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(new MockMediaStream([mockTrackFactory('monitor')]) as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
+    act(() => { MockMediaRecorder.instances[0].triggerEvent('dataavailable', new Blob(['recording'])); });
+    expect(mockStorageEngine.saveScreenRecording).not.toHaveBeenCalled();
+    await act(async () => { await result.current.stopScreenRecording(); });
+    expect(mockStorageEngine.saveScreenRecording).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), mockAssetOwner.trialAssetEntry!.key);
+  });
+
   test('waits for final chunk and recording uploads when stopping a task recorder', async () => {
     mockRequireEntireScreen = true;
     mockRecordingConfig = {
@@ -361,7 +375,7 @@ describe('useRecording startScreenCapture', () => {
     act(() => {
       stopping = hook.result.current.stopScreenRecording().then(() => { stopped = true; });
     });
-    await waitFor(() => expect(resolveWrites).toHaveLength(2));
+    await waitFor(() => expect(resolveWrites).toHaveLength(1));
     expect(stopped).toBe(false);
     const actualStopTime = hook.result.current.getRecordingStopTime(mockAssetOwner.trialAssetEntry!.key);
     expect(actualStopTime).toBeTypeOf('number');
@@ -407,149 +421,6 @@ describe('useRecording startScreenCapture', () => {
     expect(hook.result.current.hasActiveVerifiedScreenCapture()).toBe(true);
   });
 
-  test('persists screen recording chunks during capture for reload recovery', async () => {
-    mockRequireEntireScreen = true;
-    mockRecordingConfig = {
-      ...mockRecordingConfig,
-      studyHasScreenRecording: true,
-      currentComponentHasScreenRecording: true,
-    };
-    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
-    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(
-      new MockMediaStream([mockTrackFactory('monitor')]) as unknown as MediaStream,
-    );
-    const { result } = renderHook(() => useRecording());
-    act(() => { result.current.startScreenCapture(); });
-    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
-    const screenRecorder = MockMediaRecorder.instances[0];
-    act(() => { screenRecorder.triggerEvent('dataavailable', new Blob(['chunk-one'], { type: 'video/webm' })); });
-
-    await waitFor(() => expect(mockStorageEngine!.saveScreenRecording).toHaveBeenCalledWith(
-      expect.any(Blob),
-      `${mockAssetOwner.trialAssetEntry!.key}__chunk_0`,
-    ));
-    expect(result.current.getRecordingChunkKeys(mockAssetOwner.trialAssetEntry!.key)).toEqual([
-      `${mockAssetOwner.trialAssetEntry!.key}__chunk_0`,
-    ]);
-  });
-
-  test('keeps only the contiguous prefix of successfully uploaded chunks in the recovery manifest', async () => {
-    mockRequireEntireScreen = true;
-    mockRecordingConfig = {
-      ...mockRecordingConfig,
-      studyHasScreenRecording: true,
-      currentComponentHasScreenRecording: true,
-    };
-    const saveScreenRecording = vi.fn(async () => {})
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('upload failed'))
-      .mockResolvedValueOnce(undefined);
-    mockStorageEngine = { saveScreenRecording };
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    window.sessionStorage.clear();
-    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(
-      new MockMediaStream([mockTrackFactory('monitor')]) as unknown as MediaStream,
-    );
-    const { result } = renderHook(() => useRecording());
-    act(() => { result.current.startScreenCapture(); });
-    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
-    const screenRecorder = MockMediaRecorder.instances[0];
-    act(() => {
-      screenRecorder.triggerEvent('dataavailable', new Blob(['chunk-zero'], { type: 'video/webm' }));
-      screenRecorder.triggerEvent('dataavailable', new Blob(['chunk-one'], { type: 'video/webm' }));
-      screenRecorder.triggerEvent('dataavailable', new Blob(['chunk-two'], { type: 'video/webm' }));
-    });
-
-    await waitFor(() => expect(saveScreenRecording).toHaveBeenCalledTimes(3));
-    await waitFor(() => expect(result.current.getRecordingChunkKeys(mockAssetOwner.trialAssetEntry!.key)).toEqual([
-      `${mockAssetOwner.trialAssetEntry!.key}__chunk_0`,
-    ]));
-  });
-
-  test('adds a retried chunk to the recovery manifest and restores it after reload', async () => {
-    mockRequireEntireScreen = true;
-    mockRecordingConfig = {
-      ...mockRecordingConfig,
-      studyHasScreenRecording: true,
-      currentComponentHasScreenRecording: true,
-    };
-    window.sessionStorage.clear();
-    let uploadSuccessListener: ((assetKey: string) => void) | undefined;
-    const saveScreenRecording = vi.fn()
-      .mockRejectedValueOnce(new Error('upload failed'))
-      .mockResolvedValue(undefined);
-    const retryFailedWrites = vi.fn(async () => {
-      uploadSuccessListener?.(`screenRecording/${mockAssetOwner.trialAssetEntry!.key}__chunk_0`);
-    });
-    mockStorageEngine = {
-      saveScreenRecording,
-      retryFailedWrites,
-      subscribeToAssetUploadSuccess: vi.fn((listener: (assetKey: string) => void) => {
-        uploadSuccessListener = listener;
-        return () => { uploadSuccessListener = undefined; };
-      }),
-    };
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(
-      new MockMediaStream([mockTrackFactory('monitor')]) as unknown as MediaStream,
-    );
-    const hook = renderHook(() => useRecording());
-    act(() => { hook.result.current.startScreenCapture(); });
-    await waitFor(() => expect(hook.result.current.isScreenRecording).toBe(true));
-    const segmentKey = mockAssetOwner.trialAssetEntry!.key;
-    act(() => {
-      MockMediaRecorder.instances[0].triggerEvent('dataavailable', new Blob(['chunk-zero'], { type: 'video/webm' }));
-    });
-    await waitFor(() => expect(saveScreenRecording).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(hook.result.current.getRecordingChunkKeys(segmentKey)).toEqual([]));
-
-    await act(async () => { await retryFailedWrites(); });
-
-    const expectedManifest = [`${segmentKey}__chunk_0`];
-    expect(hook.result.current.getRecordingChunkKeys(segmentKey)).toEqual(expectedManifest);
-    hook.unmount();
-    const reloadedHook = renderHook(() => useRecording());
-    expect(reloadedHook.result.current.getRecordingChunkKeys(segmentKey)).toEqual(expectedManifest);
-  });
-
-  test('waits for chunk uploads after capture shutdown has cleared recorder refs', async () => {
-    mockRequireEntireScreen = true;
-    mockRecordingConfig = {
-      ...mockRecordingConfig,
-      studyHasScreenRecording: true,
-      currentComponentHasScreenRecording: true,
-    };
-    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(
-      new MockMediaStream([mockTrackFactory('monitor')]) as unknown as MediaStream,
-    );
-    let finishChunkUpload!: () => void;
-    const saveScreenRecording = vi.fn((_blob: Blob, identifier: string) => (
-      identifier.includes('__chunk_')
-        ? new Promise<void>((resolve) => { finishChunkUpload = resolve; })
-        : Promise.resolve()
-    ));
-    mockStorageEngine = { saveScreenRecording };
-    const { result } = renderHook(() => useRecording());
-    act(() => { result.current.startScreenCapture(); });
-    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
-    act(() => {
-      MockMediaRecorder.instances[0].triggerEvent('dataavailable', new Blob(['chunk'], { type: 'video/webm' }));
-    });
-    await waitFor(() => expect(saveScreenRecording).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('__chunk_0')));
-
-    act(() => { result.current.stopScreenCapture(); });
-    let stopped = false;
-    const pendingStop = result.current.stopScreenRecording().then(() => { stopped = true; });
-    await act(async () => { await Promise.resolve(); });
-    expect(stopped).toBe(false);
-
-    await act(async () => {
-      finishChunkUpload();
-      await pendingStop;
-    });
-    expect(stopped).toBe(true);
-  });
-
   test('does not read chunk manifests from another study', () => {
     window.sessionStorage.setItem('revisit-recording-chunks:study-one:anonymous:segment', JSON.stringify(['segment__chunk_0']));
     mockStudyId = 'study-two';
@@ -580,7 +451,6 @@ describe('useRecording startScreenCapture', () => {
   test.each([
     ['window', 'window', 'Please share an entire monitor. Tab and window sharing cannot be used for this study.'],
     ['tab', 'browser', 'Please share an entire monitor. Tab and window sharing cannot be used for this study.'],
-    ['missing metadata', null, 'This browser cannot verify whole-monitor sharing. Please use a supported browser to continue.'],
   ])('rejects %s capture for requireEntireScreen', async (_name, displaySurface, message) => {
     mockRequireEntireScreen = true;
     mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true };
@@ -593,6 +463,26 @@ describe('useRecording startScreenCapture', () => {
     expect(invalidStream.getTracks()[0].stop).toHaveBeenCalledOnce();
   });
 
+  test('allows live screen recording without surface metadata and reports a warning', async () => {
+    mockRequireEntireScreen = true;
+    mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true, currentComponentHasScreenRecording: true };
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
+    const stream = new MockMediaStream([mockTrackFactory(null)]);
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(stream as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isScreenCapturing).toBe(true));
+    expect(result.current.screenCaptureVerificationError).toBeNull();
+    expect(result.current.screenCaptureWarning).toContain('cannot verify');
+    expect(stream.getTracks()[0].stop).not.toHaveBeenCalled();
+    expect(result.current.hasActiveVerifiedScreenCapture()).toBe(true);
+    expect(result.current.isScreenRecording).toBe(true);
+    act(() => { MockMediaRecorder.instances[0].triggerEvent('dataavailable', new Blob(['recording'])); });
+    expect(mockStorageEngine.saveScreenRecording).not.toHaveBeenCalled();
+    await act(async () => { await result.current.stopScreenRecording(); });
+    expect(mockStorageEngine.saveScreenRecording).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), mockAssetOwner.trialAssetEntry!.key);
+  });
+
   test('accepts a live monitor capture when requireEntireScreen is enabled', async () => {
     mockRequireEntireScreen = true;
     mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true };
@@ -602,6 +492,12 @@ describe('useRecording startScreenCapture', () => {
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.isScreenCapturing).toBe(true));
     expect(result.current.screenCaptureVerificationError).toBeNull();
+    expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({
+      monitorTypeSurfaces: 'include',
+      selfBrowserSurface: 'exclude',
+      video: expect.objectContaining({ displaySurface: 'monitor' }),
+    }));
+    expect(vi.mocked(navigator.mediaDevices.getDisplayMedia).mock.calls[0][0]).not.toHaveProperty('preferCurrentTab');
   });
 
   test('does not reject when a share started on the introduction ends on the permission step', async () => {

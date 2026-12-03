@@ -23,6 +23,7 @@ const context = vi.hoisted(() => ({
   storageEngine: undefined as undefined | {
     getCurrentParticipantDataSnapshot: () => { answers: StoreState['answers'] } | null;
     saveAnswers: (answers: StoreState['answers']) => Promise<void>;
+    flushPendingParticipantData: () => Promise<void>;
   },
   deleteDynamicBlockAnswers: vi.fn((payload) => ({ type: 'deleteDynamicBlockAnswers', payload })),
 }));
@@ -187,6 +188,7 @@ test('Previous persists a recording archive before navigating so reload cannot r
   context.storageEngine = {
     getCurrentParticipantDataSnapshot: () => ({ answers: persistedAnswers }),
     saveAnswers,
+    flushPendingParticipantData: vi.fn(async () => {}),
   };
   context.windowEvents = { finalizeVisit: vi.fn(async (beforeComplete) => { await beforeComplete?.(); return true; }) };
   const { result } = renderHook(() => usePreviousStep());
@@ -202,6 +204,75 @@ test('Previous persists a recording archive before navigating so reload cannot r
     windowEvents: [[120, 'displaystatus', 'single']],
   });
   expect(context.windowEvents.finalizeVisit).toHaveBeenCalledWith(expect.any(Function));
+});
+
+test('Previous flushes a recording archive before navigating without visit finalization', async () => {
+  await prepareParticipant(false);
+  context.step = 1;
+  context.params = { funcIndex: encryptIndex(0) };
+  const identifier = 'adaptive_1_question_0';
+  const persistedAnswers = {
+    ...context.state.answers,
+    [identifier]: {
+      componentName: 'question',
+      trialOrder: '1_0',
+      startTime: 100,
+      endTime: -1,
+      answer: {},
+      recordingSegments: ['segment-1'],
+    },
+  } as unknown as StoreState['answers'];
+  const saveAnswers = vi.fn(async (answers: StoreState['answers']) => { Object.assign(persistedAnswers, answers); });
+  let releaseFlush!: () => void;
+  const flushPendingParticipantData = vi.fn(() => new Promise<void>((resolve) => { releaseFlush = resolve; }));
+  context.storageEngine = {
+    getCurrentParticipantDataSnapshot: () => ({ answers: persistedAnswers }),
+    saveAnswers,
+    flushPendingParticipantData,
+  };
+  const { result } = renderHook(() => usePreviousStep());
+
+  const navigation = result.current.goToPreviousStep();
+  await vi.waitFor(() => expect(flushPendingParticipantData).toHaveBeenCalledOnce());
+  expect(saveAnswers).toHaveBeenCalledOnce();
+  expect(context.navigate).not.toHaveBeenCalled();
+  await act(async () => { releaseFlush(); await navigation; });
+
+  expect(context.navigate).toHaveBeenCalledOnce();
+  expect(persistedAnswers[identifier]).toMatchObject({ recordingArchived: true, endTime: -1 });
+});
+
+test('Previous does not archive a dynamic answer whose only media reference is its ordinary asset identifier', async () => {
+  await prepareParticipant(false);
+  context.step = 1;
+  context.params = { funcIndex: encryptIndex(0) };
+  const identifier = 'adaptive_1_question_0';
+  const saveAnswers = vi.fn(async () => {});
+  const flushPendingParticipantData = vi.fn(async () => {});
+  context.storageEngine = {
+    getCurrentParticipantDataSnapshot: () => ({
+      answers: {
+        ...context.state.answers,
+        [identifier]: {
+          componentName: 'question',
+          trialOrder: '1_0',
+          startTime: 100,
+          endTime: -1,
+          assetIdentifier: identifier,
+          windowEvents: [[120, 'focus', 'blur']],
+        },
+      } as unknown as StoreState['answers'],
+    }),
+    saveAnswers,
+    flushPendingParticipantData,
+  };
+  const { result } = renderHook(() => usePreviousStep());
+
+  await act(async () => { await result.current.goToPreviousStep(); });
+
+  expect(saveAnswers).not.toHaveBeenCalled();
+  expect(flushPendingParticipantData).not.toHaveBeenCalled();
+  expect(context.navigate).toHaveBeenCalledOnce();
 });
 
 test('Previous preserves a saved global-store answer so reload keeps it active', async () => {
@@ -236,6 +307,7 @@ test('Previous preserves a saved global-store answer so reload keeps it active',
   context.storageEngine = {
     getCurrentParticipantDataSnapshot: () => ({ answers: persistedAnswers }),
     saveAnswers,
+    flushPendingParticipantData: vi.fn(async () => {}),
   };
   const { result } = renderHook(() => usePreviousStep());
 
@@ -266,6 +338,7 @@ test('Previous does not navigate when archive persistence fails inside finalizat
       } as unknown as StoreState['answers'],
     }),
     saveAnswers: vi.fn(async () => { throw new Error('archive save failed'); }),
+    flushPendingParticipantData: vi.fn(async () => {}),
   };
   let beforeComplete: (() => Promise<void>) | undefined;
   context.windowEvents = {

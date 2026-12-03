@@ -1692,7 +1692,7 @@ describe.each([
     expect(sequenceAssignment).toEqual(expect.objectContaining(progressData));
   });
 
-  test('retryFailedWrites publishes a successfully retried screen recording chunk', async () => {
+  test('retryFailedWrites persists a failed screen recording chunk', async () => {
     const failingStorageEngine = new FailingScreenRecordingLocalStorageEngine(true);
     storageEngine = failingStorageEngine;
     await storageEngine.connect();
@@ -1700,18 +1700,13 @@ describe.each([
     const participantSession = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
     const chunkName = 'trial__chunk_0';
     const chunk = new Blob(['chunk data'], { type: 'video/webm' });
-    const onUploadSuccess = vi.fn();
-    storageEngine.subscribeToAssetUploadSuccess(onUploadSuccess);
-
     failingStorageEngine.failNextScreenRecording();
     await expect(storageEngine.saveScreenRecording(chunk, chunkName)).rejects.toThrow('Screen recording chunk upload failed');
-    expect(onUploadSuccess).not.toHaveBeenCalled();
     await expect(storageEngine.flushPendingAssetUploads()).rejects.toThrow('Screen recording chunk upload failed');
 
     await storageEngine.retryFailedWrites();
     await expect(storageEngine.flushPendingAssetUploads()).resolves.toBeUndefined();
 
-    expect(onUploadSuccess).toHaveBeenCalledExactlyOnceWith(`screenRecording/${chunkName}`);
     const persistedChunk = await (failingStorageEngine as unknown as {
       _getFromStorage: (prefix: string, type: string) => Promise<Blob | null>;
     })._getFromStorage(`screenRecording/${participantSession.participantId}`, chunkName);

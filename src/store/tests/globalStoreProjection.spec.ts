@@ -20,13 +20,27 @@ test('an earlier revision clears later progress and cached values while preservi
       windowEvents: [[150, 'displaystatus', 'multiple']],
       formOrder: { response: ['b', 'a'] },
     }),
+    C: makeStoredAnswer({
+      identifier: 'C',
+      trialOrder: '2',
+      answer: { cost: 15 },
+      assetIdentifier: 'ordinary-trial-asset',
+      windowEvents: [[175, 'focus', 'blur']],
+    }),
     dynamic: makeStoredAnswer({
       identifier: 'dynamic',
-      trialOrder: '2_0',
+      trialOrder: '3_0',
       answer: { cost: 5 },
       recordingSegments: ['dynamic-segment'],
       recordingChunkKeys: { 'dynamic-segment': ['dynamic-chunk'] },
       windowEvents: [[30, 'displaystatus', 'multiple']],
+    }),
+    dynamicOrdinary: makeStoredAnswer({
+      identifier: 'dynamicOrdinary',
+      trialOrder: '3_1',
+      answer: { cost: 8 },
+      assetIdentifier: 'ordinary-dynamic-trial-asset',
+      windowEvents: [[45, 'focus', 'blur']],
     }),
   };
   const revised = { ...original.A, answer: { cost: 10 } };
@@ -40,6 +54,8 @@ test('an earlier revision clears later progress and cached values while preservi
   expect(result.B.recordingSegments).toEqual(['old-B-recording']);
   expect(result.B.recordingSegmentRanges).toEqual([{ assetIdentifier: 'old-B-recording', startTime: 100, endTime: 200 }]);
   expect(result.B.windowEvents).toEqual([[150, 'displaystatus', 'multiple']]);
+  expect(result.C.assetIdentifier).toBeUndefined();
+  expect(result.C.windowEvents).toEqual([]);
   expect(result.dynamic).toMatchObject({
     answer: {},
     endTime: -1,
@@ -48,5 +64,6 @@ test('an earlier revision clears later progress and cached values while preservi
     recordingChunkKeys: { 'dynamic-segment': ['dynamic-chunk'] },
     windowEvents: [[30, 'displaystatus', 'multiple']],
   });
+  expect(result.dynamicOrdinary).toBeUndefined();
   expect(original.B.answer.cost).toBe(20);
 });

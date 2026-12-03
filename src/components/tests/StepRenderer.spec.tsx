@@ -26,6 +26,7 @@ const gamepadMocks = vi.hoisted(() => ({
   events: undefined as WindowEventsRef | undefined,
   capture: false,
   requireEntireScreen: false,
+  supportsDisplaySurface: true,
   captureActive: false,
   screenRecordingActive: undefined as boolean | undefined,
   recordingStartTime: undefined as number | undefined,
@@ -95,12 +96,13 @@ const pdfExportMocks = vi.hoisted(() => ({
 let mockShowTitleBar = true;
 let mockShowStudyBrowser = false;
 let mockDevelopmentModeEnabled = false;
-let mockStorageEngine: Pick<LocalStorageEngine, 'subscribeToParticipantDataWriteErrors' | 'saveAnswers' | 'flushPendingParticipantData' | 'flushPendingAssetUploads' | 'registerParticipantFinalizationBarrier'> = {
+let mockStorageEngine: Pick<LocalStorageEngine, 'subscribeToParticipantDataWriteErrors' | 'saveAnswers' | 'flushPendingParticipantData' | 'flushPendingAssetUploads' | 'registerParticipantFinalizationBarrier' | 'getCurrentParticipantDataSnapshot'> = {
   subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
   saveAnswers: mockSaveInterruptedAnswers,
   flushPendingParticipantData: mockFlushPendingParticipantData,
   flushPendingAssetUploads: mockFlushPendingAssetUploads,
   registerParticipantFinalizationBarrier: mockRegisterParticipantFinalizationBarrier,
+  getCurrentParticipantDataSnapshot: () => ({ answers: mockAnswers } as unknown as ParticipantData),
 };
 
 function setScreenExtended(isExtended: boolean) {
@@ -254,6 +256,7 @@ vi.mock('../../store/hooks/useRecording', () => ({
       startScreenCapture: gamepadMocks.startCapture,
       screenCaptureVerificationError: null,
       screenRecordingError: null,
+      supportsDisplaySurface: gamepadMocks.supportsDisplaySurface,
       hasActiveVerifiedScreenCapture: gamepadMocks.hasActiveVerifiedScreenCapture,
       getRecordingChunkKeys: gamepadMocks.getRecordingChunkKeys,
       subscribeToRecordingChunkUpdates: (listener: (trialName: string, chunkKeys: string[]) => void) => {
@@ -414,6 +417,7 @@ describe('StepRenderer', () => {
   beforeEach(() => {
     gamepadMocks.capture = false;
     gamepadMocks.requireEntireScreen = false;
+    gamepadMocks.supportsDisplaySurface = true;
     gamepadMocks.captureActive = false;
     gamepadMocks.screenRecordingActive = undefined;
     gamepadMocks.assetSegments = ['task_0__screen_visit'];
@@ -481,6 +485,7 @@ describe('StepRenderer', () => {
       flushPendingParticipantData: mockFlushPendingParticipantData,
       flushPendingAssetUploads: mockFlushPendingAssetUploads,
       registerParticipantFinalizationBarrier: mockRegisterParticipantFinalizationBarrier,
+      getCurrentParticipantDataSnapshot: () => ({ answers: mockAnswers } as unknown as ParticipantData),
     };
     mockSaveInterruptedAnswers.mockReset().mockResolvedValue(undefined);
     mockFlushPendingParticipantData.mockReset().mockResolvedValue(undefined);
@@ -646,52 +651,6 @@ describe('StepRenderer', () => {
     view.unmount();
   });
 
-  test('drains a chunk manifest save before participant finalization', async () => {
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    mockCurrentComponent = 'task';
-    mockCurrentIdentifier = 'task_0';
-    mockAnswers.task_0 = {
-      ...mockAnswers.task_0,
-      assetIdentifier: 'task_0__screen_visit',
-      recordingSegments: ['task_0__screen_visit'],
-    } as typeof mockAnswers.task_0;
-    const view = await act(async () => render(<StepRenderer />));
-    expect(mockParticipantFinalizationBarrier).toBeTypeOf('function');
-    mockSaveInterruptedAnswers.mockClear();
-
-    let finishRecorderStop!: () => void;
-    gamepadMocks.stopRecording.mockImplementationOnce(() => new Promise<void>((resolve) => {
-      finishRecorderStop = resolve;
-    }));
-    let resolveManifestSave!: () => void;
-    mockSaveInterruptedAnswers.mockImplementationOnce(() => new Promise<void>((resolve) => {
-      resolveManifestSave = resolve;
-    }));
-    mockFlushPendingAssetUploads.mockImplementationOnce(async () => {
-      gamepadMocks.chunkKeys = ['task_0__screen_visit__chunk_0'];
-      gamepadMocks.chunkUpdateListener?.('task_0__screen_visit', gamepadMocks.chunkKeys);
-    });
-
-    let barrierComplete = false;
-    const finalization = mockParticipantFinalizationBarrier!().then(() => { barrierComplete = true; });
-    await waitFor(() => expect(gamepadMocks.stopRecording).toHaveBeenCalledOnce());
-    expect(mockFlushPendingAssetUploads).not.toHaveBeenCalled();
-    expect(barrierComplete).toBe(false);
-
-    await act(async () => { finishRecorderStop(); });
-    await waitFor(() => expect(mockFlushPendingAssetUploads).toHaveBeenCalledOnce());
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalledOnce());
-    expect(barrierComplete).toBe(false);
-    expect(mockFlushPendingParticipantData).not.toHaveBeenCalled();
-
-    await act(async () => { resolveManifestSave(); });
-    await finalization;
-    expect(barrierComplete).toBe(true);
-    expect(mockFlushPendingParticipantData).toHaveBeenCalledOnce();
-    view.unmount();
-  });
-
   test('lets storage report failed media uploads as a structured finalization result', async () => {
     gamepadMocks.requireEntireScreen = true;
     gamepadMocks.captureActive = true;
@@ -707,23 +666,34 @@ describe('StepRenderer', () => {
     view.unmount();
   });
 
-  test('checkpoints the current segment and observations on pagehide', async () => {
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    gamepadMocks.recordingStartTime = 120;
-    mockCurrentComponent = 'task';
-    const view = await act(async () => render(<StepRenderer />));
-    gamepadMocks.events?.current.push([150, 'studyactivity', 'pointer-left']);
+  test('does not save unfinished answers on a timer or pagehide', async () => {
+    vi.useFakeTimers();
+    try {
+      gamepadMocks.requireEntireScreen = true;
+      gamepadMocks.captureActive = true;
+      mockCurrentComponent = 'task';
+      mockCurrentIdentifier = 'task_0';
+      const view = await act(async () => render(<StepRenderer />));
+      await act(async () => { vi.advanceTimersByTime(12000); });
+      await act(async () => { fireEvent(window, new Event('pagehide')); });
+      expect(mockSaveInterruptedAnswers).not.toHaveBeenCalled();
+      expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function');
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    await act(async () => { fireEvent(window, new Event('pagehide')); });
-    expect(mockSaveInterruptedAnswers).toHaveBeenCalledWith(expect.objectContaining({
-      task_0: expect.objectContaining({
-        assetIdentifier: 'task_0__screen_visit',
-        recordingSegments: ['task_0__screen_visit'],
-        recordingSegmentRanges: [expect.objectContaining({ assetIdentifier: 'task_0__screen_visit' })],
-        windowEvents: expect.arrayContaining([[150, 'studyactivity', 'pointer-left']]),
-      }),
-    }));
+  test('shows the unsupported-surface warning before direct task capture', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.supportsDisplaySurface = false;
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+
+    const view = await act(async () => render(<StepRenderer />));
+
+    expect(view.getByText(/may not be able to verify that you selected an entire screen/)).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Share entire monitor' })).toBeTruthy();
     view.unmount();
   });
 
@@ -756,7 +726,7 @@ describe('StepRenderer', () => {
     view.unmount();
   });
 
-  test('waits for stopped recording uploads before saving interruption chunks and persists later retry updates', async () => {
+  test('waits for stopped recording uploads before saving interruption metadata', async () => {
     gamepadMocks.requireEntireScreen = true;
     gamepadMocks.interrupted = true;
     mockCurrentComponent = 'task';
@@ -777,65 +747,6 @@ describe('StepRenderer', () => {
       }),
     })));
 
-    const laterEvent: [number, 'displaystatus', string] = [250, 'displaystatus', 'single'];
-    mockAnswers.task_0 = {
-      ...mockAnswers.task_0,
-      answer: { response: 'accepted after reshare' },
-      startTime: 200,
-      endTime: 260,
-      recordingSegments: ['task_0__screen_visit', 'accepted-segment'],
-      recordingSegmentRanges: [
-        { assetIdentifier: 'task_0__screen_visit', startTime: 120, endTime: 180 },
-        { assetIdentifier: 'accepted-segment', startTime: 200, endTime: 260 },
-      ],
-      windowEvents: [laterEvent],
-    } as unknown as typeof mockAnswers.task_0;
-    gamepadMocks.chunkKeys = ['task_0__screen_visit__chunk_0', 'task_0__screen_visit__chunk_1'];
-    await act(async () => { gamepadMocks.chunkUpdateListener?.('task_0__screen_visit', gamepadMocks.chunkKeys); });
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
-      task_0: expect.objectContaining({
-        answer: { response: 'accepted after reshare' },
-        endTime: 260,
-        recordingSegments: expect.arrayContaining(['accepted-segment', 'task_0__screen_visit']),
-        recordingSegmentRanges: expect.arrayContaining([
-          expect.objectContaining({ assetIdentifier: 'accepted-segment' }),
-          expect.objectContaining({ assetIdentifier: 'task_0__screen_visit' }),
-        ]),
-        windowEvents: expect.arrayContaining([laterEvent]),
-        recordingChunkKeys: { task_0__screen_visit: gamepadMocks.chunkKeys },
-      }),
-    })));
-    view.unmount();
-  });
-
-  test('persists chunk uploads that finish after a completed answer was saved', async () => {
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    mockCurrentComponent = 'task';
-    mockCurrentIdentifier = 'task_0';
-    mockAnswers.task_0 = {
-      ...mockAnswers.task_0,
-      assetIdentifier: 'task_0__screen_visit',
-      answer: { response: 'completed' },
-      endTime: 250,
-      recordingSegments: ['task_0__screen_visit'],
-      recordingChunkKeys: {},
-    } as typeof mockAnswers.task_0;
-    const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(gamepadMocks.chunkUpdateListener).toBeTypeOf('function'));
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalled());
-    mockSaveInterruptedAnswers.mockClear();
-
-    gamepadMocks.chunkKeys = ['task_0__screen_visit__chunk_0'];
-    await act(async () => { gamepadMocks.chunkUpdateListener?.('task_0__screen_visit', gamepadMocks.chunkKeys); });
-
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalledWith(expect.objectContaining({
-      task_0: expect.objectContaining({
-        answer: { response: 'completed' },
-        endTime: 250,
-        recordingChunkKeys: { task_0__screen_visit: ['task_0__screen_visit__chunk_0'] },
-      }),
-    })));
     view.unmount();
   });
 
@@ -969,13 +880,43 @@ describe('StepRenderer', () => {
     view.unmount();
   });
 
+  test('waits for participant data writes after checkpoint and archive before Previous completes', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.captureActive = true;
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+    let finishParticipantWrite!: () => void;
+    mockFlushPendingParticipantData.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      finishParticipantWrite = resolve;
+    }));
+    const view = await act(async () => render(<StepRenderer />));
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
+    const beforeComplete = vi.fn(async () => {});
+
+    let saved = false;
+    let completed = false;
+    const finalization = gamepadMocks.events!.finalizeVisit!(beforeComplete).then((result) => {
+      saved = result;
+      completed = true;
+    });
+    await waitFor(() => expect(mockFlushPendingParticipantData).toHaveBeenCalledOnce());
+    expect(beforeComplete).toHaveBeenCalledOnce();
+    expect(completed).toBe(false);
+
+    await act(async () => { finishParticipantWrite(); await finalization; });
+
+    expect(saved).toBe(true);
+    expect(completed).toBe(true);
+    view.unmount();
+  });
+
   test('does not complete Previous finalization while media uploads are unavailable', async () => {
     gamepadMocks.requireEntireScreen = true;
     gamepadMocks.captureActive = true;
     mockCurrentComponent = 'task';
     mockCurrentIdentifier = 'task_0';
     const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalled());
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
     mockFlushPendingAssetUploads.mockRejectedValueOnce(new Error('media upload failed'));
 
     let saved = true;
@@ -988,6 +929,24 @@ describe('StepRenderer', () => {
       title: 'Failed to Save Response',
     }));
     expect(gamepadMocks.events?.submissionFinalizing).toBe(false);
+    view.unmount();
+  });
+
+  test('does not dispatch an unfinished answer checkpoint when Previous participant-data flush fails', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.captureActive = true;
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+    const view = await act(async () => render(<StepRenderer />));
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
+    gamepadMocks.saveTrialAnswerAction.mockClear();
+    mockFlushPendingParticipantData.mockRejectedValueOnce(new Error('participant write failed'));
+
+    let saved = true;
+    await act(async () => { saved = await gamepadMocks.events?.finalizeVisit?.() ?? true; });
+
+    expect(saved).toBe(false);
+    expect(gamepadMocks.saveTrialAnswerAction).not.toHaveBeenCalled();
     view.unmount();
   });
 
@@ -1027,7 +986,7 @@ describe('StepRenderer', () => {
     mockCurrentComponent = 'task';
     mockCurrentIdentifier = 'task_0';
     const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalled());
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
     mockSaveInterruptedAnswers.mockRejectedValueOnce(new Error('checkpoint failed'));
     gamepadMocks.simulateRecorderEffect = true;
     gamepadMocks.lastRecordingAsset = 'task_0__screen_visit';
@@ -1039,12 +998,7 @@ describe('StepRenderer', () => {
     expect(saved).toBe(false);
     expect(gamepadMocks.rotateAssetIdentifier).toHaveBeenCalledOnce();
     await waitFor(() => expect(gamepadMocks.startRecording).toHaveBeenCalledExactlyOnceWith('task_0__screen_retry'));
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
-      task_0: expect.objectContaining({
-        recordingSegments: expect.arrayContaining(['task_0__screen_retry']),
-        windowEvents: expect.arrayContaining([[150, 'studyactivity', 'pointer-left']]),
-      }),
-    })));
+    expect(gamepadMocks.events?.current).toContainEqual([150, 'studyactivity', 'pointer-left']);
     view.unmount();
   });
 
@@ -1057,7 +1011,7 @@ describe('StepRenderer', () => {
     mockCurrentComponent = 'task';
     mockCurrentIdentifier = 'task_0';
     const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalled());
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
     const failArchiveSave = vi.fn(async () => { throw new Error('archive save failed'); });
 
     let saved = true;
@@ -1067,6 +1021,71 @@ describe('StepRenderer', () => {
     expect(failArchiveSave).toHaveBeenCalledOnce();
     expect(gamepadMocks.rotateAssetIdentifier).toHaveBeenCalledOnce();
     await waitFor(() => expect(gamepadMocks.startRecording).toHaveBeenCalledExactlyOnceWith('task_0__screen_retry'));
+    view.unmount();
+  });
+
+  test('keeps the task mounted and inert while recording restarts after finalization fails', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.captureActive = true;
+    gamepadMocks.recordingStartTime = 120;
+    gamepadMocks.simulateRecorderEffect = true;
+    gamepadMocks.lastRecordingAsset = 'task_0__screen_visit';
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+    const view = await act(async () => render(<StepRenderer />));
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
+    const failArchiveSave = vi.fn(async () => { throw new Error('archive save failed'); });
+    gamepadMocks.hasActiveVerifiedScreenCapture.mockReturnValue(false);
+    gamepadMocks.captureActive = false;
+
+    let saved = true;
+    await act(async () => { saved = await gamepadMocks.events?.finalizeVisit?.(failArchiveSave) ?? true; });
+
+    expect(saved).toBe(false);
+    expect(view.queryByTestId('outlet')).not.toBeNull();
+    expect(view.getByTestId('outlet').parentElement?.hasAttribute('inert')).toBe(true);
+    expect(view.getByTestId('app-navbar').hasAttribute('inert')).toBe(true);
+
+    gamepadMocks.captureActive = true;
+    gamepadMocks.hasActiveVerifiedScreenCapture.mockReturnValue(true);
+    await act(async () => view.rerender(<StepRenderer />));
+    await waitFor(() => {
+      expect(view.getByTestId('outlet').parentElement?.hasAttribute('inert')).toBe(false);
+      expect(view.getByTestId('app-navbar').hasAttribute('inert')).toBe(false);
+    });
+    view.unmount();
+  });
+
+  test('preserves events checkpointed during an earlier deferred-event drain pass', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.captureActive = true;
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+    let finishFirstCheckpoint!: () => void;
+    const savedAnswers: Record<string, StoredAnswer>[] = [];
+    mockSaveInterruptedAnswers.mockImplementationOnce((answers: Record<string, StoredAnswer>) => {
+      savedAnswers.push(answers);
+      return new Promise<void>((resolve) => { finishFirstCheckpoint = resolve; });
+    }).mockImplementation((answers: Record<string, StoredAnswer>) => {
+      savedAnswers.push(answers);
+      return Promise.resolve();
+    });
+    const view = await act(async () => render(<StepRenderer />));
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
+    gamepadMocks.events!.current.push([130, 'studyactivity', 'pointer-entered']);
+
+    let finalized = false;
+    const finalization = gamepadMocks.events!.finalizeVisit!().then((result) => { finalized = result; });
+    await waitFor(() => expect(finishFirstCheckpoint).toBeTypeOf('function'));
+    gamepadMocks.events!.submissionDeferredEvents = [[140, 'studyactivity', 'pointer-left']];
+    await act(async () => { finishFirstCheckpoint(); await finalization; });
+
+    expect(finalized).toBe(true);
+    const drainedEvents = savedAnswers.at(-1)?.task_0.windowEvents;
+    expect(drainedEvents).toEqual(expect.arrayContaining([
+      [130, 'studyactivity', 'pointer-entered'],
+      [140, 'studyactivity', 'pointer-left'],
+    ]));
     view.unmount();
   });
 
@@ -1090,7 +1109,7 @@ describe('StepRenderer', () => {
     const view = await act(async () => render(<StepRenderer />));
     gamepadMocks.events?.current.push([250, 'studyactivity', 'focus-lost']);
 
-    await act(async () => { fireEvent(window, new Event('pagehide')); });
+    await act(async () => { await gamepadMocks.events?.finalizeVisit?.(); });
     expect(mockSaveInterruptedAnswers).toHaveBeenCalledWith(expect.objectContaining({
       task_0: expect.objectContaining({
         assetIdentifier: 'accepted-recording',
@@ -1126,7 +1145,7 @@ describe('StepRenderer', () => {
     const view = await act(async () => render(<StepRenderer />));
     gamepadMocks.events?.current.push([250, 'studyactivity', 'focus-lost']);
 
-    await act(async () => { fireEvent(window, new Event('pagehide')); });
+    await act(async () => { await gamepadMocks.events?.finalizeVisit?.(); });
     expect(mockSaveInterruptedAnswers).toHaveBeenCalledWith(expect.objectContaining({
       task_0: expect.objectContaining({
         assetIdentifier: 'task_0__screen_visit',
@@ -1138,63 +1157,6 @@ describe('StepRenderer', () => {
         }),
         recordingSegmentRanges: expect.arrayContaining([expect.objectContaining({ assetIdentifier: 'task_0__screen_visit' })]),
         windowEvents: expect.arrayContaining([[250, 'studyactivity', 'focus-lost']]),
-      }),
-    }));
-    view.unmount();
-  });
-
-  test('late checkpoints do not dispatch stale answers or remove the next task events', async () => {
-    let resolveCheckpoint!: () => void;
-    mockSaveInterruptedAnswers.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveCheckpoint = resolve; }));
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    mockCurrentComponent = 'task';
-    mockCurrentIdentifier = 'task_0';
-    const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(resolveCheckpoint).toBeTypeOf('function'));
-
-    mockCurrentIdentifier = 'task_1';
-    await act(async () => view.rerender(<StepRenderer />));
-    const nextTaskEvent: [number, 'studyactivity', 'focus-lost'] = [500, 'studyactivity', 'focus-lost'];
-    gamepadMocks.events?.current.push(nextTaskEvent);
-    await act(async () => { resolveCheckpoint(); await Promise.resolve(); });
-
-    expect(gamepadMocks.events?.current).toContainEqual(nextTaskEvent);
-    expect(mockDispatch).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: 'saveTrialAnswer',
-      payload: expect.objectContaining({ identifier: 'task_0' }),
-    }));
-    view.unmount();
-  });
-
-  test('a late checkpoint preserves newer interruption ranges and chunks', async () => {
-    let resolveCheckpoint!: () => void;
-    mockSaveInterruptedAnswers.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveCheckpoint = resolve; }));
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    mockCurrentComponent = 'task';
-    mockCurrentIdentifier = 'task_0';
-    const view = await act(async () => render(<StepRenderer />));
-    await waitFor(() => expect(resolveCheckpoint).toBeTypeOf('function'));
-
-    const newerRecordingEndTime = Date.now() + 1000;
-    mockAnswers.task_0 = {
-      ...mockAnswers.task_0,
-      recordingEndTime: newerRecordingEndTime,
-      recordingSegmentRanges: [{ assetIdentifier: 'task_0__screen_visit', startTime: 120, endTime: newerRecordingEndTime }],
-      recordingChunkKeys: { task_0__screen_visit: ['chunk-0', 'chunk-1'] },
-      windowEvents: [[newerRecordingEndTime, 'captureinterrupted', 'screen']],
-    } as unknown as typeof mockAnswers.task_0;
-    await act(async () => view.rerender(<StepRenderer />));
-    await act(async () => { resolveCheckpoint(); await Promise.resolve(); });
-
-    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'saveTrialAnswer',
-      payload: expect.objectContaining({
-        recordingEndTime: newerRecordingEndTime,
-        recordingSegmentRanges: [expect.objectContaining({ endTime: newerRecordingEndTime })],
-        recordingChunkKeys: { task_0__screen_visit: ['chunk-0', 'chunk-1'] },
-        windowEvents: expect.arrayContaining([[newerRecordingEndTime, 'captureinterrupted', 'screen']]),
       }),
     }));
     view.unmount();
@@ -1226,6 +1188,38 @@ describe('StepRenderer', () => {
         windowEvents: expect.arrayContaining([[150, 'studyactivity', 'pointer-left']]),
       }),
     }));
+  });
+
+  test('preserves checkpointed observations when sharing stops after a failed Previous save', async () => {
+    gamepadMocks.requireEntireScreen = true;
+    gamepadMocks.captureActive = true;
+    gamepadMocks.recordingStartTime = 120;
+    mockCurrentComponent = 'task';
+    mockCurrentIdentifier = 'task_0';
+    const view = await act(async () => render(<StepRenderer />));
+    await waitFor(() => expect(gamepadMocks.events?.finalizeVisit).toBeTypeOf('function'));
+    gamepadMocks.events!.current.push([150, 'studyactivity', 'pointer-left']);
+    mockFlushPendingParticipantData.mockRejectedValueOnce(new Error('participant write failed'));
+
+    let saved = true;
+    await act(async () => { saved = await gamepadMocks.events?.finalizeVisit?.() ?? true; });
+    expect(saved).toBe(false);
+    expect(gamepadMocks.events?.recordingCheckpoint?.answer.windowEvents).toContainEqual([150, 'studyactivity', 'pointer-left']);
+
+    gamepadMocks.captureActive = true;
+    await act(async () => view.rerender(<StepRenderer />));
+    gamepadMocks.captureActive = false;
+    gamepadMocks.interrupted = true;
+    await act(async () => view.rerender(<StepRenderer />));
+
+    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenCalledTimes(2));
+    const interruptedAnswer = mockSaveInterruptedAnswers.mock.calls[1][0].task_0;
+    expect(interruptedAnswer.windowEvents).toContainEqual([150, 'studyactivity', 'pointer-left']);
+    expect(interruptedAnswer.recordingSegments).toContain('task_0__screen_visit');
+    expect(interruptedAnswer.recordingSegmentRanges).toContainEqual(expect.objectContaining({
+      assetIdentifier: 'task_0__screen_visit', startTime: 120,
+    }));
+    view.unmount();
   });
 
   test('keeps the interruption page in a saving state until the answer write is flushed', async () => {
@@ -1304,32 +1298,6 @@ describe('StepRenderer', () => {
 
     expect(view.getByTestId('recording-rejection').textContent).toBe('safe-to-close');
     expect(mockFlushPendingAssetUploads).not.toHaveBeenCalled();
-    view.unmount();
-  });
-
-  test('keeps the observation checkpoint timer stable and reads the latest answer', async () => {
-    gamepadMocks.requireEntireScreen = true;
-    gamepadMocks.captureActive = true;
-    mockCurrentComponent = 'task';
-    mockCurrentIdentifier = 'task_0';
-    const setIntervalSpy = vi.spyOn(window, 'setInterval');
-    const view = await act(async () => render(<StepRenderer />));
-    const checkpointInterval = setIntervalSpy.mock.calls.find(([, delay]) => delay === 4000);
-    const checkpointIntervalCount = setIntervalSpy.mock.calls.filter(([, delay]) => delay === 4000).length;
-    expect(checkpointInterval).toBeDefined();
-
-    gamepadMocks.answersOverride = {
-      ...mockAnswers,
-      task_0: { ...mockAnswers.task_0, answer: { response: 'latest' } },
-    };
-    await act(async () => view.rerender(<StepRenderer />));
-
-    expect(setIntervalSpy.mock.calls.filter(([, delay]) => delay === 4000)).toHaveLength(checkpointIntervalCount);
-    const runCheckpoint = checkpointInterval?.[0] as () => void;
-    await act(async () => { runCheckpoint(); await Promise.resolve(); });
-    await waitFor(() => expect(mockSaveInterruptedAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
-      task_0: expect.objectContaining({ answer: { response: 'latest' } }),
-    })));
     view.unmount();
   });
 

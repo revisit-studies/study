@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from 'react';
-import { EventType } from '../types';
+import { EventType, StoredAnswer } from '../types';
 
 // Create a context
 export type WindowEventsRef = React.RefObject<EventType[]> & {
@@ -10,6 +10,7 @@ export type WindowEventsRef = React.RefObject<EventType[]> & {
   submissionPending?: boolean;
   submissionFinalizing?: boolean;
   submissionDeferredEvents?: EventType[];
+  recordingCheckpoint?: { identifier: string; answer: StoredAnswer };
 };
 
 export const WindowEventsContext = createContext<WindowEventsRef | null>(null);

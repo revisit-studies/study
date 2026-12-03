@@ -25,6 +25,7 @@ import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromA
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
 import { useWindowEvents } from './useWindowEvents';
+import { mergeRecordingCheckpointAnswer } from '../recordingCheckpoint';
 import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
@@ -291,14 +292,20 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const retainScreenRanges = requiresEntireScreen && recordsScreen;
       const preserveAcceptedAnswer = retainRecordingSegments
         && !usesGlobalStore && !clickedPrevious && storedAnswer.endTime > 0;
+      const recordingCheckpoint = windowEvents.recordingCheckpoint?.identifier === identifier
+        ? windowEvents.recordingCheckpoint.answer
+        : undefined;
+      const submissionStoredAnswer = recordingCheckpoint
+        ? mergeRecordingCheckpointAnswer(recordingCheckpoint, storedAnswer)
+        : storedAnswer;
 
       // Get current window events. Splice empties the array and returns the removed elements, which handles clearing the array
       windowEvents.flushPending?.();
       let currentWindowEvents = windowEvents.current.slice();
-      const currentSegmentRange = storedAnswer.recordingSegmentRanges
+      const currentSegmentRange = submissionStoredAnswer.recordingSegmentRanges
         ?.find((range) => range.assetIdentifier === assetIdentifier);
       const currentVisitStartTime = currentSegmentRange?.visitStartTime
-        ?? (storedAnswer.assetIdentifier === assetIdentifier ? storedAnswer.startTime : startTime);
+        ?? (submissionStoredAnswer.assetIdentifier === assetIdentifier ? submissionStoredAnswer.startTime : startTime);
       const actualRecordingStartTime = assetIdentifier
         ? recordingContext?.getScreenRecordingStartTime?.(assetIdentifier)
         : undefined;
@@ -306,7 +313,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
       let toSave = {
-        ...storedAnswer,
+        ...submissionStoredAnswer,
         identifier,
         ...((usesGlobalStore || retainRecordingSegments)
           ? {
@@ -314,13 +321,13 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
             ...(usesGlobalStore ? { globalStoreEntry: { ...entryStore } } : {}),
             ...(retainRecordingSegments ? {
               recordingSegments: Array.from(new Set([
-                ...(storedAnswer.recordingSegments ?? []),
-                ...(storedAnswer.assetIdentifier ? [storedAnswer.assetIdentifier] : []),
+                ...(submissionStoredAnswer.recordingSegments ?? []),
+                ...(submissionStoredAnswer.assetIdentifier ? [submissionStoredAnswer.assetIdentifier] : []),
                 ...assetSegments,
                 ...(assetIdentifier ? [assetIdentifier] : []),
               ])),
               recordingSegmentRanges: (() => {
-                const ranges = storedAnswer.recordingSegmentRanges ?? [];
+                const ranges = submissionStoredAnswer.recordingSegmentRanges ?? [];
                 if (!retainScreenRanges) return ranges;
                 const existing = ranges.find((range) => range.assetIdentifier === assetIdentifier);
                 return assetIdentifier
@@ -336,8 +343,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
                     : [...ranges, {
                       assetIdentifier,
                       startTime: actualRecordingStartTime
-                        ?? (storedAnswer.assetIdentifier === assetIdentifier
-                          ? (storedAnswer.startTime || startTime)
+                        ?? (submissionStoredAnswer.assetIdentifier === assetIdentifier
+                          ? (submissionStoredAnswer.startTime || startTime)
                           : startTime),
                       endTime,
                       visitStartTime: currentVisitStartTime,
@@ -346,7 +353,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
               })(),
               ...(recordsScreen ? {
                 recordingChunkKeys: {
-                  ...(storedAnswer.recordingChunkKeys ?? {}),
+                  ...(submissionStoredAnswer.recordingChunkKeys ?? {}),
                   ...Object.fromEntries(assetSegments.flatMap((segment) => {
                     const chunkKeys = recordingContext?.getRecordingChunkKeys?.(segment) ?? [];
                     return chunkKeys.length > 0 ? [[segment, chunkKeys]] : [];
@@ -354,8 +361,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
                 },
               } : {}),
               recordingSegmentTimes: {
-                ...(storedAnswer.recordingSegmentTimes ?? {}),
-                ...(assetIdentifier ? { [assetIdentifier]: { startTime: actualRecordingStartTime ?? startTime, endTime } } : {}),
+                ...(submissionStoredAnswer.recordingSegmentTimes ?? {}),
+                ...(assetIdentifier ? { [assetIdentifier]: { startTime: actualRecordingStartTime ?? submissionStoredAnswer.recordingSegmentTimes?.[assetIdentifier]?.startTime ?? startTime, endTime } } : {}),
               },
             } : {}),
           }
@@ -366,8 +373,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         ...(retainRecordingSegments ? { recordingStartTime: startTime, recordingEndTime: endTime } : {}),
         windowEvents: [
           ...(usesGlobalStore
-            ? (studyConfig.uiConfig?.requireEntireScreen ? storedAnswer.windowEvents ?? [] : [])
-            : storedAnswer.windowEvents ?? []),
+            ? (studyConfig.uiConfig?.requireEntireScreen ? submissionStoredAnswer.windowEvents ?? [] : [])
+            : submissionStoredAnswer.windowEvents ?? []),
           ...currentWindowEvents,
         ],
         timedOut: !collectData,

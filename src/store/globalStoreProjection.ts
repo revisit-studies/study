@@ -12,11 +12,11 @@ export function projectGlobalStoreAnswers(answers: ParticipantData['answers'], a
     Object.entries(result).forEach(([identifier, candidate]) => {
       const order = parseTrialOrder(candidate.trialOrder);
       if (order.step === null || order.step < currentStep || (order.step === currentStep && (order.funcIndex ?? -1) <= (currentOrder.funcIndex ?? -1))) return;
+      const hasRetainedRecording = candidate.recordingSegments?.length
+        || candidate.recordingSegmentRanges?.length
+        || (candidate.recordingChunkKeys && Object.keys(candidate.recordingChunkKeys).length > 0);
       if (order.funcIndex !== null) {
-        const hasRecording = candidate.recordingSegments?.length
-          || candidate.assetIdentifier
-          || (candidate.recordingChunkKeys && Object.keys(candidate.recordingChunkKeys).length > 0);
-        if (hasRecording) {
+        if (hasRetainedRecording) {
           result[identifier] = {
             ...candidate,
             answer: {},
@@ -27,9 +27,6 @@ export function projectGlobalStoreAnswers(answers: ParticipantData['answers'], a
           delete result[identifier];
         }
       } else {
-        const hasRecording = candidate.recordingSegments?.length
-          || candidate.assetIdentifier
-          || (candidate.recordingChunkKeys && Object.keys(candidate.recordingChunkKeys).length > 0);
         result[identifier] = {
           ...candidate,
           globalStoreEntry: undefined,
@@ -42,7 +39,7 @@ export function projectGlobalStoreAnswers(answers: ParticipantData['answers'], a
           helpButtonClickedCount: 0,
           checkAnswer: undefined,
           responseSubmitAttempted: false,
-          windowEvents: hasRecording ? candidate.windowEvents : [],
+          windowEvents: hasRetainedRecording ? candidate.windowEvents : [],
         };
       }
     });

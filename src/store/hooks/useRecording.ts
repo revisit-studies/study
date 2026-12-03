@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { useRotateTrialAssetIdentifier, useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { useStudyConfig } from './useStudyConfig';
@@ -44,11 +44,18 @@ export function useRecording() {
 
   const { recordScreenFPS, recordAudio } = studyConfig.uiConfig;
   const requireEntireScreen = studyConfig.uiConfig.requireEntireScreen ?? false;
+  const supportsDisplaySurface = useMemo(
+    () => typeof navigator !== 'undefined'
+      && typeof navigator.mediaDevices?.getSupportedConstraints === 'function'
+      && navigator.mediaDevices.getSupportedConstraints().displaySurface === true,
+    [],
+  );
 
   const recordVideoRef = useRef<HTMLVideoElement>(null);
   const webcamVideoRef = useRef<HTMLVideoElement>(null);
   const [screenRecordingError, setRecordingError] = useState<string | null>(null);
   const [screenCaptureVerificationError, setScreenCaptureVerificationError] = useState<string | null>(null);
+  const [screenCaptureWarning, setScreenCaptureWarning] = useState<string | null>(null);
   const [audioRecordingError, setAudioRecordingError] = useState<string | null>(null);
   const [isScreenRecording, setIsScreenRecording] = useState(false);
   const [isAudioRecording, setIsAudioRecording] = useState(false);
@@ -99,9 +106,6 @@ export function useRecording() {
 
   const currentTrialName = useRef<string | null>(null);
   const currentTrialAssetIdentifier = useRef<string | null>(null);
-  const recordingChunkKeys = useRef<Map<string, string[]>>(new Map());
-  const recordingChunkUploadStates = useRef<Map<string, Map<number, boolean | undefined>>>(new Map());
-  const recordingChunkListeners = useRef(new Set<(trialName: string, chunkKeys: string[]) => void>());
   const pendingRecorderStops = useRef(new Set<Promise<void>>());
   const recordingStartTimes = useRef<Map<string, number>>(new Map());
   const recordingStopTimes = useRef<Map<string, number>>(new Map());
@@ -144,11 +148,11 @@ export function useRecording() {
       && (!currentComponentHasWebcamRecording || webcamMediaRecorder.current?.state === 'recording')
       && (!currentComponentHasAudioRecording || audioMediaRecorder.current?.state === 'recording');
     return !isStartingCapture.current && requiredRecordersAreRunning && !!track && track.readyState === 'live'
-      && (!requireEntireScreen || track.getSettings().displaySurface === 'monitor');
+      && (!requireEntireScreen || !track.getSettings().displaySurface || track.getSettings().displaySurface === 'monitor');
   }, [currentComponentHasAudioRecording, currentComponentHasScreenRecording, currentComponentHasWebcamRecording, requireEntireScreen]);
   const getScreenCaptureRevision = useCallback(() => screenCaptureRevision.current, []);
   const getRecordingChunkKeys = useCallback((trialName: string) => {
-    const current = recordingChunkKeys.current.get(`${studyId}:${trialName}`) ?? [];
+    const current: string[] = [];
     try {
       const stored = window.sessionStorage.getItem(`revisit-recording-chunks:${studyId}:${participantId ?? 'anonymous'}:${trialName}`);
       if (stored) return Array.from(new Set([...JSON.parse(stored) as string[], ...current]));
@@ -159,45 +163,6 @@ export function useRecording() {
   }, [participantId, studyId]);
   const getScreenRecordingStartTime = useCallback((trialName: string) => recordingStartTimes.current.get(`${studyId}:${trialName}`), [studyId]);
   const getRecordingStopTime = useCallback((trialName: string) => recordingStopTimes.current.get(`${studyId}:${trialName}`), [studyId]);
-  const persistSuccessfulChunkPrefix = useCallback((trialName: string) => {
-    const recordingKey = `${studyId}:${trialName}`;
-    const chunkUploads = recordingChunkUploadStates.current.get(recordingKey);
-    if (!chunkUploads) return;
-    const successfulChunkKeys: string[] = [];
-    for (let index = 0; chunkUploads.get(index) === true; index += 1) {
-      successfulChunkKeys.push(`${trialName}__chunk_${index}`);
-    }
-    recordingChunkKeys.current.set(recordingKey, successfulChunkKeys);
-    try {
-      window.sessionStorage.setItem(
-        `revisit-recording-chunks:${studyId}:${participantId ?? 'anonymous'}:${trialName}`,
-        JSON.stringify(successfulChunkKeys),
-      );
-    } catch {
-      // Keep the in-memory manifest when browser storage is unavailable.
-    }
-    recordingChunkListeners.current.forEach((listener) => listener(trialName, successfulChunkKeys));
-  }, [participantId, studyId]);
-  const subscribeToRecordingChunkUpdates = useCallback((listener: (trialName: string, chunkKeys: string[]) => void) => {
-    recordingChunkListeners.current.add(listener);
-    return () => { recordingChunkListeners.current.delete(listener); };
-  }, []);
-
-  useEffect(() => {
-    if (!storageEngine || typeof storageEngine.subscribeToAssetUploadSuccess !== 'function') return undefined;
-    return storageEngine.subscribeToAssetUploadSuccess((assetKey) => {
-      const prefix = 'screenRecording/';
-      if (!assetKey.startsWith(prefix)) return;
-      const match = /^(.*)__chunk_(\d+)$/.exec(assetKey.slice(prefix.length));
-      if (!match) return;
-      const [, trialName, index] = match;
-      const chunkUploads = recordingChunkUploadStates.current.get(`${studyId}:${trialName}`);
-      if (!chunkUploads) return;
-      chunkUploads.set(Number(index), true);
-      persistSuccessfulChunkPrefix(trialName);
-    });
-  }, [persistSuccessfulChunkPrefix, storageEngine, studyId]);
-
   useLayoutEffect(() => {
     setIsMuted(currentComponentHasClickToRecord);
   }, [currentComponentHasClickToRecord, identifier]);
@@ -267,13 +232,9 @@ export function useRecording() {
     saveBlob: ((blob: Blob, trialName: string) => Promise<void>) | undefined,
     trialName: string,
     errorLabel: string,
-    persistChunks = false,
   ): Promise<void> => {
     let chunks: Blob[] = [];
     const recordingKey = `${studyId}:${trialName}`;
-    const chunkUploads = recordingChunkUploadStates.current.get(recordingKey) ?? new Map<number, boolean | undefined>();
-    recordingChunkUploadStates.current.set(recordingKey, chunkUploads);
-    let chunkIndex = 0;
     let resolveStopped!: () => void;
     const stopped = new Promise<void>((resolve) => { resolveStopped = resolve; });
     pendingRecorderStops.current.add(stopped);
@@ -289,15 +250,6 @@ export function useRecording() {
       return pending;
     };
 
-    if (persistChunks) {
-      const existingChunkKeys = getRecordingChunkKeys(trialName);
-      const existingChunkIndices = existingChunkKeys
-        .map((key) => Number(key.slice(key.lastIndexOf('_') + 1)))
-        .filter(Number.isInteger);
-      existingChunkIndices.forEach((index) => chunkUploads.set(index, true));
-      chunkIndex = existingChunkIndices.length > 0 ? Math.max(...existingChunkIndices) + 1 : 0;
-    }
-
     recorder.addEventListener('start', () => {
       chunks = [];
       recordingStartTimes.current.set(recordingKey, Date.now());
@@ -306,16 +258,6 @@ export function useRecording() {
     recorder.addEventListener('dataavailable', (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
         chunks.push(event.data);
-        if (persistChunks && saveBlob) {
-          const chunkIdentifier = `${trialName}__chunk_${chunkIndex}`;
-          const currentChunkIndex = chunkIndex;
-          chunkIndex += 1;
-          chunkUploads.set(currentChunkIndex, undefined);
-          save(event.data, chunkIdentifier).then((saved) => {
-            chunkUploads.set(currentChunkIndex, saved || chunkUploads.get(currentChunkIndex) === true);
-            persistSuccessfulChunkPrefix(trialName);
-          });
-        }
       }
     });
     recorder.addEventListener('stop', () => {
@@ -324,7 +266,7 @@ export function useRecording() {
       Promise.all(pendingSaves).then(resolveStopped);
     });
     return stopped;
-  }, [getRecordingChunkKeys, persistSuccessfulChunkPrefix, studyId]);
+  }, [studyId]);
 
   // Start separate per-trial screen, webcam, and audio recordings from persistent capture streams.
   const startScreenRecording = useCallback((trialName: string) => {
@@ -359,7 +301,6 @@ export function useRecording() {
         storageEngine ? storageEngine.saveScreenRecording.bind(storageEngine) : undefined,
         trialName,
         'screen recording',
-        requireEntireScreen,
       ));
       recorder.start(1000);
     }
@@ -404,7 +345,6 @@ export function useRecording() {
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
     dataCollectionEnabled,
-    requireEntireScreen,
     storageEngine,
   ]);
 
@@ -636,6 +576,7 @@ export function useRecording() {
     try {
       setRecordingError(null);
       setAudioRecordingError(null);
+      setScreenCaptureWarning(null);
 
       if (includeScreen && requireEntireScreen
         && typeof navigator.mediaDevices?.getDisplayMedia !== 'function') {
@@ -645,23 +586,29 @@ export function useRecording() {
       }
 
       screenStream = includeScreen ? await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: requireEntireScreen ? 'monitor' : 'browser', ...(recordScreenFPS ? { frameRate: { ideal: recordScreenFPS } } : {}) },
+        video: {
+          ...(requireEntireScreen ? { displaySurface: 'monitor' } : { displaySurface: 'browser' }),
+          ...(recordScreenFPS ? { frameRate: { ideal: recordScreenFPS } } : {}),
+        },
         audio: false,
         // @ts-expect-error: experimental (selfBrowserSurface and preferCurrentTab are not yet standardized)
         // https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia#selfbrowsersurface
         selfBrowserSurface: requireEntireScreen ? 'exclude' : 'include',
-        preferCurrentTab: !requireEntireScreen,
+        ...(requireEntireScreen
+          ? { monitorTypeSurfaces: 'include' }
+          : { preferCurrentTab: true }),
       }) : null;
       if (includeScreen && requireEntireScreen) {
         const displaySurface = screenStream?.getVideoTracks()[0]?.getSettings().displaySurface;
-        if (displaySurface !== 'monitor') {
+        if (displaySurface && displaySurface !== 'monitor') {
           stopMediaTracks(screenStream);
           screenStream = null;
-          setScreenCaptureVerificationError(displaySurface
-            ? 'Please share an entire monitor. Tab and window sharing cannot be used for this study.'
-            : 'This browser cannot verify whole-monitor sharing. Please use a supported browser to continue.');
+          setScreenCaptureVerificationError('Please share an entire monitor. Tab and window sharing cannot be used for this study.');
           setRecordingError('Whole-monitor sharing could not be verified');
           return;
+        }
+        if (!displaySurface) {
+          setScreenCaptureWarning('Screen recording has started, but this browser cannot verify that an entire monitor is being shared. Some recording features may not work correctly. Check the preview and make sure you selected an entire screen.');
         }
         if (!isCurrentAttempt()) {
           stopAcquiredStreams();
@@ -882,11 +829,12 @@ export function useRecording() {
     stopScreenRecording,
     screenRecordingError,
     screenCaptureVerificationError,
+    screenCaptureWarning,
+    supportsDisplaySurface,
     requireEntireScreen,
     hasActiveVerifiedScreenCapture,
     getScreenCaptureRevision,
     getRecordingChunkKeys,
-    subscribeToRecordingChunkUpdates,
     getScreenRecordingStartTime,
     getRecordingStopTime,
     audioRecordingError,
