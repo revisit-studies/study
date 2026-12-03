@@ -1,8 +1,6 @@
 /* eslint-disable no-await-in-loop */
 import { test, expect, Page } from '@playwright/test';
-import {
-  advanceStudyStep, nextClick, openStudyFromLanding, resetClientStudyState,
-} from './utils';
+import { nextClick, openStudyFromLanding, resetClientStudyState } from './utils';
 import { FACE_BUTTON_COLORS } from '../src/utils/gamepadButtons';
 import { getColorForKey, normalizeActionName } from '../src/components/audioAnalysis/provenanceColors';
 
@@ -28,8 +26,6 @@ async function installFakeGamepad(page: Page) {
       connected: false,
       axes: [0, 0, 0, 0],
       buttons: new Array(17).fill(false) as boolean[],
-      displaySurface: 'monitor' as string | undefined,
-      supportsDisplaySurface: true,
     };
     (window as unknown as { __gamepadState: typeof state }).__gamepadState = state;
 
@@ -46,11 +42,6 @@ async function installFakeGamepad(page: Page) {
       : []) as unknown as ReturnType<typeof navigator.getGamepads>;
 
     if (navigator.mediaDevices) {
-      const getSupportedConstraints = navigator.mediaDevices.getSupportedConstraints.bind(navigator.mediaDevices);
-      navigator.mediaDevices.getSupportedConstraints = () => ({
-        ...getSupportedConstraints(),
-        displaySurface: state.supportsDisplaySurface,
-      });
       navigator.mediaDevices.getDisplayMedia = async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 640;
@@ -62,15 +53,7 @@ async function installFakeGamepad(page: Page) {
         };
         paint();
         setInterval(paint, 100);
-        const stream = (canvas as HTMLCanvasElement & { captureStream: (fps: number) => MediaStream }).captureStream(10);
-        stream.getVideoTracks().forEach((track) => {
-          const getSettings = track.getSettings.bind(track);
-          track.getSettings = () => ({
-            ...getSettings(),
-            ...(state.displaySurface ? { displaySurface: state.displaySurface } : {}),
-          });
-        });
-        return stream;
+        return (canvas as HTMLCanvasElement & { captureStream: (fps: number) => MediaStream }).captureStream(10);
       };
     }
   });
@@ -160,7 +143,7 @@ async function readStoredTrial(page: Page, trialPrefix: string) {
     });
 
     type StoredWindowEvent = [number, string, unknown];
-    type StoredAnswerShape = { answer?: Record<string, unknown>; windowEvents?: StoredWindowEvent[] };
+    type StoredAnswerShape = { windowEvents?: StoredWindowEvent[] };
     type ParticipantShape = { answers: Record<string, StoredAnswerShape> };
     type ProvenanceNodeShape = { event?: string; sideEffects?: { do?: { type?: string }[] } };
     type StoredProvenanceShape = { stimulus?: { nodes?: Record<string, ProvenanceNodeShape> } };
@@ -181,9 +164,7 @@ async function readStoredTrial(page: Page, trialPrefix: string) {
     const nodes = (provenance as StoredProvenanceShape | null)?.stimulus?.nodes ?? {};
 
     return {
-      answer: answer?.answer ?? null,
       windowEventKinds: Array.from(new Set((answer?.windowEvents ?? []).map((event) => event[1]))),
-      focusEvents: (answer?.windowEvents ?? []).filter((event) => event[1] === 'studyactivity' && (event[2] === 'focus-lost' || event[2] === 'focus-regained')).map((event) => event[2]),
       nodeActionTypes: Object.values(nodes).map(
         (node) => node?.sideEffects?.do?.[0]?.type ?? node?.event ?? '',
       ),
@@ -255,73 +236,6 @@ test.describe('Gamepad stimulus with provenance and screen recording', () => {
     await nextClick(page);
     await expect(page).not.toHaveURL(firstTrialUrl);
     await expect(page.getByText('Press any button on your controller')).toBeVisible();
-  });
-
-  test('does not record focus loss when a participant focuses a same-origin study iframe', async ({ page }) => {
-    await openStudyFromLanding(page, 'Demo Studies', 'Entire Screen Recording');
-    await nextClick(page);
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
-    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible({ timeout: 15000 });
-    const numericalAnswer = page.locator('#answer input');
-    await numericalAnswer.fill('3');
-    await expect(numericalAnswer).toHaveValue('3');
-
-    await page.evaluate(() => {
-      const iframe = document.createElement('iframe');
-      iframe.title = 'Same-origin study focus probe';
-      iframe.srcdoc = '<button type="button">Focus study iframe</button>';
-      document.body.append(iframe);
-    });
-    await page.frameLocator('iframe[title="Same-origin study focus probe"]').getByRole('button', { name: 'Focus study iframe' }).click();
-    await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-
-    await advanceStudyStep(page);
-    await expect.poll(async () => (await readStoredTrial(page, 'recorded_task')).answer, { timeout: 30000 })
-      .toEqual({ answer: 3 });
-    await expect.poll(async () => (await readStoredTrial(page, 'recorded_task')).focusEvents).toEqual([]);
-  });
-
-  test('allows recording when displaySurface metadata is unavailable and shows a warning', async ({ page }) => {
-    await openStudyFromLanding(page, 'Demo Studies', 'Entire Screen Recording');
-    await page.evaluate(() => {
-      const state = (window as unknown as { __gamepadState: { displaySurface?: string; supportsDisplaySurface: boolean } }).__gamepadState;
-      state.displaySurface = undefined;
-      state.supportsDisplaySurface = false;
-    });
-    await nextClick(page);
-    await expect(page.getByText(/This browser may not be able to verify that you selected an entire screen/)).toBeVisible();
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-
-    await expect(page.getByText(/Screen recording has started, but this browser cannot verify that an entire monitor is being shared/)).toBeVisible();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
-    await expect(page.locator('#answer input')).toBeVisible({ timeout: 15000 });
-  });
-
-  test('keeps an unsubmitted answer while recording for more than four seconds', async ({ page }) => {
-    await openStudyFromLanding(page, 'Demo Studies', 'Entire Screen Recording');
-    await nextClick(page);
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
-
-    const answer = page.locator('#answer input');
-    await expect(answer).toBeVisible({ timeout: 15000 });
-    await answer.fill('4');
-    await expect(answer).toHaveValue('4');
-
-    const startedAt = await page.evaluate(() => performance.now());
-    await expect.poll(
-      () => page.evaluate((start) => performance.now() - start, startedAt),
-      { timeout: 8000, intervals: [100, 250, 500] },
-    ).toBeGreaterThan(4500);
-    await expect(answer).toHaveValue('4');
   });
 
   test('stores gamepad telemetry and button-colored provenance', async ({ page }) => {

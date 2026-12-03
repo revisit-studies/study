@@ -81,6 +81,8 @@ export function useRecordingConfig() {
   );
 
   return {
+    isScreenRecordingPermission: resolvedStepConfig?.type === 'react-component'
+      && resolvedStepConfig.path === 'libraries/screen-recording/assets/ScreenRecording.tsx',
     studyHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,

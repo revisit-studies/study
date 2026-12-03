@@ -5889,7 +5889,7 @@
           "type": "boolean"
         },
         "requireEntireScreen": {
-          "description": "Request an entire-monitor share for recorded tasks. Known tab/window shares are rejected; when capture-source metadata is unavailable, recording continues with a warning. Requires recordScreen: true. Defaults to false.",
+          "description": "Require a verified entire-monitor share for recorded tasks. Requires recordScreen: true. Defaults to false.",
           "type": "boolean"
         },
         "responseDividers": {

@@ -6,16 +6,14 @@ import { useRecordingContext } from '../../../../store/hooks/useRecording';
 import { StimulusParams } from '../../../../store/types';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 import { useStoreSelector } from '../../../../store/store';
-import { getDisplayStatus } from '../../../../utils/recordingEvents';
+import { useStudyConfig } from '../../../../store/hooks/useStudyConfig';
 
 function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   const {
     studyHasAudioRecording,
     studyHasWebcamRecording,
     recordVideoRef,
-    attachScreenPreview,
     webcamVideoRef,
-    attachWebcamPreview,
     startScreenCapture: startCapture,
     stopScreenCapture: stopCapture,
     isScreenCapturing: screenCapturing,
@@ -23,16 +21,12 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     isWebcamCapturing: webcamCapturing,
     isMediaCapturing: mediaCapturing,
     screenRecordingError,
-    screenCaptureVerificationError,
-    screenCaptureWarning,
-    supportsDisplaySurface,
-    requireEntireScreen,
     audioRecordingError,
     audioMediaStream,
   } = useRecordingContext();
 
+  const { requireEntireScreen } = useStudyConfig().uiConfig;
   const [audioCapturingSuccess, setAudioCapturingSuccess] = useState(false);
-  const [multipleDisplays, setMultipleDisplays] = useState<boolean | null>(null);
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
   const setupComplete = useMemo(
     () => screenCapturing
@@ -47,16 +41,6 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
       webcamCapturing,
     ],
   );
-
-  useEffect(() => {
-    attachScreenPreview();
-    attachWebcamPreview();
-  }, [attachScreenPreview, attachWebcamPreview, screenCapturing, webcamCapturing]);
-
-  useEffect(() => {
-    if (!requireEntireScreen) return;
-    setMultipleDisplays(getDisplayStatus() === 'multiple' ? true : null);
-  }, [requireEntireScreen]);
 
   useEffect(() => {
     if (!dataCollectionEnabled) {
@@ -113,8 +97,9 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     };
   }, [audioCapturing, audioMediaStream, studyHasAudioRecording]);
 
+  const startLabel = requireEntireScreen ? 'Share entire monitor' : 'Start Recording';
   const recordingTargets = [
-    'screen',
+    requireEntireScreen ? 'entire monitor' : 'screen',
     ...(studyHasWebcamRecording ? ['webcam'] : []),
     ...(studyHasAudioRecording ? ['audio'] : []),
   ];
@@ -135,24 +120,8 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
         <strong>{recordingTargets.join(', ')}</strong>
         . If you&apos;re not comfortable, you may exit and return the study.
       </p>
+      {requireEntireScreen && <p>Choose one entire monitor in the sharing prompt and use only that monitor during the study.</p>}
       <p>Follow the steps below to grant the required permissions.</p>
-      {requireEntireScreen && (
-        <p>
-          This study requires you to share one entire monitor. Choose a screen or monitor in the browser prompt.
-          {' '}
-          {supportsDisplaySurface
-            ? 'Sharing a tab or application window will not unlock the study.'
-            : 'This browser cannot verify which surface you choose, so it may not detect tab or window sharing.'}
-          {' '}
-          Use only one monitor while participating.
-        </p>
-      )}
-      {requireEntireScreen && !supportsDisplaySurface && !mediaCapturing && (
-        <p role="status" style={{ color: 'orange' }}>
-          This browser may not be able to verify that you selected an entire screen. Choose the screen option in the browser prompt; if you select a window, recording may continue without the expected screen data.
-        </p>
-      )}
-      {requireEntireScreen && multipleDisplays && <p role="status">More than one display was detected. Please use only one monitor while participating.</p>}
 
       <ol>
         <li>
@@ -160,19 +129,11 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           {' '}
           to enable the required recording streams.
           <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
-            {mediaCapturing ? 'Stop Recording' : 'Start Recording'}
+            {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
           {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
-          {screenCaptureVerificationError && <p role="alert" style={{ color: 'red' }}>{screenCaptureVerificationError}</p>}
-          {mediaCapturing && screenCaptureWarning && <p role="status" style={{ color: 'orange' }}>{screenCaptureWarning}</p>}
           {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
-          <p>
-            <i>
-              {requireEntireScreen
-                ? 'Please make sure you are recording the correct monitor. Otherwise, stop and re-share the correct one.'
-                : 'Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.'}
-            </i>
-          </p>
+          {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}
         </li>
         <li>
           <strong>Confirm your preview streams</strong>

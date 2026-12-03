@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Flex, Menu, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -16,21 +16,17 @@ import { AppHeader } from './interface/AppHeader';
 import { AppNavBar } from './interface/AppNavBar';
 import { TrialProvenanceBoundary } from '../store/hooks/useTrialProvenance';
 import { HelpModal } from './interface/HelpModal';
-import { AlertModal, STORAGE_RETRY_SUCCESS_EVENT } from './interface/AlertModal';
+import { AlertModal } from './interface/AlertModal';
 import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal';
-import { EventType, StoredAnswer } from '../store/types';
+import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
-import {
-  WindowEventsContext, type WindowEventsRef,
-} from '../store/hooks/useWindowEvents';
-import { mergeRecordingCheckpointAnswer } from '../store/recordingCheckpoint';
+import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { AnalysisFooter } from './interface/AnalysisFooter';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
-import { useCurrentComponent, useCurrentIdentifier } from '../routes/utils';
+import { useCurrentComponent } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
-import { getDisplayStatus } from '../utils/recordingEvents';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
@@ -44,23 +40,13 @@ import {
 import { hideNotification, showNotification } from '../utils/notifications';
 import { PdfExportMenuItem } from './interface/PdfExportMenuItem';
 import { getStudyLogoUrl } from '../utils/studyLogo';
-import { useRotateTrialAssetIdentifier, useTrialAssetSegments } from '../store/hooks/useTrialAssetIdentifier';
 
 const STUDY_BROWSER_WIDTH = 360;
 
-function pushWindowEvent(windowEvents: WindowEventsRef, event: EventType) {
-  if (windowEvents.submissionFinalizing) {
-    (windowEvents.submissionDeferredEvents ??= []).push(event);
-  } else {
-    windowEvents.current.push(event);
-  }
-}
-
 export function StepRenderer() {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
-  const flushDebouncedEvents = useRef<Array<() => void>>([]);
   const dispatch = useStoreDispatch();
-  const { toggleStudyBrowser, setAlertModal, saveTrialAnswer } = useStoreActions();
+  const { toggleStudyBrowser, setAlertModal } = useStoreActions();
   const { storageEngine } = useStorageEngine();
 
   const isAnalysis = useIsAnalysis();
@@ -68,40 +54,17 @@ export function StepRenderer() {
   const studyConfig = useStudyConfig();
   const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
-  const currentIdentifier = useCurrentIdentifier();
-  const assetSegments = useTrialAssetSegments();
-  const rotateTrialAssetIdentifier = useRotateTrialAssetIdentifier();
-  const [, refreshAfterRecordingRotation] = useState(0);
-  const assetIdentifier = assetSegments[assetSegments.length - 1];
-  const recordingVisitStartRef = useRef({ assetIdentifier, time: Date.now() });
-  const pendingRecordingCheckpoint = useRef<{ identifier: string; answer: StoredAnswer } | null>(null);
-  if (recordingVisitStartRef.current.assetIdentifier !== assetIdentifier) {
-    recordingVisitStartRef.current = { assetIdentifier, time: Date.now() };
-  }
 
   const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
 
   const windowEventDebounceTime = useMemo(() => componentConfig.windowEventDebounceTime ?? studyConfig.uiConfig.windowEventDebounceTime ?? 100, [componentConfig, studyConfig]);
 
   const captureGamepad = useMemo(() => componentConfig.captureGamepad ?? studyConfig.uiConfig.captureGamepad ?? false, [componentConfig, studyConfig]);
-  const requireEntireScreen = studyConfig.uiConfig.requireEntireScreen ?? false;
-  const globalStoreEnabled = studyConfig.globalVariables !== undefined;
-  const [multipleDisplaysDetected, setMultipleDisplaysDetected] = useState(false);
-  const [isVisitFinalizing, setIsVisitFinalizing] = useState(false);
-  const [isRecordingRecoveryInProgress, setIsRecordingRecoveryInProgress] = useState(false);
-  const [interruptionSaved, setInterruptionSaved] = useState(false);
 
   useFetchStylesheet(studyConfig?.uiConfig.stylesheetPath);
 
   const showStudyBrowser = useStoreSelector((state) => state.showStudyBrowser);
   const modes = useStoreSelector((state) => state.modes);
-  const answers = useStoreSelector((state) => state.answers);
-  const answersRef = useRef(answers);
-  answersRef.current = answers;
-  const currentIdentifierRef = useRef(currentIdentifier);
-  currentIdentifierRef.current = currentIdentifier;
-  const currentAssetIdentifierRef = useRef(assetIdentifier);
-  currentAssetIdentifierRef.current = assetIdentifier;
   const isCompleted = useStoreSelector((state) => state.completed);
   const isSubmittingFinal = useStoreSelector((state) => state.isSubmittingFinal);
 
@@ -109,409 +72,12 @@ export function StepRenderer() {
   const replay = useReplay();
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
-  const {
-    getRecordingChunkKeys,
-    getScreenRecordingStartTime,
-    getRecordingStopTime,
-    stopScreenRecording,
-  } = screenRecording;
-  const isScreenRecordingPermission = currentComponent === '$screen-recording.components.screenRecordingPermission'
-    || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
-  const recordsScreen = componentConfig.recordScreen ?? studyConfig.uiConfig.recordScreen ?? false;
-  const recordsAudio = componentConfig.recordAudio ?? studyConfig.uiConfig.recordAudio ?? false;
-  const recordsWebcam = componentConfig.recordWebcam ?? studyConfig.uiConfig.recordWebcam ?? false;
-  const isEntireScreenRecordingVisit = !isAnalysis
-    && modes.dataCollectionEnabled
-    && requireEntireScreen
-    && currentComponent !== 'end'
-    && !isCompleted
-    && !isScreenRecordingPermission
-    && (recordsScreen || recordsAudio || recordsWebcam);
-  const hasActiveVerifiedScreenCapture = screenRecording.hasActiveVerifiedScreenCapture();
-  useEffect(() => {
-    if (isRecordingRecoveryInProgress
-      && (hasActiveVerifiedScreenCapture || screenRecording.screenRecordingError)) {
-      setIsRecordingRecoveryInProgress(false);
-    }
-  }, [hasActiveVerifiedScreenCapture, isRecordingRecoveryInProgress, screenRecording.screenRecordingError]);
-  const isEntireScreenTaskBlocked = !isAnalysis
-    && modes.dataCollectionEnabled
-    && requireEntireScreen
-    && currentComponent !== 'end'
-    && !isCompleted
-    && !isScreenRecordingPermission
-    && (recordsScreen || recordsAudio || recordsWebcam)
-    && !windowEvents.visitFinalizing
-    && !isRecordingRecoveryInProgress
-    && !hasActiveVerifiedScreenCapture;
-  const isEntireScreenVisitInterrupted = isEntireScreenRecordingVisit && !hasActiveVerifiedScreenCapture;
-  const persistedInterruptedTask = useRef<string | null>(null);
-  const retryInterruptedRecordingSave = useRef<(() => Promise<void>) | null>(null);
-  const recordingAnswerPersistence = useRef(Promise.resolve(true));
-
-  const persistRecordingChunkManifest = useCallback((
-    recording: { identifier: string; segments: string[]; answer: StoredAnswer },
-    force = false,
-    flushParticipantData = false,
-  ) => {
-    const nextPersistence = recordingAnswerPersistence.current.catch(() => false).then(async () => {
-      const currentAnswer = force ? recording.answer : answersRef.current[recording.identifier] ?? recording.answer;
-      const recordingChunkKeys = {
-        ...(recording.answer.recordingChunkKeys ?? {}),
-        ...(currentAnswer.recordingChunkKeys ?? {}),
-      };
-      let changed = force;
-      recording.segments.forEach((segment) => {
-        const chunkKeys = getRecordingChunkKeys(segment);
-        if (chunkKeys.length === 0) return;
-        const mergedChunkKeys = Array.from(new Set([...(recordingChunkKeys[segment] ?? []), ...chunkKeys]));
-        if (mergedChunkKeys.length !== (recordingChunkKeys[segment] ?? []).length) changed = true;
-        recordingChunkKeys[segment] = mergedChunkKeys;
-      });
-      if (!changed) return true;
-      if (!storageEngine) return false;
-
-      const updatedAnswer = { ...currentAnswer, recordingChunkKeys };
-      recording.answer = updatedAnswer;
-      dispatch(saveTrialAnswer(updatedAnswer));
-      try {
-        await storageEngine.saveAnswers({ ...answersRef.current, [recording.identifier]: updatedAnswer });
-        if (flushParticipantData) await storageEngine.flushPendingParticipantData();
-        return true;
-      } catch (error) {
-        console.error('Failed to save interrupted screen recording observations', error);
-        dispatch(setAlertModal({
-          show: true,
-          message: 'The interrupted task observations could not be saved. Please check your connection.',
-          title: 'Failed to Save Response',
-        }));
-        return false;
-      }
-    });
-    recordingAnswerPersistence.current = nextPersistence;
-    return nextPersistence;
-  }, [dispatch, getRecordingChunkKeys, saveTrialAnswer, setAlertModal, storageEngine]);
-
-  useEffect(() => {
-    if (!storageEngine) return undefined;
-    return storageEngine.registerParticipantFinalizationBarrier(async () => {
-      await stopScreenRecording();
-      try {
-        await storageEngine.flushPendingAssetUploads();
-      } catch {
-        // Let finalizeParticipant return its structured non-retryable asset error.
-      }
-      if (!(await recordingAnswerPersistence.current)) {
-        throw new Error('Recording chunk metadata could not be saved before participant finalization.');
-      }
-      await storageEngine.flushPendingParticipantData();
-    });
-  }, [stopScreenRecording, storageEngine]);
-
-  useEffect(() => {
-    const retryInterruptedSave = () => {
-      retryInterruptedRecordingSave.current?.().catch((error) => {
-        console.error('Failed to finish saving the interrupted screen recording', error);
-        dispatch(setAlertModal({
-          show: true,
-          message: 'The interrupted recording could not be fully saved. Please check your connection and retry.',
-          title: 'Failed to Save Response',
-        }));
-      });
-    };
-    window.addEventListener(STORAGE_RETRY_SUCCESS_EVENT, retryInterruptedSave);
-    return () => window.removeEventListener(STORAGE_RETRY_SUCCESS_EVENT, retryInterruptedSave);
-  }, [dispatch, setAlertModal]);
+  const isMonitorShareBlocked = screenRecording.requiresMonitorCapture
+    && !screenRecording.isScreenPermission && !screenRecording.hasVerifiedMonitorCapture();
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
   const analysisCanPlayScreenRecording = useStoreSelector((state) => state.analysisCanPlayScreenRecording);
-
-  useEffect(() => {
-    if (!isScreenRecordingUserRejected || !isEntireScreenVisitInterrupted || !storageEngine || !assetIdentifier
-      || persistedInterruptedTask.current === `${currentIdentifier}:${assetIdentifier}`) return;
-    const currentAnswer = answersRef.current[currentIdentifier];
-    if (!currentAnswer) return;
-
-    persistedInterruptedTask.current = `${currentIdentifier}:${assetIdentifier}`;
-    pushWindowEvent(windowEvents, [Date.now(), 'captureinterrupted', 'screen']);
-    windowEvents.flushPending?.();
-    const outgoingIdentifier = currentIdentifier;
-    const outgoingAssetIdentifier = assetIdentifier;
-    const visitStartTime = recordingVisitStartRef.current.time;
-    const observedEvents = windowEvents.current.splice(0);
-    setInterruptionSaved(false);
-    (async () => {
-      await stopScreenRecording();
-      const latestReduxAnswer = answersRef.current[outgoingIdentifier] ?? currentAnswer;
-      const checkpointAnswer = windowEvents.recordingCheckpoint?.identifier === outgoingIdentifier
-        ? windowEvents.recordingCheckpoint.answer
-        : undefined;
-      const latestAnswer = checkpointAnswer
-        ? mergeRecordingCheckpointAnswer(checkpointAnswer, latestReduxAnswer)
-        : latestReduxAnswer;
-      const recordingEndTime = getRecordingStopTime(outgoingAssetIdentifier) ?? Date.now();
-      const acceptedAnswer = latestAnswer.endTime > 0;
-      const acceptedGlobalStoreAnswer = acceptedAnswer && globalStoreEnabled;
-      const interruptedAnswer: StoredAnswer = {
-        ...latestAnswer,
-        identifier: outgoingIdentifier,
-        assetIdentifier: acceptedGlobalStoreAnswer ? latestAnswer.assetIdentifier : outgoingAssetIdentifier,
-        answer: acceptedAnswer ? latestAnswer.answer : {},
-        startTime: acceptedAnswer ? latestAnswer.startTime : latestAnswer.startTime || observedEvents[0]?.[0] || Date.now(),
-        endTime: acceptedAnswer ? latestAnswer.endTime : -1,
-        recordingStartTime: latestAnswer.recordingStartTime ?? (latestAnswer.startTime > 0 ? latestAnswer.startTime : observedEvents[0]?.[0] ?? recordingEndTime),
-        recordingEndTime: Math.max(latestAnswer.recordingEndTime ?? 0, recordingEndTime),
-        recordingSegmentTimes: {
-          ...(latestAnswer.recordingSegmentTimes ?? {}),
-          [outgoingAssetIdentifier]: {
-            startTime: getScreenRecordingStartTime(outgoingAssetIdentifier)
-              ?? latestAnswer.recordingSegmentTimes?.[outgoingAssetIdentifier]?.startTime
-              ?? visitStartTime,
-            endTime: recordingEndTime,
-          },
-        },
-        windowEvents: [...(latestAnswer.windowEvents ?? []), ...observedEvents],
-        recordingSegments: Array.from(new Set([
-          ...(latestAnswer.recordingSegments ?? []),
-          ...(latestAnswer.assetIdentifier ? [latestAnswer.assetIdentifier] : []),
-          ...assetSegments,
-          outgoingAssetIdentifier,
-        ])),
-        recordingSegmentRanges: (() => {
-          const ranges = latestAnswer.recordingSegmentRanges ?? [];
-          const actualStartTime = getScreenRecordingStartTime(outgoingAssetIdentifier);
-          const startTime = actualStartTime
-            ?? (latestAnswer.assetIdentifier === outgoingAssetIdentifier
-              ? (ranges.find((range) => range.assetIdentifier === outgoingAssetIdentifier)?.startTime ?? latestAnswer.startTime ?? recordingEndTime)
-              : (observedEvents[0]?.[0] ?? latestAnswer.recordingEndTime ?? recordingEndTime));
-          const existing = ranges.find((range) => range.assetIdentifier === outgoingAssetIdentifier);
-          return existing
-            ? ranges.map((range) => (range.assetIdentifier === outgoingAssetIdentifier
-              ? {
-                ...range,
-                startTime: actualStartTime ?? range.startTime,
-                endTime: recordingEndTime,
-                visitStartTime,
-              }
-              : range))
-            : actualStartTime === undefined ? ranges : [...ranges, {
-              assetIdentifier: outgoingAssetIdentifier,
-              startTime,
-              endTime: recordingEndTime,
-              visitStartTime,
-            }];
-        })(),
-      };
-      const interrupted = { identifier: outgoingIdentifier, segments: interruptedAnswer.recordingSegments ?? [outgoingAssetIdentifier], answer: interruptedAnswer };
-      retryInterruptedRecordingSave.current = async () => {
-        await storageEngine.flushPendingAssetUploads();
-        const saved = await persistRecordingChunkManifest(interrupted, true, true);
-        if (saved) {
-          retryInterruptedRecordingSave.current = null;
-          if (windowEvents.recordingCheckpoint?.identifier === outgoingIdentifier) {
-            windowEvents.recordingCheckpoint = undefined;
-            pendingRecordingCheckpoint.current = null;
-          }
-          setInterruptionSaved(true);
-        }
-      };
-      await retryInterruptedRecordingSave.current();
-    })().catch((error) => {
-      console.error('Failed to stop the interrupted screen recording', error);
-      dispatch(setAlertModal({
-        show: true,
-        message: 'The interrupted task observations could not be saved. Please check your connection.',
-        title: 'Failed to Save Response',
-      }));
-    });
-  }, [assetIdentifier, assetSegments, currentIdentifier, dispatch, getScreenRecordingStartTime, getRecordingStopTime, globalStoreEnabled, isEntireScreenVisitInterrupted, isScreenRecordingUserRejected, persistRecordingChunkManifest, saveTrialAnswer, setAlertModal, stopScreenRecording, storageEngine]);
-
-  const recordingCheckpointInFlight = useRef(false);
-  useEffect(() => {
-    if (!requireEntireScreen || !modes.dataCollectionEnabled || isAnalysis || isCompleted
-      || currentComponent === 'end' || isScreenRecordingPermission
-      || !(recordsScreen || recordsAudio || recordsWebcam)
-      || !storageEngine || !assetIdentifier) return undefined;
-    const currentAssetIdentifier = assetIdentifier;
-
-    const checkpoint = (force = false): Promise<boolean> => {
-      if (recordingCheckpointInFlight.current) {
-        return (windowEvents.checkpointPending ?? Promise.resolve(false)).then(() => checkpoint(force));
-      }
-      if (windowEvents.submissionPending
-        || (!force && isEntireScreenTaskBlocked)
-        || currentIdentifierRef.current !== currentIdentifier
-        || currentAssetIdentifierRef.current !== currentAssetIdentifier) return Promise.resolve(false);
-      const currentAnswers = answersRef.current;
-      const latestAnswer = currentAnswers[currentIdentifier];
-      const answerAtCheckpointStart = latestAnswer;
-      const pendingCheckpoint = pendingRecordingCheckpoint.current;
-      const currentAnswer = pendingCheckpoint?.identifier === currentIdentifier && latestAnswer
-        ? mergeRecordingCheckpointAnswer(pendingCheckpoint.answer, latestAnswer)
-        : latestAnswer;
-      const acceptedAnswer = currentAnswer?.endTime > 0;
-      const acceptedGlobalStoreAnswer = acceptedAnswer && globalStoreEnabled;
-      if (!currentAnswer) return Promise.resolve(false);
-      windowEvents.flushPending?.();
-      const pendingEventCount = windowEvents.current.length;
-      const newEvents = windowEvents.current.slice(0, pendingEventCount);
-      const recordingEndTime = getRecordingStopTime(currentAssetIdentifier) ?? Date.now();
-      const checkpointAnswer = {
-        ...currentAnswer,
-        identifier: currentIdentifier,
-        assetIdentifier: acceptedGlobalStoreAnswer ? currentAnswer.assetIdentifier : currentAssetIdentifier,
-        answer: currentAnswer.answer ?? {},
-        startTime: acceptedAnswer ? currentAnswer.startTime : currentAnswer.startTime || newEvents[0]?.[0] || recordingEndTime,
-        endTime: acceptedAnswer ? currentAnswer.endTime : -1,
-        recordingStartTime: currentAnswer.recordingStartTime ?? (currentAnswer.startTime > 0 ? currentAnswer.startTime : newEvents[0]?.[0] ?? recordingEndTime),
-        recordingEndTime: Math.max(currentAnswer.recordingEndTime ?? 0, recordingEndTime),
-        recordingSegmentTimes: {
-          ...(currentAnswer.recordingSegmentTimes ?? {}),
-          [currentAssetIdentifier]: {
-            startTime: getScreenRecordingStartTime(currentAssetIdentifier)
-              ?? currentAnswer.recordingSegmentTimes?.[currentAssetIdentifier]?.startTime
-              ?? recordingVisitStartRef.current.time,
-            endTime: recordingEndTime,
-          },
-        },
-        recordingChunkKeys: {
-          ...(currentAnswer.recordingChunkKeys ?? {}),
-          ...Object.fromEntries(assetSegments.flatMap((segment) => {
-            const chunkKeys = getRecordingChunkKeys(segment);
-            return chunkKeys.length > 0 ? [[segment, chunkKeys]] : [];
-          })),
-        },
-        windowEvents: [...(currentAnswer.windowEvents ?? []), ...newEvents],
-        recordingSegments: Array.from(new Set([
-          ...(currentAnswer.recordingSegments ?? []),
-          ...(currentAnswer.assetIdentifier ? [currentAnswer.assetIdentifier] : []),
-          ...assetSegments,
-          currentAssetIdentifier,
-        ])),
-        recordingSegmentRanges: (() => {
-          const ranges = currentAnswer.recordingSegmentRanges ?? [];
-          if (!recordsScreen) return ranges;
-          const existing = ranges.find((range) => range.assetIdentifier === currentAssetIdentifier);
-          const actualStartTime = getScreenRecordingStartTime(currentAssetIdentifier);
-          const startTime = actualStartTime
-            ?? (currentAnswer.assetIdentifier === currentAssetIdentifier
-              ? (existing?.startTime ?? currentAnswer.startTime ?? recordingEndTime)
-              : (newEvents[0]?.[0] ?? currentAnswer.recordingEndTime ?? recordingEndTime));
-          return existing
-            ? ranges.map((range) => (range.assetIdentifier === currentAssetIdentifier
-              ? {
-                ...range,
-                startTime: actualStartTime ?? range.startTime,
-                endTime: recordingEndTime,
-                visitStartTime: recordingVisitStartRef.current.time,
-              }
-              : range))
-            : actualStartTime === undefined ? ranges : [...ranges, {
-              assetIdentifier: currentAssetIdentifier,
-              startTime,
-              endTime: recordingEndTime,
-              visitStartTime: recordingVisitStartRef.current.time,
-            }];
-        })(),
-      };
-      const answersToSave = { ...currentAnswers, [currentIdentifier]: checkpointAnswer };
-      recordingCheckpointInFlight.current = true;
-      const checkpointPending = storageEngine.saveAnswers(answersToSave).then(async () => {
-        if (currentIdentifierRef.current === currentIdentifier
-          && currentAssetIdentifierRef.current === currentAssetIdentifier) {
-          const latestAnswerAfterSave = answersRef.current[currentIdentifier];
-          const mergedAnswer = latestAnswerAfterSave && latestAnswerAfterSave !== answerAtCheckpointStart
-            ? mergeRecordingCheckpointAnswer(checkpointAnswer, latestAnswerAfterSave)
-            : checkpointAnswer;
-          if (mergedAnswer !== checkpointAnswer) {
-            await storageEngine.saveAnswers({ ...answersRef.current, [currentIdentifier]: mergedAnswer });
-          }
-          pendingRecordingCheckpoint.current = { identifier: currentIdentifier, answer: mergedAnswer };
-          windowEvents.recordingCheckpoint = pendingRecordingCheckpoint.current;
-          newEvents.forEach((event) => {
-            const eventIndex = windowEvents.current.indexOf(event);
-            if (eventIndex !== -1) windowEvents.current.splice(eventIndex, 1);
-          });
-          return true;
-        }
-        // The checkpoint snapshot may have finished after navigation; restore the latest accepted answer state.
-        await storageEngine.saveAnswers(answersRef.current);
-        return false;
-      }).catch((error) => {
-        console.error('Failed to checkpoint screen recording observations', error);
-        return false;
-      }).finally(() => {
-        recordingCheckpointInFlight.current = false;
-        if (windowEvents.checkpointPending === checkpointPending) windowEvents.checkpointPending = undefined;
-      });
-      windowEvents.checkpointPending = checkpointPending;
-      return checkpointPending;
-    };
-
-    const finalizeVisit = async (beforeComplete?: () => Promise<void>) => {
-      windowEvents.flushPending?.();
-      windowEvents.visitFinalizing = true;
-      windowEvents.submissionFinalizing = true;
-      setIsVisitFinalizing(true);
-      let saved = false;
-      const saveAndDrainDeferredEvents = async (): Promise<boolean> => {
-        const deferredEvents = windowEvents.submissionDeferredEvents ?? [];
-        if (deferredEvents.length > 0) windowEvents.current.push(...deferredEvents.splice(0));
-        const checkpointSaved = await checkpoint(true);
-        if (!checkpointSaved) return false;
-        return (windowEvents.submissionDeferredEvents ?? []).length > 0
-          ? saveAndDrainDeferredEvents()
-          : true;
-      };
-      try {
-        await stopScreenRecording();
-        try {
-          await storageEngine.flushPendingAssetUploads();
-        } catch (error) {
-          dispatch(setAlertModal({
-            show: true,
-            message: 'The current recording could not be fully saved. Check your connection and retry before navigating away.',
-            title: 'Failed to Save Response',
-          }));
-          throw error;
-        }
-        saved = await saveAndDrainDeferredEvents();
-        if (!saved) return false;
-        await beforeComplete?.();
-        await storageEngine.flushPendingParticipantData();
-        const finalizedAnswer = storageEngine.getCurrentParticipantDataSnapshot()?.answers[currentIdentifier];
-        if (finalizedAnswer) {
-          dispatch(saveTrialAnswer(finalizedAnswer));
-        }
-        pendingRecordingCheckpoint.current = null;
-        windowEvents.recordingCheckpoint = undefined;
-        return true;
-      } catch (error) {
-        console.error('Failed to finalize the current screen recording visit', error);
-        saved = false;
-        return false;
-      } finally {
-        if (!saved && windowEvents.submissionDeferredEvents?.length) {
-          windowEvents.current.push(...windowEvents.submissionDeferredEvents);
-        }
-        windowEvents.submissionDeferredEvents = [];
-        windowEvents.submissionFinalizing = false;
-        windowEvents.visitFinalizing = false;
-        setIsVisitFinalizing(false);
-        if (!saved) {
-          setIsRecordingRecoveryInProgress(true);
-          const freshAssetIdentifier = rotateTrialAssetIdentifier();
-          if (freshAssetIdentifier) refreshAfterRecordingRotation((revision) => revision + 1);
-          else setIsRecordingRecoveryInProgress(false);
-        }
-      }
-    };
-    windowEvents.finalizeVisit = finalizeVisit;
-    return () => {
-      if (windowEvents.finalizeVisit === finalizeVisit) windowEvents.finalizeVisit = undefined;
-    };
-  }, [assetIdentifier, assetSegments, componentConfig.recordAudio, componentConfig.recordScreen, componentConfig.recordWebcam, currentComponent, currentIdentifier, dispatch, getRecordingChunkKeys, getRecordingStopTime, getScreenRecordingStartTime, globalStoreEnabled, isAnalysis, isCompleted, isEntireScreenTaskBlocked, isScreenRecordingPermission, modes.dataCollectionEnabled, recordsAudio, recordsScreen, recordsWebcam, refreshAfterRecordingRotation, requireEntireScreen, rotateTrialAssetIdentifier, saveTrialAnswer, setAlertModal, stopScreenRecording, storageEngine, studyConfig.uiConfig.recordAudio, studyConfig.uiConfig.recordScreen, studyConfig.uiConfig.recordWebcam, windowEvents]);
 
   useEffect(() => {
     if (!storageEngine) {
@@ -530,108 +96,52 @@ export function StepRenderer() {
 
   // Attach event listeners
   useEffect(() => {
-    if (!requireEntireScreen || !(recordsScreen || recordsAudio || recordsWebcam)) return undefined;
-
-    const push = (event: EventType) => pushWindowEvent(windowEvents, event);
-    const pointerOut = (event: PointerEvent) => {
-      if (!event.relatedTarget) push([Date.now(), 'studyactivity', 'pointer-left']);
-    };
-    const pointerOver = (event: PointerEvent) => {
-      if (!event.relatedTarget) push([Date.now(), 'studyactivity', 'pointer-entered']);
-    };
-    let pageLostFocus = false;
-    const focus = () => {
-      if (pageLostFocus && document.hasFocus()) {
-        pageLostFocus = false;
-        push([Date.now(), 'studyactivity', 'focus-regained']);
-      }
-    };
-    const blur = () => {
-      if (!document.hasFocus()) {
-        pageLostFocus = true;
-        push([Date.now(), 'studyactivity', 'focus-lost']);
-      }
-    };
-    const visibility = () => push([Date.now(), 'studyactivity', document.visibilityState === 'hidden' ? 'hidden' : 'visible']);
-    window.addEventListener('pointerout', pointerOut);
-    window.addEventListener('pointerover', pointerOver);
-    window.addEventListener('focus', focus);
-    window.addEventListener('blur', blur);
-    document.addEventListener('visibilitychange', visibility);
-
-    const displayStatus = getDisplayStatus();
-    setMultipleDisplaysDetected(displayStatus === 'multiple');
-    push([Date.now(), 'displaystatus', displayStatus]);
-
-    return () => {
-      window.removeEventListener('pointerout', pointerOut);
-      window.removeEventListener('pointerover', pointerOver);
-      window.removeEventListener('focus', focus);
-      window.removeEventListener('blur', blur);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [currentComponent, currentIdentifier, recordsAudio, recordsScreen, recordsWebcam, requireEntireScreen]);
-
-  useEffect(() => {
     // Focus
     const focusListener = debounce((e: FocusEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'focus', e.target instanceof HTMLElement ? e.target.tagName : '']);
+      windowEvents.current.push([Date.now(), 'focus', e.target instanceof HTMLElement ? e.target.tagName : '']);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Inputs
     const inputListener = debounce((e: InputEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'input', e.data ?? '']);
+      windowEvents.current.push([Date.now(), 'input', e.data ?? '']);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Keyboard
     const keydownListener = debounce((e: KeyboardEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'keydown', e.key]);
+      windowEvents.current.push([Date.now(), 'keydown', e.key]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
     const keyupListener = debounce((e: KeyboardEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'keyup', e.key]);
+      windowEvents.current.push([Date.now(), 'keyup', e.key]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Mouse/Pointer/Touch
     const mouseDownListener = debounce((e: MouseEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'mousedown', [e.clientX, e.clientY]]);
+      windowEvents.current.push([Date.now(), 'mousedown', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     const mouseUpListener = debounce((e: MouseEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'mouseup', [e.clientX, e.clientY]]);
+      windowEvents.current.push([Date.now(), 'mouseup', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Window resizing
     const resizeListener = debounce(() => {
-      pushWindowEvent(windowEvents, [Date.now(), 'resize', [window.innerWidth, window.innerHeight]]);
+      windowEvents.current.push([Date.now(), 'resize', [window.innerWidth, window.innerHeight]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Mouse movement
     const mouseMoveListener = debounce((e: MouseEvent) => {
-      pushWindowEvent(windowEvents, [Date.now(), 'mousemove', [e.clientX, e.clientY]]);
+      windowEvents.current.push([Date.now(), 'mousemove', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Scroll
     const scrollListener = debounce(() => {
-      pushWindowEvent(windowEvents, [Date.now(), 'scroll', [window.scrollX, window.scrollY]]);
+      windowEvents.current.push([Date.now(), 'scroll', [window.scrollX, window.scrollY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Visibility change
     const visibilityListener = debounce(() => {
-      pushWindowEvent(windowEvents, [Date.now(), 'visibility', document.visibilityState]);
+      windowEvents.current.push([Date.now(), 'visibility', document.visibilityState]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
-    const debouncedListeners = [
-      focusListener,
-      inputListener,
-      keydownListener,
-      keyupListener,
-      mouseDownListener,
-      mouseUpListener,
-      resizeListener,
-      mouseMoveListener,
-      scrollListener,
-      visibilityListener,
-    ];
-    flushDebouncedEvents.current = debouncedListeners.map((listener) => () => { listener.flush(); });
 
     window.addEventListener('focus', focusListener, true);
     window.addEventListener('input', inputListener as () => void);
@@ -646,8 +156,6 @@ export function StepRenderer() {
     document.addEventListener('visibilitychange', visibilityListener);
 
     return () => {
-      debouncedListeners.forEach((listener) => listener.cancel());
-      flushDebouncedEvents.current = [];
       window.removeEventListener('focus', focusListener, true);
       window.removeEventListener('input', inputListener as () => void);
       window.removeEventListener('keydown', keydownListener, true);
@@ -668,7 +176,7 @@ export function StepRenderer() {
   const lastRecordedAxes = useRef<number[]>([]);
   const axisTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordAxis = useCallback((event: Extract<EventType, [number, 'gamepadaxis', number[]]>) => {
-    pushWindowEvent(windowEvents, event);
+    windowEvents.current.push(event);
     lastRecordedAxes.current = event[2];
   }, [windowEvents]);
   const flushPendingAxis = useCallback(() => {
@@ -682,10 +190,7 @@ export function StepRenderer() {
     }
   }, [recordAxis]);
   useEffect(() => {
-    windowEvents.flushPending = () => {
-      flushDebouncedEvents.current.forEach((flush) => flush());
-      flushPendingAxis();
-    };
+    windowEvents.flushPending = flushPendingAxis;
     return () => {
       windowEvents.flushPending = undefined;
       if (axisTimer.current !== null) clearTimeout(axisTimer.current);
@@ -693,13 +198,13 @@ export function StepRenderer() {
   }, [flushPendingAxis, windowEvents]);
   useGamepad({
     onConnectionChange: (device, timestamp) => {
-      pushWindowEvent(windowEvents, [timestamp, 'gamepadconnection', device ? `connected:${device.id}:${device.mapping || 'nonstandard'}` : 'disconnected']);
+      windowEvents.current.push([timestamp, 'gamepadconnection', device ? `connected:${device.id}:${device.mapping || 'nonstandard'}` : 'disconnected']);
     },
     onButtonDown: (button, index, timestamp) => {
-      pushWindowEvent(windowEvents, [timestamp, 'gamepadbuttondown', button]);
+      windowEvents.current.push([timestamp, 'gamepadbuttondown', button]);
     },
     onButtonUp: (button, index, timestamp) => {
-      pushWindowEvent(windowEvents, [timestamp, 'gamepadbuttonup', button]);
+      windowEvents.current.push([timestamp, 'gamepadbuttonup', button]);
     },
     onAxes: (axes, timestamp) => {
       const event: Extract<EventType, [number, 'gamepadaxis', number[]]> = [timestamp, 'gamepadaxis', axes.map((value) => Math.round(value * 1000) / 1000)];
@@ -739,7 +244,7 @@ export function StepRenderer() {
     [isAnalysis, currentComponent, developmentModeEnabled, isCompleted, dataCollectionEnabled, isSubmittingFinal],
   );
 
-  const [, setHasAudio] = useState<boolean>();
+  const [hasAudio, setHasAudio] = useState<boolean>();
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const exportInProgressRef = useRef(false);
   const pdfExportRootRef = useRef<HTMLDivElement>(null);
@@ -834,7 +339,7 @@ export function StepRenderer() {
             padding="md"
             header={{ height: showTitleBar ? 70 : 0 }}
             aside={{ width: STUDY_BROWSER_WIDTH, breakpoint: 'xs', collapsed: { desktop: !asideOpen, mobile: !asideOpen } }}
-            footer={{ height: isAnalysis ? 180 : 0 }}
+            footer={{ height: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0 }}
             style={{ '--app-shell-aside-offset': '0rem' } as CSSProperties}
           >
             {showTitleBar && (
@@ -870,7 +375,9 @@ export function StepRenderer() {
               </Menu>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected && <ScreenRecordingRejection saving={isEntireScreenVisitInterrupted && !interruptionSaved} />}
+            {isScreenRecordingUserRejected
+              && !(studyConfig.uiConfig.requireEntireScreen && developmentModeEnabled)
+              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -912,14 +419,12 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && !isEntireScreenTaskBlocked && (
+                {!startupInteractionBlocked && !isMonitorShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
-                  bottom={isAnalysis ? 180 : 0}
-                  constrainToViewport={isAnalysis}
+                  bottom={isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0}
                   sidebarOpen={sidebarOpen}
-                  inert={isVisitFinalizing || isRecordingRecoveryInProgress}
                 />
                 )}
                 {/* 10px is the gap between the sidebar and the main content */}
@@ -951,34 +456,17 @@ export function StepRenderer() {
                       flexGrow: 1,
                       minWidth: 0,
                     }}
-                    inert={isVisitFinalizing || isRecordingRecoveryInProgress}
-                    aria-busy={isVisitFinalizing || isRecordingRecoveryInProgress}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && requireEntireScreen && multipleDisplaysDetected && !isAnalysis && (
-                      <Text c="orange" role="status" ta="center" p="xs">
-                        Multiple displays detected. Disconnect extra displays for the most reliable screen recording.
-                      </Text>
+                    {!startupInteractionBlocked && !isMonitorShareBlocked && <Outlet />}
+                    {!startupInteractionBlocked && isMonitorShareBlocked && !isScreenRecordingUserRejected && (
+                      <div>
+                        <p>Share an entire monitor to continue this task.</p>
+                        <Button onClick={screenRecording.startScreenCapture}>Share entire monitor</Button>
+                        {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
+                        {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
+                      </div>
                     )}
-                    {!startupInteractionBlocked && !isScreenRecordingPermission && screenRecording.isScreenCapturing && screenRecording.screenCaptureWarning && (
-                      <Text c="orange" role="status" ta="center" p="xs">{screenRecording.screenCaptureWarning}</Text>
-                    )}
-                    {!startupInteractionBlocked && (isEntireScreenTaskBlocked
-                      ? (
-                        <Flex direction="column" align="center" justify="center" gap="sm" p="xl" role="alert">
-                          <Text>This recorded task is locked until you share an entire monitor.</Text>
-                          {!screenRecording.supportsDisplaySurface && (
-                            <Text c="orange" role="status">
-                              This browser may not be able to verify that you selected an entire screen. Choose the screen option in the browser prompt; if you select a window, recording may continue without the expected screen data.
-                            </Text>
-                          )}
-                          <Button onClick={screenRecording.startScreenCapture}>Share entire monitor</Button>
-                          {screenRecording.screenCaptureVerificationError && <Text c="red">{screenRecording.screenCaptureVerificationError}</Text>}
-                          {screenRecording.screenRecordingError && <Text c="red">{screenRecording.screenRecordingError}</Text>}
-                        </Flex>
-                      ) : (
-                        <Outlet />
-                      ))}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>

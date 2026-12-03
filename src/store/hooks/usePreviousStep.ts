@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { getActiveGlobalStoreSubmissions } from '../globalStoreProvenance';
 import { useCurrentStep, useStudyId } from '../../routes/utils';
@@ -8,14 +8,11 @@ import { parseTrialOrder } from '../../utils/parseTrialOrder';
 import { useStudyConfig } from './useStudyConfig';
 import { getSequenceFlatMap, findFuncBlock } from '../../utils/getSequenceFlatMap';
 import { useStoreDispatch, useStoreActions, useStoreSelector } from '../store';
-import { useOptionalWindowEvents } from './useWindowEvents';
-import { useStorageEngine } from '../../storage/storageEngineHooks';
 
 export function usePreviousStep() {
   const graph = useStoreSelector((state) => state.globalStoreGraph);
   const completed = useStoreSelector((state) => state.completed);
   const submitting = useStoreSelector((state) => state.globalStoreSubmitting);
-  const answers = useStoreSelector((state) => state.answers);
   const currentStep = useCurrentStep();
   const { funcIndex } = useParams();
   const studyId = useStudyId();
@@ -24,51 +21,15 @@ export function usePreviousStep() {
   const studyConfig = useStudyConfig();
   const storeDispatch = useStoreDispatch();
   const { deleteDynamicBlockAnswers } = useStoreActions();
+  const answers = useStoreSelector((state) => state.answers);
   const sequence = useStoreSelector((state) => state.sequence);
-  const windowEvents = useOptionalWindowEvents();
-  const { storageEngine } = useStorageEngine();
-  const previousNavigationInFlight = useRef(false);
 
   // Status of the previous button. If true, the previous button should be disabled
   const isPreviousDisabled = typeof currentStep !== 'number' || isAnalysis || completed || !!submitting || (currentStep <= 0 && (!funcIndex || decryptIndex(funcIndex) <= 0));
 
   const buildSearch = useCallback(() => window.location.search, []);
 
-  const persistDynamicArchive = useCallback(async (): Promise<boolean> => {
-    if (
-      !funcIndex
-      || isAnalysis
-      || studyConfig.globalVariables
-      || typeof currentStep !== 'number'
-    ) return false;
-    const funcName = getSequenceFlatMap(sequence)[currentStep];
-    const currentFuncIndex = decryptIndex(funcIndex);
-    const matchesCurrentIteration = (key: string) => key.startsWith(`${funcName}_${currentStep}_`) && key.endsWith(`_${currentFuncIndex}`);
-    const currentAnswers = storageEngine?.getCurrentParticipantDataSnapshot()?.answers ?? answers;
-    const answersToPersist = Object.entries(currentAnswers).reduce<typeof currentAnswers>((nextAnswers, [key, answer]) => {
-      if (!matchesCurrentIteration(key)) {
-        nextAnswers[key] = answer;
-        return nextAnswers;
-      }
-      const hasRecording = (answer.recordingSegments?.length ?? 0) > 0
-        || (answer.recordingSegmentRanges?.length ?? 0) > 0
-        || Object.keys(answer.recordingChunkKeys ?? {}).length > 0;
-      if (hasRecording) {
-        nextAnswers[key] = {
-          ...answer,
-          answer: {},
-          endTime: -1,
-          recordingArchived: true,
-        };
-      }
-      return nextAnswers;
-    }, {});
-    if (!storageEngine || !Object.keys(answersToPersist).some((key) => matchesCurrentIteration(key) && answersToPersist[key].recordingArchived)) return false;
-    await storageEngine.saveAnswers(answersToPersist);
-    return true;
-  }, [answers, currentStep, funcIndex, isAnalysis, sequence, storageEngine, studyConfig.globalVariables]);
-
-  const navigatePreviousStep = useCallback(async () => {
+  const goToPreviousStep = useCallback(() => {
     if (typeof currentStep !== 'number' || completed || submitting) {
       return;
     }
@@ -90,20 +51,12 @@ export function usePreviousStep() {
     if (funcIndex) {
       if (!isAnalysis) {
         // Delete current dynamic block component and go to previous during participant flow.
-        const funcName = flatSequence[currentStep];
-        const currentFuncIndex = decryptIndex(funcIndex);
-        storeDispatch(deleteDynamicBlockAnswers({ currentStep, funcIndex: currentFuncIndex, funcName }));
+        storeDispatch(deleteDynamicBlockAnswers({ currentStep, funcIndex: decryptIndex(funcIndex), funcName: flatSequence[currentStep] }));
       }
 
       // If we're at the first element of a dynamic block, exit the dynamic block
-      const currentFuncIndex = decryptIndex(funcIndex);
-      const previousFuncIndex = Object.entries(answers)
-        .filter(([key, answer]) => key.startsWith(`${flatSequence[currentStep]}_${currentStep}_`) && !answer.recordingArchived)
-        .reduce((maxIndex, [, answer]) => {
-          const { funcIndex: answerFuncIndex } = parseTrialOrder(answer.trialOrder);
-          return answerFuncIndex !== null && answerFuncIndex < currentFuncIndex ? Math.max(maxIndex, answerFuncIndex) : maxIndex;
-        }, -1);
-      if (previousFuncIndex >= 0) {
+      if (decryptIndex(funcIndex) !== 0) {
+        const previousFuncIndex = decryptIndex(funcIndex) - 1;
         navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(previousFuncIndex)}${buildSearch()}`);
         return;
       }
@@ -119,7 +72,7 @@ export function usePreviousStep() {
       }
 
       const previousDynamicBlockIndex = Object.entries(answers)
-        .filter(([key, answer]) => key.startsWith(`${previousComponentId}_${stepIndex}_`) && !answer.recordingArchived)
+        .filter(([key]) => key.startsWith(`${previousComponentId}_${stepIndex}_`))
         .reduce((maxIndex, [, answer]) => {
           const { funcIndex: answerFuncIndex } = parseTrialOrder(answer.trialOrder);
           return answerFuncIndex !== null ? Math.max(maxIndex, answerFuncIndex) : maxIndex;
@@ -130,28 +83,7 @@ export function usePreviousStep() {
         return;
       }
     }
-  }, [answers, graph, completed, submitting, buildSearch, currentStep, deleteDynamicBlockAnswers, funcIndex, isAnalysis, navigate, sequence, storeDispatch, studyConfig.globalVariables, studyId]);
-
-  const goToPreviousStep = useCallback(async () => {
-    if (typeof currentStep !== 'number' || completed || submitting || previousNavigationInFlight.current) return;
-    if (windowEvents?.visitFinalizing) return;
-    previousNavigationInFlight.current = true;
-    try {
-      if (!windowEvents?.finalizeVisit) {
-        const archived = await persistDynamicArchive();
-        if (archived) await storageEngine?.flushPendingParticipantData();
-        await navigatePreviousStep();
-        return;
-      }
-
-      const saved = await windowEvents.finalizeVisit(async () => { await persistDynamicArchive(); });
-      if (saved) await navigatePreviousStep();
-    } catch (error) {
-      console.error('Failed to finalize screen recording before going to the previous task', error);
-    } finally {
-      previousNavigationInFlight.current = false;
-    }
-  }, [completed, currentStep, navigatePreviousStep, persistDynamicArchive, storageEngine, submitting, windowEvents]);
+  }, [graph, completed, submitting, answers, buildSearch, currentStep, deleteDynamicBlockAnswers, funcIndex, isAnalysis, navigate, sequence, storeDispatch, studyConfig, studyId]);
 
   return {
     isPreviousDisabled,

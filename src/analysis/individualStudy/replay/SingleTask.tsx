@@ -110,7 +110,7 @@ export function SingleTask({
 
   return (
     <g
-      onClick={() => navigateToTrial(trialOrder, participantId, studyId, condition, identifier)}
+      onClick={() => navigateToTrial(trialOrder, participantId, studyId, condition)}
       onPointerEnter={onHover}
       onPointerLeave={onHoverEnd}
       onPointerCancel={onHoverEnd}

@@ -1,3 +1,5 @@
+import { createElement, type PropsWithChildren } from 'react';
+import { StudyStoreContext, type StudyStore } from '../../store';
 import { renderHook, act } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
@@ -92,8 +94,6 @@ vi.mock('../../../storage/storageEngineHooks', () => ({
 vi.mock('../useStoredAnswer', () => ({
   useStoredAnswer: () => mockStoredAnswer,
 }));
-
-vi.mock('../useTrialAssetIdentifier', () => ({ useTrialAssetSegments: () => ['trial1_screen_visit'] }));
 
 vi.mock('../useWindowEvents', () => ({
   useWindowEvents: () => ({ current: [] }),
@@ -966,6 +966,21 @@ describe('useNextStep', () => {
     expect(mockNavigate).toHaveBeenCalled();
   });
 
+  test('keeps the existing recording when resubmitting a completed whole-monitor trial', async () => {
+    mockStudyConfig = createStudyConfig();
+    mockStudyConfig.uiConfig.requireEntireScreen = true;
+    mockClickedPrevious = true;
+    mockStoredAnswer = { ...defaultStoredAnswer, endTime: 100, assetIdentifier: 'previous-screen-recording' };
+    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'revisit-without-recording' } } as StudyStore;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(StudyStoreContext.Provider, { value }, children),
+    });
+
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier: 'previous-screen-recording' }));
+  });
+
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {
     vi.mocked(findBlockForStep).mockReturnValue([{
       currentBlock: {
@@ -1002,53 +1017,6 @@ describe('useNextStep', () => {
     const { result } = renderHook(() => useNextStep());
     await act(async () => { await result.current.goToNextStep(); });
     expect(mockNavigate).toHaveBeenCalledWith('/test-study/2');
-  });
-
-  test('goToNextStep evaluates incorrect dynamic answers using their stored trial order', async () => {
-    const identifier = 'adaptive_1_trial1_0';
-    mockCurrentStep = 1;
-    mockIdentifier = identifier;
-    mockFuncIndex = '0';
-    mockFlatSequence = ['intro', 'adaptive', 'followup', 'skip-target', 'end'];
-    mockStudyConfig = createStudyConfig();
-    mockStudyConfig.components.trial1 = {
-      ...mockStudyConfig.components.trial1,
-      correctAnswer: [{ id: 'q1', answer: 'Blue' }],
-    };
-    mockStoredAnswer = {
-      ...defaultStoredAnswer,
-      identifier,
-      componentName: 'trial1',
-      trialOrder: '1_0',
-      correctAnswer: [{ id: 'q1', answer: 'Blue' }],
-    };
-    mockTrialValidation = {
-      [identifier]: {
-        stimulus: { valid: true, values: {} },
-        aboveStimulus: { valid: true, values: {} },
-        belowStimulus: { valid: true, values: { q1: 'Red' } },
-        sidebar: { valid: true, values: {} },
-        provenanceGraph: {
-          aboveStimulus: undefined, belowStimulus: undefined, stimulus: undefined, sidebar: undefined,
-        },
-      },
-    };
-    vi.mocked(findBlockForStep).mockReturnValue([{
-      currentBlock: {
-        id: 'adaptive',
-        orderPath: 'root.adaptive',
-        order: 'fixed',
-        components: ['trial1'],
-        skip: [{ name: 'trial1', check: 'responses', to: 'skip-target' }],
-      },
-      firstIndex: 1,
-      lastIndex: 1,
-    }]);
-
-    const { result } = renderHook(() => useNextStep());
-    await act(async () => { await result.current.goToNextStep(); });
-
-    expect(mockNavigate).toHaveBeenCalledWith('/test-study/3');
   });
 });
 

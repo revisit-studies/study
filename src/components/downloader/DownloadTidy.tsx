@@ -139,8 +139,7 @@ function participantDataToRows(
   globalGraph?: GlobalStoreGraph,
 ): [TidyRow[], string[]] {
   const globalHistory = globalGraph ? getGlobalStoreHistory(globalGraph).filter((entry) => entry.active) : [];
-  const activeAnswers = Object.values(participant.answers).filter((answer) => !answer.recordingArchived);
-  const percentComplete = ((activeAnswers.filter((answer) => answer.endTime !== -1).length / activeAnswers.length) * 100).toFixed(2);
+  const percentComplete = ((Object.entries(participant.answers).filter(([_, entry]) => entry.endTime !== -1).length / (Object.entries(participant.answers).length)) * 100).toFixed(2);
   const newHeaders = new Set<string>();
   const participantConditions = parseConditionParam(participant.conditions ?? participant.searchParams?.condition);
   const conditionValue = participantConditions.length > 0 ? participantConditions.join(',') : 'default';
@@ -166,7 +165,7 @@ function participantDataToRows(
       ...(properties.includes('condition') ? { condition: conditionValue } : {}),
       ...(properties.includes('stage') ? { stage: participant.stage } : {}),
     }] : []),
-    ...activeAnswers.map((trialAnswer) => {
+    ...Object.values(participant.answers).map((trialAnswer) => {
       // Get the whole component, including the base component if there is inheritance
       const trialId = trialAnswer.componentName;
       const { trialOrder } = trialAnswer;

@@ -1,13 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Window Screen Recording",
+    "title": "Screen Recording",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A demo of screen and webcam recording that uses the browser's normal tab or window sharing options.",
+    "description": "A simple demo of using screen and webcam recording on stimuli that render an external website, where provenance tracking is difficult to implement.",
     "organizations": [
       "University of Utah",
       "WPI"
