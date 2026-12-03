@@ -11,7 +11,7 @@ import type {
   GlobalConfig, ParsedConfig, ParserErrorWarning, StudyConfig,
 } from '../../parser/types';
 import {
-  ConfigSwitcher, getDefaultConditionOptionValue, groupConfigNames, OTHER_GROUP_LABEL, slugify,
+  ConfigSwitcher, getDefaultConditionOptionValue, groupConfigNames, LANDING_SCROLL_PADDING, OTHER_GROUP_LABEL, slugify,
 } from '../ConfigSwitcher';
 import {
   makeGlobalConfig, makeSequenceAssignment, makeStorageEngine, makeStudyConfig,
@@ -43,12 +43,11 @@ vi.mock('@mantine/core', async () => ({
     { Section: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
   ),
   Container: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  CopyButton: ({ children }: { children: (props: { copied: boolean; copy: () => void }) => ReactNode }) => (
-    <div>{children({ copied: false, copy: vi.fn() })}</div>
-  ),
   Divider: () => <hr />,
-  Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Image: ({ src }: { src?: string; }) => <img src={src} />,
+  Flex: ({ children, role, 'aria-label': ariaLabel }: { children: ReactNode; role?: AriaRole; 'aria-label'?: string }) => (
+    <div role={role} aria-label={ariaLabel}>{children}</div>
+  ),
+  Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
   MultiSelect: ({
     value, data, onChange, 'aria-label': ariaLabel,
   }: { value: string[]; data: { value: string; label: string }[]; onChange: (value: string[]) => void; 'aria-label'?: string }) => (
@@ -233,6 +232,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  useStudyRecordingsMock.mockReturnValue({ hasAudio: false, hasScreenRecording: false });
   vi.mocked(useAuth).mockImplementation(() => makeAuthValue(true));
 });
 
@@ -568,6 +568,69 @@ describe('ConfigSwitcher', () => {
     expect(container.textContent).toContain('condA');
   });
 
+  test('copies condition links from named buttons and announces the copy once it succeeds', async () => {
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA', 'condB']);
+    let resolveWrite = () => {};
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { resolveWrite = resolve; }));
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText } });
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
+
+    const button = view.getByRole('button', { name: 'Copy study link for condition condB' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(view.getByRole('button', { name: 'Copy study link for condition condA' })).toBeDefined();
+    const status = view.getByRole('status');
+    expect(status.textContent).toBe('');
+
+    fireEvent.click(button);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}/test-study?condition=condB`);
+    // Nothing is announced until the clipboard confirms the write.
+    expect(status.textContent).toBe('');
+    await act(async () => resolveWrite());
+    expect(status.textContent).toBe('Copied study link for condition condB');
+
+    fireEvent.click(button);
+    const resolveEarlier = resolveWrite;
+    fireEvent.click(view.getByRole('button', { name: 'Copy study link for condition condA' }));
+    await act(async () => resolveEarlier());
+    expect(status.textContent).toBe('');
+    await act(async () => resolveWrite());
+    expect(status.textContent).toBe('Copied study link for condition condA');
+  });
+
+  test('announces a failed condition link copy', async () => {
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
+
+    await act(async () => fireEvent.click(view.getByRole('button', { name: 'Copy study link for condition condA' })));
+    await waitFor(() => expect(view.getByRole('status').textContent).toBe('Could not copy study link for condition condA'));
+  });
+
+  test('names every study setting icon for screen readers without adding tab stops', async () => {
+    useStudyRecordingsMock.mockReturnValue({ hasAudioRecording: true, hasScreenRecording: false, hasWebcamRecording: true } as never);
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
+
+    const settings = view.getByRole('list', { name: 'Study settings' });
+    await waitFor(() => expect(within(settings).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Audio recording enabled',
+      'Webcam recording enabled',
+      'Development mode disabled',
+      'Data sharing enabled',
+      'Firebase enabled',
+    ]));
+    expect(settings.querySelector('[tabindex], a, button')).toBeNull();
+  });
+
+  test('pads page scrolling below the sticky headers only while the landing page is shown', async () => {
+    document.documentElement.style.scrollPaddingTop = '4px';
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
+
+    expect(document.documentElement.style.scrollPaddingTop).toBe(`${LANDING_SCROLL_PADDING}px`);
+    view.unmount();
+    expect(document.documentElement.style.scrollPaddingTop).toBe('4px');
+    document.documentElement.style.scrollPaddingTop = '';
+  });
+
   const tabHeadings = (view: ReturnType<typeof render>) => view.getAllByRole('heading', { level: 3 }).map((element) => element.textContent);
 
   test('uses configured tab order, membership and descriptions with configsList card order', async () => {
@@ -614,7 +677,8 @@ describe('ConfigSwitcher', () => {
     const section = within(view.getByRole('region', { name: label }));
     expect(section.getByText('current').tagName).toBe('STRONG');
     expect(section.getByRole('link', { name: 'Guide' }).getAttribute('href')).toBe('https://revisit.dev/docs/');
-    expect(section.getAllByRole('listitem').map((element) => element.textContent)).toEqual(['First step', 'Second step']);
+    const descriptionItems = section.getAllByRole('listitem').filter((element) => !element.closest('[aria-label="Study settings"]'));
+    expect(descriptionItems.map((element) => element.textContent)).toEqual(['First step', 'Second step']);
   });
 
   test.each([undefined, []] satisfies GlobalConfig['tabs'][])('uses Studies when tab definitions are %j', async (tabs) => {
@@ -859,12 +923,13 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={withThumbnail} />, '/study/', '/study/'));
 
     const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="/study/test-study/assets/thumbnail.png"]');
-    expect(thumbnail?.getAttribute('alt')).toBe(null);
+    // Thumbnails are decorative: the card title already names the study.
+    expect(thumbnail?.getAttribute('alt')).toBe('');
 
     cleanup();
     const plain = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
     const defaultThumbnail = plain.container.querySelector<HTMLImageElement>('img[src$="revisitLogoSquare.svg"]');
-    expect(defaultThumbnail?.getAttribute('alt')).toBe(null);
+    expect(defaultThumbnail?.getAttribute('alt')).toBe('');
   });
 
   test('uses absolute thumbnail URLs as-is', async () => {
@@ -877,7 +942,7 @@ describe('ConfigSwitcher study cards', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={remote} />));
 
     const thumbnail = view.container.querySelector<HTMLImageElement>('img[src="https://example.com/thumb.png"]');
-    expect(thumbnail?.getAttribute('alt')).toBe(null);
+    expect(thumbnail?.getAttribute('alt')).toBe('');
   });
 
   test('launches the default condition without a condition parameter', async () => {
@@ -1180,6 +1245,60 @@ describe('ConfigSwitcher tab groups', () => {
     expect(tab.id).toBe('demos');
     expect(group.id).toBe('demos--stimuli');
     await waitFor(() => expect(scrollIntoViewMock.mock.contexts).toContain(group));
+  });
+
+  const navLink = (view: ReturnType<typeof render>, name: string) => within(view.getByRole('navigation', { name: 'Study navigation' })).getByRole('link', { name });
+
+  test('scrolls to a section, moves focus to its heading, and records the anchor', async () => {
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={groupedConfig} studyConfigs={groupedStudyConfigs} />));
+    const link = navLink(view, 'Stimuli');
+    expect(link.getAttribute('href')).toBe('#demos--stimuli');
+
+    scrollIntoViewMock.mockClear();
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    fireEvent.click(link);
+
+    const group = view.getByRole('region', { name: 'Stimuli' });
+    expect(scrollIntoViewMock.mock.contexts).toEqual([group]);
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(document.activeElement).toBe(within(group).getByRole('heading', { name: 'Stimuli' }));
+    expect(replaceState).toHaveBeenCalledWith(window.history.state, '', '#demos--stimuli');
+    replaceState.mockRestore();
+  });
+
+  test('jumps without smooth scrolling when the viewer prefers reduced motion', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
+      matches: media === '(prefers-reduced-motion: reduce)',
+      media,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={groupedConfig} studyConfigs={groupedStudyConfigs} />));
+
+    scrollIntoViewMock.mockClear();
+    fireEvent.click(navLink(view, 'Demos'));
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+    expect(document.activeElement).toBe(view.getByRole('heading', { level: 3, name: 'Demos' }));
+  });
+
+  test.each([
+    { modifier: 'metaKey' }, { modifier: 'ctrlKey' }, { modifier: 'shiftKey' }, { modifier: 'altKey' },
+  ])('leaves a $modifier click on a contents link to the browser', async ({ modifier }) => {
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={groupedConfig} studyConfigs={groupedStudyConfigs} />));
+
+    scrollIntoViewMock.mockClear();
+    const notPrevented = fireEvent.click(navLink(view, 'Stimuli'), { [modifier]: true });
+    expect(notPrevented).toBe(true);
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+  });
+
+  test('marks only the active contents link as the current location', async () => {
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={groupedConfig} studyConfigs={groupedStudyConfigs} />));
+
+    const links = within(view.getByRole('navigation', { name: 'Study navigation' })).getAllByRole('link');
+    const current = links.filter((link) => link.getAttribute('aria-current') === 'location');
+    expect(current.length).toBeLessThanOrEqual(1);
+    current.forEach((link) => expect(link.getAttribute('data-active')).not.toBeNull());
   });
 
   test('keeps the tab description with its section and the navigation on the right when there is an introduction', async () => {

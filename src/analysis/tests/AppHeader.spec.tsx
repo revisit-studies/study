@@ -55,8 +55,10 @@ vi.mock('@mantine/core', () => {
       Label: Div,
       Divider: () => <hr />,
       Item: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" role="menuitem" onClick={onClick}>{children}</button>,
+      CheckboxItem: ({ children, checked, onChange }: { children?: ReactNode; checked?: boolean; onChange?: (checked: boolean) => void }) => (
+        <button type="button" role="menuitemcheckbox" aria-checked={!!checked} onClick={() => onChange?.(!checked)}>{children}</button>
+      ),
     }),
-    Switch: ({ label, checked }: { label?: ReactNode; checked?: boolean }) => <span data-checked={checked ? 'true' : 'false'}>{label}</span>,
   };
 });
 
@@ -130,14 +132,14 @@ describe('AppHeader', () => {
     window.localStorage.clear();
     const { getByRole } = render(<AppHeader studyIds={[]} />);
 
-    const tutorials = getByRole('menuitem', { name: 'Show tutorials' });
-    const tests = getByRole('menuitem', { name: 'Show tests' });
-    expect(tutorials.querySelector('[data-checked]')?.getAttribute('data-checked')).toBe('false');
-    expect(tests.querySelector('[data-checked]')?.getAttribute('data-checked')).toBe('false');
+    const tutorials = getByRole('menuitemcheckbox', { name: 'Show tutorials', checked: false });
+    const tests = getByRole('menuitemcheckbox', { name: 'Show tests', checked: false });
+    // The checkbox item carries the state itself; no nested switch or input.
+    expect(tutorials.querySelector('input, [role="switch"]')).toBeNull();
 
     fireEvent.click(tests);
     expect(window.localStorage.getItem('revisit-landing-show-tests')).toBe('true');
-    expect(tests.querySelector('[data-checked]')?.getAttribute('data-checked')).toBe('true');
+    expect(tests.getAttribute('aria-checked')).toBe('true');
     expect(window.localStorage.getItem('revisit-landing-show-tutorials')).not.toBe('true');
     expect(getByRole('menuitem', { name: 'Settings' })).toBeDefined();
   });
@@ -146,8 +148,8 @@ describe('AppHeader', () => {
     mockPathname = '/analysis/stats/my-study';
     const { queryByRole, getByRole } = render(<AppHeader studyIds={[]} />);
 
-    expect(queryByRole('menuitem', { name: 'Show tutorials' })).toBeNull();
-    expect(queryByRole('menuitem', { name: 'Show tests' })).toBeNull();
+    expect(queryByRole('menuitemcheckbox', { name: 'Show tutorials' })).toBeNull();
+    expect(queryByRole('menuitemcheckbox', { name: 'Show tests' })).toBeNull();
     expect(getByRole('menuitem', { name: 'Settings' })).toBeDefined();
   });
 });

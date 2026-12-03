@@ -1,5 +1,5 @@
 import {
-  Box, Flex, Image, Select, Title, Space, AppShell, Button, Text, ActionIcon, Tooltip, Menu, Switch,
+  Box, Flex, Image, Select, Title, Space, AppShell, Button, Text, ActionIcon, Tooltip, Menu,
 } from '@mantine/core';
 
 import {
@@ -118,12 +118,13 @@ export function AppHeader({
                 {onLandingPage && (
                   <>
                     <Menu.Label>Landing page</Menu.Label>
-                    <Menu.Item onClick={() => setShowTutorials((value) => !value)}>
-                      <Switch label="Show tutorials" checked={showTutorials} readOnly size="xs" style={{ pointerEvents: 'none' }} />
-                    </Menu.Item>
-                    <Menu.Item onClick={() => setShowTests((value) => !value)}>
-                      <Switch label="Show tests" checked={showTests} readOnly size="xs" style={{ pointerEvents: 'none' }} />
-                    </Menu.Item>
+                    {/* Checkbox items expose their state to assistive technology without nesting a second control. */}
+                    <Menu.CheckboxItem checked={showTutorials} onChange={setShowTutorials}>
+                      Show tutorials
+                    </Menu.CheckboxItem>
+                    <Menu.CheckboxItem checked={showTests} onChange={setShowTests}>
+                      Show tests
+                    </Menu.CheckboxItem>
                     <Menu.Divider />
                   </>
                 )}

@@ -1,4 +1,6 @@
-import { Tooltip, Badge, Flex } from '@mantine/core';
+import {
+  Tooltip, Badge, Flex, VisuallyHidden,
+} from '@mantine/core';
 import {
   IconCheck, IconClockOff, IconProgress, IconX,
 } from '@tabler/icons-react';
@@ -30,7 +32,11 @@ export function ParticipantStatusBadges({ showTimeoutStatuses = false, ...counts
         const { color, Icon } = STATUS_BADGES[status];
         return (
           <Tooltip key={status} label={PARTICIPANT_STATUS_LABELS[status]}>
-            <Badge variant="light" color={color} leftSection={<Icon width={ICON_SIZE} height={ICON_SIZE} style={{ paddingTop: 1 }} />} pb={1}>{counts[status]}</Badge>
+            <Badge variant="light" color={color} c="var(--mantine-color-text)" leftSection={<Icon width={ICON_SIZE} height={ICON_SIZE} style={{ paddingTop: 1 }} aria-hidden />} pb={1}>
+              {/* The icon and tooltip are visual only, so name the status for screen readers. */}
+              <VisuallyHidden>{`${PARTICIPANT_STATUS_LABELS[status]}: `}</VisuallyHidden>
+              {counts[status]}
+            </Badge>
           </Tooltip>
         );
       })}

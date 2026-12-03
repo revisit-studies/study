@@ -1,11 +1,13 @@
 import {
-  Anchor, AppShell, Badge, Box, Button, Card, Container, CopyButton, Flex, Grid, Image, MultiSelect, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
+  Anchor, AppShell, Badge, Box, Button, Card, Container, Flex, Grid, Image, MultiSelect, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
+  VisuallyHidden,
 } from '@mantine/core';
+import { useReducedMotion } from '@mantine/hooks';
 import {
   IconAlertTriangle, IconBan, IconBrandFirebase, IconBrandGithub, IconBrandSupabase, IconCamera, IconCheck, IconCopy, IconDatabase, IconDeviceDesktop, IconGraph, IconGraphOff, IconMicrophone, IconSchema, IconSchemaOff,
 } from '@tabler/icons-react';
 import {
-  MouseEvent as ReactMouseEvent, useEffect, useMemo, useState,
+  MouseEvent as ReactMouseEvent, ReactElement, useEffect, useMemo, useState,
 } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import {
@@ -111,11 +113,12 @@ function CardIssueBadge({ issues, type }: { issues: ParsedConfig<StudyConfig>['w
         <Badge
           component="button"
           type="button"
-          color={type === 'error' ? 'red' : 'yellow'}
+          color={type === 'error' ? 'red.9' : 'yellow'}
           variant="filled"
+          autoContrast
           size="sm"
           aria-label={`Show ${label}`}
-          leftSection={<IconAlertTriangle size={12} />}
+          leftSection={<IconAlertTriangle size={12} aria-hidden />}
           style={{ cursor: 'pointer', flexShrink: 0 }}
         >
           {label}
@@ -125,6 +128,18 @@ function CardIssueBadge({ issues, type }: { issues: ParsedConfig<StudyConfig>['w
         <ErrorLoadingConfig issues={issues} type={type} collapsible={false} />
       </Popover.Dropdown>
     </Popover>
+  );
+}
+
+/** One study-setting icon: the tooltip shows its meaning on hover, and screen readers read the same text. */
+function StatusIcon({ label, tooltip, children }: { label: string; tooltip?: string; children: ReactElement }) {
+  return (
+    <Tooltip label={tooltip ?? label} withinPortal position="bottom" multiline={!!tooltip} style={tooltip ? { whiteSpace: 'pre-line' } : undefined}>
+      <Box component="span" role="listitem" display="inline-flex">
+        {children}
+        <VisuallyHidden>{label}</VisuallyHidden>
+      </Box>
+    </Tooltip>
   );
 }
 
@@ -217,6 +232,30 @@ function ValidStudyCard({
   }), [config.studyRules, isBrowserAllowed, isDeviceAllowed, isDisplayAllowed, isInputAllowed]);
 
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
+  const [copyResult, setCopyResult] = useState<{
+    condition: string;
+    status: 'pending' | 'copied' | 'failed';
+  } | null>(null);
+  useEffect(() => {
+    if (!copyResult || copyResult.status === 'pending') return undefined;
+    const timer = window.setTimeout(() => setCopyResult(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copyResult]);
+
+  async function copyConditionLink(condition: string, link: string) {
+    const request = { condition, status: 'pending' as const };
+    setCopyResult(request);
+    let status: 'copied' | 'failed';
+    try {
+      await navigator.clipboard.writeText(link);
+      status = 'copied';
+    } catch {
+      status = 'failed';
+    }
+    // A slower clipboard request must never announce the outcome of a newer one.
+    setCopyResult((current) => (current === request ? { condition, status } : current));
+  }
+
   const conditionParticipantCounts = participantSummary?.conditionCounts;
 
   const conditionOptions = useMemo(() => (
@@ -241,7 +280,7 @@ function ValidStudyCard({
     <Flex gap={6} wrap="wrap" justify="flex-end">
       {isFull && (
         <Tooltip label="This study reached its participant limit, so no new participants can join." withinPortal multiline w={240}>
-          <Badge color="orange" variant="filled" size="sm" leftSection={<IconAlertTriangle size={12} />}>
+          <Badge color="orange.6" variant="filled" autoContrast size="sm" leftSection={<IconAlertTriangle size={12} aria-hidden />}>
             Study full
           </Badge>
         </Tooltip>
@@ -259,8 +298,10 @@ function ValidStudyCard({
       {/* Center the configured thumbnail or default ReVISit logo in the gray header. */}
       {thumbnailSrc && (
         <Card.Section h={140} pos="relative" style={{ backgroundColor: 'light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-7))' }}>
+          {/* Decorative: the study title beside it names the card. */}
           <Image
             src={thumbnailSrc}
+            alt=""
             h="100%"
             w="100%"
             fit="contain"
@@ -281,49 +322,43 @@ function ValidStudyCard({
               target="_blank"
               rel="noopener noreferrer"
               aria-label="View source on GitHub"
-              c="dimmed"
+              className={classes.muted}
               ml={6}
               style={{ verticalAlign: 'middle', display: 'inline-flex' }}
             >
-              <IconBrandGithub size={16} />
+              <IconBrandGithub size={16} aria-hidden />
             </Anchor>
           </Tooltip>
         </Text>
         <Flex gap={6} pt={4} align="center" style={{ flexShrink: 0 }}>
           {!thumbnailSrc && alertBadges}
-          <Flex gap={6} opacity={0.7}>
+          <Flex gap={6} role="list" aria-label="Study settings">
             {hasAudioRecording && (
-            <Tooltip label="Audio recording enabled" withinPortal position="bottom">
-              <IconMicrophone size={16} color="var(--mantine-color-orange-text)" />
-            </Tooltip>
+              <StatusIcon label="Audio recording enabled"><IconMicrophone size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
             )}
             {hasScreenRecording && (
-            <Tooltip label="Screen recording enabled" withinPortal position="bottom">
-              <IconDeviceDesktop size={16} color="var(--mantine-color-orange-text)" />
-            </Tooltip>
+              <StatusIcon label="Screen recording enabled"><IconDeviceDesktop size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
             )}
             {hasWebcamRecording && (
-            <Tooltip label="Webcam recording enabled" withinPortal position="bottom">
-              <IconCamera size={16} color="orange" />
-            </Tooltip>
+              <StatusIcon label="Webcam recording enabled"><IconCamera size={16} className={classes.statusWarn} aria-hidden /></StatusIcon>
             )}
             {modes?.developmentModeEnabled
-              ? <Tooltip label="Development mode enabled" withinPortal position="bottom"><IconSchema size={16} color="var(--mantine-color-green-text)" /></Tooltip>
-              : <Tooltip label="Development mode disabled" withinPortal position="bottom"><IconSchemaOff size={16} color="var(--mantine-color-red-text)" /></Tooltip>}
+              ? <StatusIcon label="Development mode enabled"><IconSchema size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
+              : <StatusIcon label="Development mode disabled"><IconSchemaOff size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
             {modes?.dataSharingEnabled
-              ? <Tooltip label="Data sharing enabled" withinPortal position="bottom"><IconGraph size={16} color="var(--mantine-color-green-text)" /></Tooltip>
-              : <Tooltip label="Data sharing disabled" withinPortal position="bottom"><IconGraphOff size={16} color="var(--mantine-color-red-text)" /></Tooltip>}
+              ? <StatusIcon label="Data sharing enabled"><IconGraph size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
+              : <StatusIcon label="Data sharing disabled"><IconGraphOff size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
             {storageEngine?.getEngine() === 'localStorage'
-              ? <Tooltip label="Local storage enabled" withinPortal position="bottom"><IconDatabase size={16} color="var(--mantine-color-green-text)" /></Tooltip>
+              ? <StatusIcon label="Local storage enabled"><IconDatabase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
               : storageEngine?.getEngine() === 'firebase'
-                ? <Tooltip label="Firebase enabled" withinPortal position="bottom"><IconBrandFirebase size={16} color="var(--mantine-color-green-text)" /></Tooltip>
+                ? <StatusIcon label="Firebase enabled"><IconBrandFirebase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
                 : storageEngine?.getEngine() === 'supabase'
-                  ? <Tooltip label="Supabase enabled" withinPortal position="bottom"><IconBrandSupabase size={16} color="var(--mantine-color-green-text)" /></Tooltip>
-                  : <Tooltip label="Unknown storage engine enabled" withinPortal position="bottom"><IconDatabase size={16} color="var(--mantine-color-red-text)" /></Tooltip>}
+                  ? <StatusIcon label="Supabase enabled"><IconBrandSupabase size={16} className={classes.statusOn} aria-hidden /></StatusIcon>
+                  : <StatusIcon label="Unknown storage engine enabled"><IconDatabase size={16} className={classes.statusOff} aria-hidden /></StatusIcon>}
             {unmetRestrictions.length > 0 && (
-            <Tooltip label={restrictionsTooltip} multiline style={{ whiteSpace: 'pre-line' }} withinPortal position="bottom">
-              <IconBan size={16} color="var(--mantine-color-red-text)" />
-            </Tooltip>
+              <StatusIcon label={`Device requirements not met: ${unmetRestrictions.join('; ')}`} tooltip={restrictionsTooltip}>
+                <IconBan size={16} className={classes.statusOff} aria-hidden />
+              </StatusIcon>
             )}
           </Flex>
         </Flex>
@@ -337,11 +372,11 @@ function ValidStudyCard({
           <Text size="xs" fw={500}>
             {`Participant limit: ${participantLimits.maxParticipants}`}
             {canViewAnalytics && (
-              <Text span size="xs" c="dimmed">{` · ${participantLimits.enrolled} enrolled (${participantLimits.completed} completed)`}</Text>
+              <Text span size="xs" className={classes.muted}>{` · ${participantLimits.enrolled} enrolled (${participantLimits.completed} completed)`}</Text>
             )}
           </Text>
           {participantLimits.conditions.map((condition) => (
-            <Text key={condition.key} size="xs" c="dimmed">
+            <Text key={condition.key} size="xs" className={classes.muted}>
               {`Condition ${condition.label}: `}
               {condition.enabled ? `limit ${condition.target}` : 'disabled'}
               {canViewAnalytics && condition.enabled ? ` · ${condition.enrolled} enrolled (${condition.completed} completed)` : ''}
@@ -354,34 +389,36 @@ function ValidStudyCard({
 
       {conditions.length > 0 && (
       <Flex direction="column" gap={4} mt="sm">
-        <Text size="xs" fw={500} c="dimmed">Condition links (click to copy):</Text>
+        <Text size="xs" fw={500} className={classes.muted}>Condition links (select to copy):</Text>
         <Flex direction="row" align="center" gap={6} wrap="wrap">
           {conditions.map((condition) => {
             const conditionUrl = new URL(`${PREFIX}${url}`, window.location.origin);
             conditionUrl.searchParams.set('condition', condition);
             const conditionUrlString = conditionUrl.toString();
+            const copied = copyResult?.status === 'copied' && copyResult.condition === condition;
 
             return (
-              <CopyButton key={condition} value={conditionUrlString}>
-                {({ copied, copy }) => (
-                  <Tooltip label={copied ? 'Copied!' : 'Copy URL'}>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      rightSection={
-                                copied ? <IconCheck size={12} /> : <IconCopy size={12} />
-                              }
-                      onClick={copy}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {condition}
-                    </Badge>
-                  </Tooltip>
-                )}
-              </CopyButton>
+              <Tooltip key={condition} label={copied ? 'Copied!' : 'Copy URL'}>
+                <Badge
+                  component="button"
+                  type="button"
+                  size="xs"
+                  variant="light"
+                  aria-label={`Copy study link for condition ${condition}`}
+                  rightSection={copied ? <IconCheck size={12} aria-hidden /> : <IconCopy size={12} aria-hidden />}
+                  onClick={() => copyConditionLink(condition, conditionUrlString)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  {condition}
+                </Badge>
+              </Tooltip>
             );
           })}
         </Flex>
+        {/* Announces only after the clipboard write settles, so success is never reported before it happens. */}
+        <VisuallyHidden role="status">
+          {copyResult && copyResult.status !== 'pending' && `${copyResult.status === 'copied' ? 'Copied' : 'Could not copy'} study link for condition ${copyResult.condition}`}
+        </VisuallyHidden>
       </Flex>
       )}
 
@@ -433,11 +470,11 @@ function ValidStudyCard({
         <Flex gap="xs" wrap="wrap" align="center" justify="space-between">
           {isFull ? (
             <Flex align="center" gap={4}>
-              <IconAlertTriangle size={12} color="var(--mantine-color-orange-text)" />
-              <Text size="xs" fw={600} c="orange">{currentMode}</Text>
+              <IconAlertTriangle size={12} className={classes.statusWarn} aria-hidden />
+              <Text size="xs" fw={600}>{currentMode}</Text>
             </Flex>
           ) : (
-            <Text size="xs" fw={600} c="dimmed">{currentMode}</Text>
+            <Text size="xs" fw={600} className={classes.muted}>{currentMode}</Text>
           )}
           {canViewAnalytics && studyStatus && (
           <ParticipantStatusBadges
@@ -486,10 +523,10 @@ function StudyCard({
             </Flex>
           )}
         </Flex>
-        <Text size="sm" mt="xs" c="red" fw={500}>
+        <Text size="sm" mt="xs" fw={500} className={classes.statusOff}>
           This study can&apos;t be used right now.
         </Text>
-        <Text size="sm" c="dimmed">
+        <Text size="sm" className={classes.muted}>
           Its config has errors that stop it from loading, so it can&apos;t be started or analyzed until they are fixed.
           {canViewAnalytics ? ' Select the error badge for details.' : ''}
         </Text>
@@ -550,6 +587,24 @@ const NAV_SCROLL_MARGIN = 86;
 const APP_HEADER_HEIGHT = 70;
 /** Height reserved for a tab's pinned heading, so group sections scroll into view below it. */
 const STICKY_TAB_HEADING_HEIGHT = 52;
+/**
+ * Page scroll padding while the landing page is shown, so keyboard focus and scrolled-to targets
+ * land below both the app header and a pinned tab heading instead of behind them.
+ */
+export const LANDING_SCROLL_PADDING = APP_HEADER_HEIGHT + STICKY_TAB_HEADING_HEIGHT + 8;
+// Section anchors add their scroll margin to the page padding, so subtract it to avoid a double offset.
+const TAB_SECTION_SCROLL_MARGIN = APP_HEADER_HEIGHT - LANDING_SCROLL_PADDING;
+const GROUP_SECTION_SCROLL_MARGIN = APP_HEADER_HEIGHT + STICKY_TAB_HEADING_HEIGHT + 16 - LANDING_SCROLL_PADDING;
+
+/** Applies `LANDING_SCROLL_PADDING` to the page while mounted and restores the previous value afterwards. */
+function useLandingScrollPadding() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollPaddingTop;
+    root.style.scrollPaddingTop = `${LANDING_SCROLL_PADDING}px`;
+    return () => { root.style.scrollPaddingTop = previous; };
+  }, []);
+}
 /** Readable, URL-safe anchor text, e.g. `Example Studies` -> `example-studies`. */
 export function slugify(text: string) {
   return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -596,9 +651,10 @@ function getUniqueHeadingIds(globalConfig: GlobalConfig) {
 
 /** One linear list of every tab and, indented beneath it, its groups. Tracks and scrolls to their headings. */
 function LandingNav({ navKey }: { navKey: string }) {
+  const reduceMotion = useReducedMotion();
   return (
     <Box component="nav" aria-label="Study navigation">
-      <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb="xs">Contents</Text>
+      <Text size="xs" fw={700} tt="uppercase" mb="xs" className={classes.muted}>Contents</Text>
       <TableOfContents
         // Re-read the headings whenever the set of tabs or groups changes.
         key={navKey}
@@ -622,13 +678,17 @@ function LandingNav({ navKey }: { navKey: string }) {
           return {
             ...linkProps,
             onClick: (event: ReactMouseEvent) => {
-              // Keep modified clicks (new tab/window) native; otherwise scroll smoothly and record the anchor.
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+              // Keep modified clicks (new tab/window, download) native; otherwise scroll and record the anchor.
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
-              data.getNode().scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const node = data.getNode();
+              node.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
               window.history.replaceState(window.history.state, '', `#${data.id}`);
+              // Follow the link with keyboard focus too, so the next Tab continues inside the section.
+              (document.getElementById(`${data.id}-heading`) ?? node).focus({ preventScroll: true });
             },
             children: data.value,
+            'aria-current': active ? 'location' : undefined,
             'data-nav-depth': data.depth,
             style: isTab
               ? { fontWeight: 700, marginTop: 'var(--mantine-spacing-sm)' }
@@ -638,7 +698,7 @@ function LandingNav({ navKey }: { navKey: string }) {
                 marginLeft: 'var(--mantine-spacing-sm)',
                 borderRadius: 0,
                 borderLeft: `2px solid ${active ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
-                color: active ? undefined : 'var(--mantine-color-dimmed)',
+                color: active ? undefined : 'var(--landing-muted-color)',
               },
           };
         }}
@@ -669,13 +729,13 @@ function GroupSections({
       data-landing-nav="2"
       data-landing-label={label}
       mt={index === 0 ? 'md' : 40}
-      style={{ scrollMarginTop: APP_HEADER_HEIGHT + STICKY_TAB_HEADING_HEIGHT + 16 }}
+      style={{ scrollMarginTop: GROUP_SECTION_SCROLL_MARGIN }}
     >
-      <Title order={4} id={`${headingIds.get(groupHeadingKey(tabLabel, label))}-heading`}>
+      <Title order={4} id={`${headingIds.get(groupHeadingKey(tabLabel, label))}-heading`} tabIndex={-1} className={classes.focusTarget}>
         {label}
       </Title>
       {description && (
-        <Box c="dimmed" mt={4}>
+        <Box mt={4} className={classes.muted}>
           <ReactMarkdownWrapper text={description} />
         </Box>
       )}
@@ -789,12 +849,13 @@ export function ConfigSwitcher({
   const navEntries = tabs.flatMap(({ label, sections }) => [label, ...(sections ?? []).map((section) => `${label}/${section.label}`)]);
 
   const introduction = useIntroduction(globalConfig.introductionPath);
+  useLandingScrollPadding();
 
   const studies = (
     <>
       {isLoadingStudies && (
         <>
-          <Text c="dimmed" ta="center" mt="sm" mb="md">Loading studies...</Text>
+          <Text ta="center" mt="sm" mb="md" className={classes.muted}>Loading studies...</Text>
           <StudyCardSkeletons />
         </>
       )}
@@ -822,7 +883,7 @@ export function ConfigSwitcher({
                   data-landing-nav="1"
                   data-landing-label={label}
                   mt={index === 0 ? 0 : 72}
-                  style={{ scrollMarginTop: APP_HEADER_HEIGHT }}
+                  style={{ scrollMarginTop: TAB_SECTION_SCROLL_MARGIN }}
                 >
                   {/* The tab heading stays pinned while its section scrolls by, so its groups read as part of it. */}
                   <Box
@@ -836,12 +897,12 @@ export function ConfigSwitcher({
                       borderBottom: '1px solid var(--mantine-color-default-border)',
                     }}
                   >
-                    <Title order={3} id={`${headingIds.get(tabHeadingKey(label))}-heading`}>
+                    <Title order={3} id={`${headingIds.get(tabHeadingKey(label))}-heading`} tabIndex={-1} className={classes.focusTarget}>
                       {label}
                     </Title>
                   </Box>
                   {description && (
-                    <Box c="dimmed" mt={4}>
+                    <Box mt={4} className={classes.muted}>
                       <ReactMarkdownWrapper text={description} />
                     </Box>
                   )}
@@ -861,7 +922,7 @@ export function ConfigSwitcher({
           </Flex>
 
           {configsFiltered.length === 0 && modeLoadErrors.length === 0 && (
-            <Text c="dimmed" ta="center" mt="xl">
+            <Text ta="center" mt="xl" className={classes.muted}>
               No studies found. Studies can be added in your
               {' '}
               <Text span ff="monospace">global.json</Text>
@@ -877,7 +938,7 @@ export function ConfigSwitcher({
             </Text>
           )}
           {tabs.length === 0 && configsFiltered.length > 0 && modeLoadErrors.length === 0 && (
-            <Text c="dimmed" ta="center" mt="xl">
+            <Text ta="center" mt="xl" className={classes.muted}>
               No studies are currently shown. Create your first study or enable some of the hidden studies to populate the corresponding sections.
             </Text>
           )}
@@ -915,7 +976,7 @@ export function ConfigSwitcher({
                 <ReactMarkdownWrapper text={introduction.text} />
               )}
               {!introduction.loading && introduction.text === null && (
-                <Text c="dimmed" role="alert">
+                <Text role="alert" className={classes.muted}>
                   Unable to load the introduction from
                   {' '}
                   <Text span ff="monospace">{globalConfig.introductionPath}</Text>
