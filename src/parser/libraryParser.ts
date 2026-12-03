@@ -107,6 +107,8 @@ function namespaceLibrarySequenceComponents(sequence: StudyConfig['sequence'], l
   };
 }
 
+const EXACT_PARAMETER_TOKEN = /^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/;
+
 // Replace {{parameter}} tokens in a single string.
 export function fillTemplate(str: string, vars: Record<string, unknown>): string {
   const fillToken = (match: string, key: string) => (vars[key] !== undefined && vars[key] !== null
@@ -120,7 +122,7 @@ export function fillTemplate(str: string, vars: Record<string, unknown>): string
 export function deepFillTemplate<T>(value: T, vars: Record<string, unknown>): T {
   // Strings: apply template replacement
   if (typeof value === 'string') {
-    const exactToken = value.match(/^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/);
+    const exactToken = value.match(EXACT_PARAMETER_TOKEN);
     if (exactToken && vars[exactToken[1]] !== undefined && vars[exactToken[1]] !== null) {
       return vars[exactToken[1]] as T;
     }
@@ -244,12 +246,13 @@ function addFactorError(
   errors: ParserErrorWarning[],
   message: string,
   instancePath = '/factors/',
+  action = 'Check the factor definition and its references',
 ) {
   if (!errors.some((error) => error.instancePath === instancePath && error.message === message)) {
     errors.push({
       message,
       instancePath,
-      params: { action: 'Check the factor definition and its references' },
+      params: { action },
       category: 'sequence-validation',
     });
   }
@@ -1455,11 +1458,47 @@ export function createFactorConditionId(
   return conditionId ? `${encodeURIComponent(blockId)}__${conditionId}` : encodeURIComponent(blockId);
 }
 
+function validateFactorCorrectAnswers(
+  component: IndividualComponent,
+  baseComponent: string,
+  blockId: string,
+  participantParameterNames: ReadonlySet<string>,
+  errors: ParserErrorWarning[],
+) {
+  component.correctAnswer?.forEach(({ id, answer }, index) => {
+    const key = typeof answer === 'string' ? answer.match(EXACT_PARAMETER_TOKEN)?.[1] : undefined;
+    if (key === undefined || participantParameterNames.has(key)) return;
+
+    // Participant materialization gets another pass with the generated component's parameters.
+    const parameter = component.parameters?.[key];
+    if (parameter !== undefined && parameter !== null) return;
+
+    const response = component.response.find((candidate) => candidate.id === id);
+    // A response module can interpret the expected answer itself.
+    if (response?.type !== 'numerical' || response.path) return;
+
+    const localParameterNames = Object.entries(component.parameters ?? {})
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([name]) => name);
+    const available = [...new Set([...localParameterNames, ...participantParameterNames])].sort();
+    const basePath = baseComponent.replace(/~/g, '~0').replace(/\//g, '~1');
+    addFactorError(
+      errors,
+      `Factor block "${blockId}" cannot resolve "${answer}" in the correct answer for numerical response "${id}"`,
+      `/baseComponents/${basePath}/correctAnswer/${index}/answer`,
+      available.length
+        ? `Use an available parameter name (${available.join(', ')}) or supply a numeric answer`
+        : 'Define the parameter or supply a numeric answer',
+    );
+  });
+}
+
 function compileFactorBlock(
   block: FactorBlock,
   config: StudyConfig,
   errors: ParserErrorWarning[],
   warnings: ParserErrorWarning[],
+  participantParameterNames: ReadonlySet<string>,
 ): FactorCompileResult {
   const components: Record<string, IndividualComponent> = {};
   const baseComponents = typeof block.components === 'string'
@@ -1509,6 +1548,8 @@ function compileFactorBlock(
         );
         return [];
       }
+
+      validateFactorCorrectAnswers(component, baseComponent, block.id, participantParameterNames, errors);
 
       if (
         config.components[componentId]
@@ -1602,17 +1643,18 @@ function compileFactorBlock(
   };
 }
 
-export function compileFactorBlocks(
+function compileFactorSequence(
   sequence: StudyConfig['sequence'],
   config: StudyConfig,
-  errors: ParserErrorWarning[] = [],
-  warnings: ParserErrorWarning[] = [],
+  errors: ParserErrorWarning[],
+  warnings: ParserErrorWarning[],
+  participantParameterNames: ReadonlySet<string>,
 ): FactorCompileResult {
   if (isDynamicBlock(sequence)) {
     return { sequence, components: {} };
   }
   if (isFactorBlock(sequence)) {
-    return compileFactorBlock(sequence, config, errors, warnings);
+    return compileFactorBlock(sequence, config, errors, warnings, participantParameterNames);
   }
 
   const components: Record<string, IndividualComponent> = {};
@@ -1623,7 +1665,7 @@ export function compileFactorBlocks(
         return component;
       }
 
-      const compiled = compileFactorBlocks(component, config, errors, warnings);
+      const compiled = compileFactorSequence(component, config, errors, warnings, participantParameterNames);
       Object.entries(compiled.components).forEach(([componentId, compiledComponent]) => {
         if (components[componentId] && !isEqual(components[componentId], compiledComponent)) {
           addFactorError(
@@ -1814,6 +1856,18 @@ export function validateBetweenSubjects(
       });
     });
   });
+
+  return new Set(namespaceOwners.keys());
+}
+
+export function compileFactorBlocks(
+  sequence: StudyConfig['sequence'],
+  config: StudyConfig,
+  errors: ParserErrorWarning[] = [],
+  warnings: ParserErrorWarning[] = [],
+): FactorCompileResult {
+  const participantParameterNames = validateBetweenSubjects(config, warnings, errors);
+  return compileFactorSequence(sequence, config, errors, warnings, participantParameterNames);
 }
 
 // Recursively iterate through sequences (sequence.components) and replace any library sequence references with the actual library sequence
