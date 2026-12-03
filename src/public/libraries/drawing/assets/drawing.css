@@ -1,5 +1,6 @@
-.stimulus:has(> .revisit-drawing[data-fill-available]) {
+.stimulus-content:has(.revisit-drawing[data-fill-available]) {
   flex-grow: 1;
+  max-width: none;
 }
 
 .revisit-drawing-canvas {

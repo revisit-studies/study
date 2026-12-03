@@ -101,6 +101,7 @@ vi.mock('@mantine/core', async () => ({
   ),
   Kbd: ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>,
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Box: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ActionIcon: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>{children}</button>
   ),

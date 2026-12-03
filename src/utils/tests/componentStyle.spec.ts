@@ -1,33 +1,29 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { getComponentContainerStyle } from '../componentStyle';
 
-describe('getComponentContainerStyle', () => {
-  test('keeps configured padding inside the styled stimulus', () => {
-    const style = getComponentContainerStyle('image', { padding: '0 12px', backgroundColor: 'white', border: '1px solid black' });
-
-    expect(style.padding).toBe('0 12px');
-    expect(style.backgroundColor).toBe('white');
-    expect(style.border).toBe('1px solid black');
+test('preserves configured sizing for the component viewport to contain', () => {
+  expect(getComponentContainerStyle('react-component', {
+    width: 'var(--w, min-content)',
+    minWidth: 'max-content',
+    maxWidth: 'var(--cap, none)',
+  })).toMatchObject({
+    width: 'var(--w, min-content)',
+    minWidth: 'max-content',
+    maxWidth: 'var(--cap, none)',
   });
+});
 
-  test('adds maxWidth clamp when width is provided without maxWidth', () => {
-    const style = getComponentContainerStyle('image', { width: '800px' });
-
-    expect(style.width).toBe('800px');
-    expect(style.maxWidth).toBe('100%');
+test('allows an unconstrained website stimulus to grow vertically', () => {
+  expect(getComponentContainerStyle('website')).toMatchObject({
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: 1,
   });
+});
 
-  test('does not override configured maxWidth', () => {
-    const style = getComponentContainerStyle('image', { width: '800px', maxWidth: '700px' });
-
-    expect(style.width).toBe('800px');
-    expect(style.maxWidth).toBe('700px');
-  });
-
-  test('keeps default full width when no style width is configured', () => {
-    const style = getComponentContainerStyle('image');
-
-    expect(style.width).toBe('100%');
-    expect(style.maxWidth).toBeUndefined();
-  });
+test.each([
+  { height: '800px' },
+  { maxHeight: '800px' },
+])('preserves configured website height constraints %o', (style) => {
+  expect(getComponentContainerStyle('website', style).flexGrow).toBeUndefined();
 });

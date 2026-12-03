@@ -39,6 +39,7 @@ import { ScreenRecordingReplay } from '../components/screenRecording/ScreenRecor
 import { decryptIndex, encryptIndex } from '../utils/encryptDecryptIndex';
 import { useRecordingConfig } from '../store/hooks/useRecordingConfig';
 import { getComponentContainerStyle } from '../utils/componentStyle';
+import { useBoundedWidth } from '../utils/useBoundedWidth';
 import { compileTemplate } from '../utils/handlebars';
 import { generateStimulusErrorMessage } from '../components/response/stimulusErrors';
 import { getStimulusProvenanceState, getStimulusShowErrorsFromState } from '../components/response/stimulusProvenance';
@@ -215,6 +216,14 @@ export function ComponentController() {
       ...componentContainerStyle,
     };
   }, [componentContainerStyle, hasStimulusIssue]);
+  const stimulusContentStyle = {
+    ...stimulusContainerStyle,
+    display: 'flex',
+    flexDirection: 'column' as const,
+    minWidth: componentContainerStyle.minWidth ?? 0,
+    overflowX: 'auto' as const,
+  };
+  const stimulusRef = useBoundedWidth(stimulusContainerStyle);
 
   useEffect(() => {
     // Assume that screen recording video exists.
@@ -313,7 +322,11 @@ export function ComponentController() {
   return (
     <>
       {globalStoreError && <Text role="alert" c="red">{globalStoreError}</Text>}
-      {instructionLocation === 'aboveStimulus' && <ReactMarkdownWrapper text={instruction} />}
+      {instructionLocation === 'aboveStimulus' && (
+        <Box className="stimulus-instruction">
+          <ReactMarkdownWrapper text={instruction} />
+        </Box>
+      )}
       <ResponseBlock
         key={`${currentStep}-above-response-block`}
         status={status}
@@ -321,10 +334,16 @@ export function ComponentController() {
         location="aboveStimulus"
       />
       <Box
-        inert={!!globalStoreSubmitting && !isAnalysis}
         id={currentComponent}
-        className={`stimulus ${currentConfig.type}`}
-        style={stimulusContainerStyle}
+        ref={stimulusRef}
+        data-stimulus-type={currentConfig.type}
+        data-has-stylesheet={currentConfig.stylesheetPath ? 'true' : undefined}
+        data-has-configured-padding={componentContainerStyle.padding === undefined ? undefined : 'true'}
+        data-has-configured-width={componentContainerStyle.width === undefined ? undefined : 'true'}
+        data-has-configured-max-width={componentContainerStyle.maxWidth === undefined ? undefined : 'true'}
+        inert={!!globalStoreSubmitting && !isAnalysis}
+        className={`stimulus-content stimulus ${currentConfig.type}`}
+        style={stimulusContentStyle}
       >
         <Suspense key={`${currentStep}-stimulus`} fallback={<div>Loading...</div>}>
           <>
@@ -343,7 +362,11 @@ export function ComponentController() {
         )}
       </Box>
 
-      {(instructionLocation === 'belowStimulus' || (instructionLocation === undefined && !instructionInSideBar)) && <ReactMarkdownWrapper text={instruction} />}
+      {(instructionLocation === 'belowStimulus' || (instructionLocation === undefined && !instructionInSideBar)) && (
+        <Box className="stimulus-instruction">
+          <ReactMarkdownWrapper text={instruction} />
+        </Box>
+      )}
       <ResponseBlock
         key={`${currentStep}-below-response-block`}
         status={status}
