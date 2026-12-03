@@ -3,6 +3,20 @@
   "introductionPath": "introduction.md",
   "tabs": [
     {
+      "label": "Example Studies",
+      "description": "These are full studies that demonstrate the capabilities of the reVISit platform.",
+      "groups": [
+        {
+          "label": "Perception and Literacy",
+          "description": "Graphical perception experiments and literacy assessments."
+        },
+        {
+          "label": "Interaction and Exploration",
+          "description": "Studies of interactive selection, network exploration, and chat-based analysis."
+        }
+      ]
+    },
+    {
       "label": "Snippets",
       "description": "Small, focused studies that each show off one feature of the reVISit platform.",
       "groups": [
@@ -37,20 +51,6 @@
         {
           "label": "Factors",
           "description": "Studies built with the factors configuration language, including its participant-level scheduling."
-        }
-      ]
-    },
-    {
-      "label": "Example Studies",
-      "description": "These are full studies that demonstrate the capabilities of the reVISit platform.",
-      "groups": [
-        {
-          "label": "Perception and Literacy",
-          "description": "Graphical perception experiments and literacy assessments."
-        },
-        {
-          "label": "Interaction and Exploration",
-          "description": "Studies of interactive selection, network exploration, and chat-based analysis."
         }
       ]
     },

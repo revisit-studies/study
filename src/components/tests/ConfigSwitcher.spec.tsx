@@ -259,9 +259,10 @@ describe('ConfigSwitcher', () => {
       prefix,
     ));
 
-    fireEvent.click(view.getByRole('button', { name: label }));
-
-    expect(assignLocation).toHaveBeenCalledExactlyOnceWith(path);
+    const link = view.getByRole('link', { name: label });
+    expect(link.getAttribute('href')).toBe(path);
+    expect(link.getAttribute('target')).toBeNull();
+    expect(assignLocation).not.toHaveBeenCalled();
   });
 
   test('launches all selected conditions under a base path', async () => {
@@ -277,9 +278,8 @@ describe('ConfigSwitcher', () => {
     conditions.options[1].selected = true;
     conditions.options[2].selected = true;
     fireEvent.change(conditions);
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-
-    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/study/test-study?condition=parent,child');
+    expect(view.getByRole('link', { name: 'Go to Study' }).getAttribute('href'))
+      .toBe('/study/test-study?condition=parent,child');
   });
 
   test('selecting All conditions clears a condition and conditions can be selected again', async () => {
@@ -299,8 +299,7 @@ describe('ConfigSwitcher', () => {
     fireEvent.change(conditions);
     expect(Array.from(conditions.selectedOptions).map(({ value }) => value)).toEqual([allConditionsValue]);
 
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/test-study');
+    expect(view.getByRole('link', { name: 'Go to Study' }).getAttribute('href')).toBe('/test-study');
 
     conditions.options[1].selected = true;
     fireEvent.change(conditions);
@@ -331,8 +330,8 @@ describe('ConfigSwitcher', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={configs} />));
 
     expect(view.getByText('Test Study')).toBeDefined();
-    expect(view.getByRole('button', { name: 'Go to Study' })).toBeDefined();
-    expect(view.queryByRole('button', { name: 'Analyze & Manage' })).toBeNull();
+    expect(view.getByRole('link', { name: 'Go to Study' })).toBeDefined();
+    expect(view.queryByRole('link', { name: 'Analyze & Manage' })).toBeNull();
     expect(view.queryByTestId('status-badges')).toBeNull();
     expect(view.queryByTestId('error-loading-config')).toBeNull();
     expect(view.getByText('Collecting Data')).toBeDefined();
@@ -368,7 +367,7 @@ describe('ConfigSwitcher', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
     expect(view.queryByText('Test Study')).toBeNull();
-    expect(view.queryByRole('button', { name: 'Go to Study' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'Go to Study' })).toBeNull();
     expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
   });
@@ -382,7 +381,7 @@ describe('ConfigSwitcher', () => {
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
     expect(view.queryByText('Test Study')).toBeNull();
-    expect(view.queryByRole('button', { name: 'Go to Study' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'Go to Study' })).toBeNull();
     expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
   });
@@ -419,7 +418,7 @@ describe('ConfigSwitcher', () => {
 
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={configs} />));
 
-    expect(view.getByRole('button', { name: 'Analyze & Manage' })).toBeDefined();
+    expect(view.getByRole('link', { name: 'Analyze & Manage' })).toBeDefined();
     expect(view.getByTestId('status-badges')).toBeDefined();
     expect(view.getByTestId('status-badges').getAttribute('data-show-timeout-statuses')).toBe('true');
     expect(view.queryByTestId('error-loading-config')).toBeNull();
@@ -885,9 +884,7 @@ describe('ConfigSwitcher study cards', () => {
     vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
-    fireEvent.click(view.getByRole('button', { name: 'Go to Study' }));
-
-    expect(assignLocation).toHaveBeenCalledExactlyOnceWith('/test-study');
+    expect(view.getByRole('link', { name: 'Go to Study' }).getAttribute('href')).toBe('/test-study');
   });
 
   test('renders study descriptions as Markdown with links that open in a new tab', async () => {
@@ -1214,7 +1211,7 @@ describe('ConfigSwitcher introduction', () => {
 
     expect(getStaticAssetByPathMock).not.toHaveBeenCalled();
     expect(view.queryByRole('region', { name: 'Introduction' })).toBeNull();
-    expect(view.getByRole('button', { name: 'Go to Study' })).toBeDefined();
+    expect(view.getByRole('link', { name: 'Go to Study' })).toBeDefined();
   });
 
   test('renders the configured Markdown beside the study cards', async () => {
@@ -1230,7 +1227,7 @@ describe('ConfigSwitcher introduction', () => {
     await waitFor(() => expect(within(intro).getByRole('heading', { name: 'About these studies' })).toBeDefined());
     expect(within(intro).getByText('charts').tagName).toBe('STRONG');
     expect(getStaticAssetByPathMock).toHaveBeenCalledExactlyOnceWith('/study/intro/about.md');
-    expect(view.getByRole('button', { name: 'Go to Study' })).toBeDefined();
+    expect(view.getByRole('link', { name: 'Go to Study' })).toBeDefined();
   });
 
   test('fetches absolute introduction URLs without the base path', async () => {
@@ -1250,7 +1247,7 @@ describe('ConfigSwitcher introduction', () => {
     const intro = view.getByRole('region', { name: 'Introduction' });
     await waitFor(() => expect(within(intro).getByRole('alert').textContent).toContain('Unable to load the introduction from intro/about.md'));
     expect(consoleSpy).toHaveBeenCalledWith('Landing page introduction not found at intro/about.md');
-    expect(view.getByRole('button', { name: 'Go to Study' })).toBeDefined();
+    expect(view.getByRole('link', { name: 'Go to Study' })).toBeDefined();
     consoleSpy.mockRestore();
   });
 

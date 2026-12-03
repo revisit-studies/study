@@ -230,13 +230,9 @@ function ValidStudyCard({
     ]
   ), [conditions, conditionParticipantCounts, canViewAnalytics, defaultConditionOptionValue]);
 
-  // Reload to keep each study launch isolated from the previous storage session.
-  const selectedStudyConditions = selectedConditions;
-  const goToStudy = () => {
-    window.location.assign(selectedStudyConditions.length > 0
-      ? `${PREFIX}${url}?condition=${selectedStudyConditions.map(encodeURIComponent).join(',')}`
-      : `${PREFIX}${url}`);
-  };
+  const studyHref = selectedConditions.length > 0
+    ? `${PREFIX}${url}?condition=${selectedConditions.map(encodeURIComponent).join(',')}`
+    : `${PREFIX}${url}`;
 
   const showWarnings = canViewAnalytics && config.warnings.length > 0;
   const isFull = currentMode === STUDY_FULL_STATUS;
@@ -392,11 +388,12 @@ function ValidStudyCard({
       <Flex gap={6} wrap="nowrap" mt="sm">
         {canViewAnalytics && (
           <Button
+            component="a"
+            href={`${PREFIX}analysis/stats/${url}`}
             size="xs"
             px={8}
             flex={1}
             variant="default"
-            onClick={() => window.location.assign(`${PREFIX}analysis/stats/${url}`)}
           >
             Analyze & Manage
           </Button>
@@ -419,7 +416,7 @@ function ValidStudyCard({
             flex={1}
           />
         )}
-        <Button size="xs" px={8} flex={1} onClick={goToStudy}>
+        <Button component="a" href={studyHref} size="xs" px={8} flex={1}>
           Go to Study
         </Button>
       </Flex>
@@ -621,7 +618,7 @@ function LandingNav({ navKey }: { navKey: string }) {
         getControlProps={({ data, active }) => {
           const isTab = data.depth === 1;
           // Mantine types controls as buttons; rendering them as links gives each entry a real, shareable anchor.
-          const linkProps = { component: 'button', href: `#${data.id}` } as Record<string, string>;
+          const linkProps = { component: 'a', href: `#${data.id}` } as Record<string, string>;
           return {
             ...linkProps,
             onClick: (event: ReactMouseEvent) => {
