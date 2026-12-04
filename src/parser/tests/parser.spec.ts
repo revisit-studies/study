@@ -208,6 +208,20 @@ describe('Study and iframe color mode config parsing', () => {
     }));
   });
 
+  test.each([true, false])('allows participant confirmation only when requireEntireScreen is enabled (%s)', async (requireEntireScreen) => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.uiConfig = {
+      ...config.uiConfig, recordScreen: true, requireEntireScreen, allowUnverifiedEntireScreen: true,
+    };
+    const result = await parseStudyConfig(JSON.stringify(config));
+    if (requireEntireScreen) {
+      expect(result.errors).toEqual([]);
+      expect(result.uiConfig.allowUnverifiedEntireScreen).toBe(true);
+    } else {
+      expect(result.errors).toContainEqual(expect.objectContaining({ instancePath: '/uiConfig/allowUnverifiedEntireScreen' }));
+    }
+  });
+
   test('warns only when button auto-advance is enabled with multiple answerable questions', async () => {
     const config = JSON.parse(JSON.stringify(makeStudyConfig())) as StudyConfig;
     config.components.question.response = [

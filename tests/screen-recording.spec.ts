@@ -109,9 +109,7 @@ test('requires a verified monitor, blocks on reload, and preserves an interrupte
   await expect.poll(readRecordings).toHaveLength(2);
   expect(await readRecordings()).toContainEqual(interruptedRecording);
   const participantId = (await readParticipantRecording(page, studyId, taskId))?.participantId;
-  const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(
-    page, `dev-${studyId}/participants/${participantId}_participantData`,
-  );
+  const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(page, `dev-${studyId}/participants/${participantId}_participantData`);
   const acceptedAsset = saved?.answers[taskId].assetIdentifier;
   const acceptedRecording = (await readRecordings()).find(({ key }) => key.endsWith(`_${acceptedAsset}`));
   expect(acceptedRecording?.key).not.toBe(interruptedRecording.key);
@@ -143,6 +141,57 @@ test('prompts on the first recorded task when the assigned sequence has no permi
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
   await share.click();
   await expect(answer).toBeVisible();
+});
+
+test('requires confirmation for each unverified share and saves the confirmation with the recording', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config = await (await route.fetch()).json();
+    config.uiConfig.allowUnverifiedEntireScreen = true;
+    await route.fulfill({ json: config });
+  });
+  await page.addInitScript(() => {
+    const getSupportedConstraints = navigator.mediaDevices.getSupportedConstraints.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getSupportedConstraints = () => ({ ...getSupportedConstraints(), displaySurface: undefined });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const share = page.getByRole('button', { name: 'Share entire monitor' });
+  const confirm = page.getByRole('button', { name: 'I shared my entire monitor' });
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await advanceStudyStep(page, undefined, share);
+  await expect(page.getByText(/may need to confirm your entire monitor/i)).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'unknown'));
+  await share.click();
+  await expect(confirm).toBeEnabled();
+  await expect(page.getByRole('status').filter({ hasText: 'The preview size differs' })).toBeVisible();
+  await expect(continueButton).toBeDisabled();
+  await confirm.click();
+  await expect(continueButton).toBeEnabled();
+  await advanceStudyStep(page, () => continueButton.click(), answer);
+
+  await page.reload();
+  await expect(share).toBeVisible();
+  await share.click();
+  await expect(confirm).toBeEnabled();
+  await expect(answer).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+  await expect(share).toBeVisible();
+  await share.click();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(answer).toBeVisible();
+  await answer.fill('5');
+  await advanceStudyStep(page);
+  await waitForStudyEndMessage(page);
+  await expect.poll(async () => {
+    const accepted = await readParticipantRecording(page, studyId, taskId);
+    if (!accepted?.participantId) return undefined;
+    const saved = await readStoredValue<{ answers: Record<string, { entireScreenVerification?: string }> }>(page, `dev-${studyId}/participants/${accepted.participantId}_participantData`);
+    return saved?.answers[taskId]?.entireScreenVerification;
+  }).toBe('participant-confirmed');
 });
 
 test('records intentional edits and opens a saved question after reload without sharing', async ({ page }) => {
@@ -177,9 +226,7 @@ test('records intentional edits and opens a saved question after reload without 
 
   const participantId = (await readParticipantRecording(page, studyId, id))?.participantId;
   const assetKey = async () => {
-    const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(
-      page, `dev-${studyId}/participants/${participantId}_participantData`,
-    );
+    const saved = await readStoredValue<{ answers: Record<string, { assetIdentifier?: string }> }>(page, `dev-${studyId}/participants/${participantId}_participantData`);
     return saved?.answers[id].assetIdentifier;
   };
   const readClip = (key: string) => readStoredValue(page, `dev-${studyId}/screenRecording/${participantId}_${key}`);

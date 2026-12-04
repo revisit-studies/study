@@ -46,7 +46,7 @@ import { useStartupInteractionBlocked } from '../../components/StartupContext';
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
-    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording,
+    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording, getVisitEntireScreenVerification,
   } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
@@ -287,7 +287,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const toSave = {
         ...storedAnswer,
         identifier,
-        ...(saveVisitAssetIdentifier ? { assetIdentifier } : {}),
+        ...(saveVisitAssetIdentifier ? { assetIdentifier, entireScreenVerification: getVisitEntireScreenVerification?.() } : {}),
         ...(usesGlobalStore ? { globalStoreEntry: { ...entryStore } } : {}),
         answer: answerToPersist,
         startTime: savesNewVisit ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
@@ -461,7 +461,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, hasVisitRecording, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked(),

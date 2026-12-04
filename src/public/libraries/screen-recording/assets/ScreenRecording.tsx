@@ -7,12 +7,12 @@ import { StimulusParams } from '../../../../store/types';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 import { useStoreSelector } from '../../../../store/store';
 import { useStudyConfig } from '../../../../store/hooks/useStudyConfig';
+import { ScreenSharePreview } from '../../../../components/interface/ScreenSharePreview';
 
 function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   const {
     studyHasAudioRecording,
     studyHasWebcamRecording,
-    recordVideoRef,
     webcamVideoRef,
     startScreenCapture: startCapture,
     stopScreenCapture: stopCapture,
@@ -23,6 +23,8 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     screenRecordingError,
     audioRecordingError,
     audioMediaStream,
+    entireScreenConfirmationPending,
+    entireScreenCompatibilityMessage,
   } = useRecordingContext();
 
   const { requireEntireScreen } = useStudyConfig().uiConfig;
@@ -30,11 +32,13 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
   const setupComplete = useMemo(
     () => screenCapturing
+      && !entireScreenConfirmationPending
       && (!studyHasWebcamRecording || webcamCapturing)
       && (!studyHasAudioRecording || (audioCapturing && audioCapturingSuccess)),
     [
       audioCapturingSuccess,
       audioCapturing,
+      entireScreenConfirmationPending,
       screenCapturing,
       studyHasAudioRecording,
       studyHasWebcamRecording,
@@ -121,6 +125,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
         . If you&apos;re not comfortable, you may exit and return the study.
       </p>
       {requireEntireScreen && <p>Choose one entire monitor in the sharing prompt and use only that monitor during the study.</p>}
+      {entireScreenCompatibilityMessage && <p>{entireScreenCompatibilityMessage}</p>}
       <p>Follow the steps below to grant the required permissions.</p>
 
       <ol>
@@ -141,14 +146,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           before continuing.
           <Flex mt="sm" gap="md" wrap="wrap">
             <Box>
-              <p><strong>Screen Preview</strong></p>
-              <video
-                ref={recordVideoRef}
-                autoPlay
-                playsInline
-                muted
-                style={{ width: '400px', border: '1px solid var(--mantine-color-default-border)' }}
-              />
+              <ScreenSharePreview />
             </Box>
             {studyHasWebcamRecording && (
               <Box>
