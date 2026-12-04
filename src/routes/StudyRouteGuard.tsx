@@ -5,7 +5,11 @@ import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useFlatSequence, useStoreSelector } from '../store/store';
 import { parseStepIndex } from '../utils/encryptDecryptIndex';
-import { findFuncBlock } from '../utils/getSequenceFlatMap';
+import { NumericalAnswerError } from '../components/NumericalAnswerError';
+import { unresolvedNumericalAnswers } from '../parser/factorCorrectAnswers';
+import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
+import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
+import { findBlockForStep, findFuncBlock } from '../utils/getSequenceFlatMap';
 
 export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const { index, funcIndex } = useParams();
@@ -13,6 +17,10 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const studyConfig = useStudyConfig();
   const flatSequence = useFlatSequence();
   const answers = useStoreSelector((state) => state.answers);
+
+  const sequence = useStoreSelector((state) => state.sequence);
+  const completed = useStoreSelector((state) => state.completed);
+  const isAnalysis = useIsAnalysis();
 
   if (startupInteractionBlocked) {
     // Assignment-dependent bounds must wait, but descendants still need safe URL indices.
@@ -35,6 +43,27 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
     // Participant URLs must resolve to a step in their assigned sequence.
     const step = parseStepIndex(index);
     isValid = step !== null && step < flatSequence.length;
+    if (isValid && step !== null && funcIndex === undefined && !isAnalysis && !completed) {
+      const name = flatSequence[step];
+      const trial = studyConfig.components[name];
+      const saved = answers[`${name}_${step}`];
+      if (trial && (saved?.endTime ?? 0) <= 0) {
+        const component = studyComponentToIndividualComponent(trial, studyConfig);
+        const issues = unresolvedNumericalAnswers({ ...component, correctAnswer: saved?.correctAnswer ?? component.correctAnswer });
+        if (issues.length) {
+          const block = findBlockForStep(sequence, step)?.find(({ currentBlock }) => currentBlock.id)?.currentBlock.id;
+          return (
+            <NumericalAnswerError
+              config={studyConfig}
+              componentName={name}
+              blockId={block}
+              issues={issues}
+              parameterNames={Object.keys(saved?.parameters ?? component.parameters ?? {})}
+            />
+          );
+        }
+      }
+    }
     if (isValid && step !== null && funcIndex !== undefined) {
       // Only dynamic blocks accept an additional iteration index.
       const iteration = parseStepIndex(funcIndex);

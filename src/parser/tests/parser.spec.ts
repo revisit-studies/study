@@ -4,6 +4,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { ComponentBlock, Factor, StudyConfig } from '../types';
 import { parseGlobalConfig, parseStudyConfig } from '../parser';
+import { unresolvedNumericalAnswers } from '../factorCorrectAnswers';
 import { materializeParticipantConfig } from '../libraryParser';
 import { isDynamicBlock, isFactorBlock } from '../utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
@@ -3656,6 +3657,31 @@ describe('factor parameters in numerical correct answers', () => {
       expect(scoreResponseAnswer(value, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
       expect(scoreResponseAnswer(1, trial.correctAnswer?.[0], trial.response?.[0])).toBe(0);
     });
+  });
+
+  test('rejects a local numerical answer that still references itself after the final pass', async () => {
+    const config = makeConfig('{{expected}}');
+    config.baseComponents!.training.parameters = { expected: '{{expected}}' };
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/answer',
+      message: expect.stringContaining('{{expected}}'),
+    })]);
+  });
+
+  test('checks heterogeneous assignments after resolving the parameters for their trial', async () => {
+    const config = makeConfig('{{expected}}');
+    config.betweenSubjects = ['arm'];
+    config.factors!.arm = [{ expected: 20 }, { other: 37 }];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    const issues = generateSequenceArray(parsed).map((sequence) => {
+      const runtime = materializeParticipantConfig(parsed, sequence.parameters ?? {});
+      const trial = runtime.components[getSequenceFlatMap(sequence)[0]];
+      if ('baseComponent' in trial) throw new Error('Expected a materialized trial');
+      return unresolvedNumericalAnswers(trial);
+    });
+    expect(issues).toEqual([[], [{ id: 'trainingProp', index: 0, token: '{{expected}}' }]]);
   });
 
   test('allows a local token that resolves during participant materialization', async () => {
