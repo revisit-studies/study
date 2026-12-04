@@ -23,11 +23,14 @@ export function NumericalAnswerError({
   const details = [
     `Study: ${config.studyMetadata.title}`,
     ...(blockId ? [`Block: ${blockId}`] : []),
-    ...issues.map(({ id, index, token }) => [
-      `Response: ${(base && config.baseComponents?.[base]?.correctAnswer?.[index]?.id) || id}`,
-      `Config field: ${path}/correctAnswer/${index}/answer`,
-      `Unresolved parameter: ${token}`,
-    ].join('\n')),
+    ...issues.flatMap(({ index, token }) => {
+      const authoredId = base && config.baseComponents?.[base]?.correctAnswer?.[index]?.id;
+      return [
+        ...(authoredId ? [`Response: ${authoredId}`] : []),
+        `Config field: ${path}/correctAnswer/${index}/answer`,
+        `Unresolved parameter: ${token}`,
+      ];
+    }),
     `Available parameter names: ${[...parameterNames].sort().join(', ') || '(none)'}`,
   ].join('\n');
   const email = config.uiConfig.contactEmail;
