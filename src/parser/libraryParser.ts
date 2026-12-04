@@ -10,6 +10,7 @@ import {
   FactorPlanBlock, isDynamicBlock, isFactorBlock, isInheritedComponent,
 } from './utils';
 import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
+import { hasResponseScorer, isResponseScorerUnavailable } from '../utils/correctAnswer';
 import { PREFIX } from '../utils/Prefix';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
 
@@ -1469,8 +1470,8 @@ function validateFactorCorrectAnswers(
   component.correctAnswer?.forEach(({ id, answer }, index) => {
     if (typeof answer !== 'string') return;
     const response = component.response.find((candidate) => candidate.id === id);
-    // A response module can interpret the expected answer itself.
-    if (response?.type !== 'numerical' || response.path) return;
+    // A validation-only module still uses built-in numerical grading.
+    if (response?.type !== 'numerical' || hasResponseScorer(response) || isResponseScorerUnavailable(response)) return;
 
     // Local and participant parameters get one more substitution pass before grading.
     const missing = new Map<string, string>();

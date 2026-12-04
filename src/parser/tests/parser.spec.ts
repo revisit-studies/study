@@ -3709,6 +3709,16 @@ describe('factor parameters in numerical correct answers', () => {
     expect(Object.values(parsed.components)[0].correctAnswer?.[0].answer).toBe('{{literalText}}');
   });
 
+  test('checks numerical answers when the response module only validates input', async () => {
+    const config = makeConfig('{{missing}}');
+    config.baseComponents!.training.response![0].path = 'test-response-functions/assets/EvenNumber.response.ts';
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/answer',
+      message: expect.stringContaining('{{missing}}'),
+    })]);
+  });
+
   test('lets a response module interpret its expected answer', async () => {
     const config = makeConfig('{{literalText}}');
     config.baseComponents!.training.response = [{
