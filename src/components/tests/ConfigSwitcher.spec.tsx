@@ -929,7 +929,7 @@ describe('ConfigSwitcher study cards', () => {
 
     cleanup();
     const plain = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
-    const defaultThumbnail = plain.container.querySelector<HTMLImageElement>('img[src$="revisitLogoSquare.svg"]');
+    const defaultThumbnail = plain.container.querySelector<HTMLImageElement>('img[src="/study/revisitAssets/revisitLogoSquare.svg#light"]');
     expect(defaultThumbnail?.getAttribute('alt')).toBe('');
   });
 

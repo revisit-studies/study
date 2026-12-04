@@ -1,6 +1,6 @@
 import {
   Anchor, AppShell, Badge, Box, Button, Card, Container, Flex, Grid, Image, MultiSelect, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
-  VisuallyHidden,
+  useComputedColorScheme, VisuallyHidden,
 } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../parser/types';
 import { sanitizeStringForUrl } from '../utils/sanitizeStringForUrl';
 import { PREFIX } from '../utils/Prefix';
+import { getRevisitWordmarkUrl } from '../utils/studyLogo';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ReactMarkdownWrapper } from './ReactMarkdownWrapper';
 import { ParticipantStatusBadges } from '../analysis/interface/ParticipantStatusBadges';
@@ -178,6 +179,7 @@ function ValidStudyCard({
   canViewAnalytics: boolean;
 }) {
   const { storageEngine } = useStorageEngine();
+  const colorMode = useComputedColorScheme('light');
 
   const conditions = useMemo(() => getSequenceConditions(config.sequence), [config.sequence]);
   const defaultConditionOptionValue = useMemo(() => getDefaultConditionOptionValue(conditions), [conditions]);
@@ -309,7 +311,7 @@ function ValidStudyCard({
   const { thumbnail } = config.studyMetadata;
   const thumbnailSrc = thumbnail
     ? (/^https?:\/\//.test(thumbnail) ? thumbnail : `${PREFIX}${thumbnail}`)
-    : `${PREFIX}revisitAssets/revisitLogoSquare.svg`;
+    : getRevisitWordmarkUrl(colorMode);
 
   return (
     <Card key={configName} shadow="sm" radius="md" padding="sm" h="100%" withBorder>

@@ -1,5 +1,45 @@
-import { expect, test } from '@playwright/test';
+import { expect, Locator, test } from '@playwright/test';
 import { nextClick } from './utils';
+
+/** Reads the rendered SVG pixels, since the image's own media query only sees the system theme. */
+function renderedWordmarkMode(image: Locator) {
+  return image.evaluate((element: HTMLImageElement) => {
+    if (!element.complete || !element.naturalWidth) return undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = element.naturalWidth;
+    canvas.height = element.naturalHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(element, 0, 0);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let dark = 0;
+    let light = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] >= 250) {
+        if (data[index] < 10 && data[index + 1] < 10 && data[index + 2] < 10) dark += 1;
+        if (data[index] > 220 && data[index + 1] > 220 && data[index + 2] > 210) light += 1;
+      }
+    }
+    return light > dark ? 'dark' : 'light';
+  });
+}
+
+test('the default study card wordmark follows the in-app color toggle, not the system theme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.route('**/global.json', (route) => route.fulfill({
+    json: { $schema: '', configsList: ['demo-calvi-study'], configs: { 'demo-calvi-study': { path: 'demo-calvi-study/config.json' } } },
+  }));
+  await page.goto('/');
+  const wordmark = page.locator('img[src*="revisitAssets/revisitLogoSquare.svg"]').first();
+  await expect(wordmark).toBeVisible();
+  // Chromium already passes the page theme into SVG images; Safari does not, so the URL must pin it.
+  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#light$/);
+  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('light');
+
+  await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#dark$/);
+  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('dark');
+});
 
 for (const mode of ['light', 'dark'] as const) {
   test(`study ${mode} controls HTML, with per-stimulus overrides, and shows the compact logo`, async ({ page }) => {
