@@ -128,7 +128,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <strong>Click the button below</strong>
           {' '}
           to enable the required recording streams.
-          <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
+          <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" my="sm">
             {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
           {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
