@@ -137,6 +137,7 @@
     "demo-react-trrack",
     "demo-codemirror",
     "demo-screen-recording",
+    "demo-entire-screen-recording",
     "demo-gamepad",
     "demo-image",
     "demo-vega",
@@ -249,6 +250,11 @@
       "tab": "Snippets",
       "group": "Recording and Input Devices",
       "path": "demo-screen-recording/config.json"
+    },
+    "demo-entire-screen-recording": {
+      "tab": "Snippets",
+      "group": "Recording and Input Devices",
+      "path": "demo-entire-screen-recording/config.json"
     },
     "demo-gamepad": {
       "tab": "Playground",

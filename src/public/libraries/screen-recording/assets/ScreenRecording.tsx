@@ -6,6 +6,7 @@ import { useRecordingContext } from '../../../../store/hooks/useRecording';
 import { StimulusParams } from '../../../../store/types';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 import { useStoreSelector } from '../../../../store/store';
+import { useStudyConfig } from '../../../../store/hooks/useStudyConfig';
 
 function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   const {
@@ -24,6 +25,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     audioMediaStream,
   } = useRecordingContext();
 
+  const { requireEntireScreen } = useStudyConfig().uiConfig;
   const [audioCapturingSuccess, setAudioCapturingSuccess] = useState(false);
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
   const setupComplete = useMemo(
@@ -95,8 +97,9 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     };
   }, [audioCapturing, audioMediaStream, studyHasAudioRecording]);
 
+  const startLabel = requireEntireScreen ? 'Share entire monitor' : 'Start Recording';
   const recordingTargets = [
-    'screen',
+    requireEntireScreen ? 'entire monitor' : 'screen',
     ...(studyHasWebcamRecording ? ['webcam'] : []),
     ...(studyHasAudioRecording ? ['audio'] : []),
   ];
@@ -117,6 +120,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
         <strong>{recordingTargets.join(', ')}</strong>
         . If you&apos;re not comfortable, you may exit and return the study.
       </p>
+      {requireEntireScreen && <p>Choose one entire monitor in the sharing prompt and use only that monitor during the study.</p>}
       <p>Follow the steps below to grant the required permissions.</p>
 
       <ol>
@@ -125,11 +129,11 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           {' '}
           to enable the required recording streams.
           <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
-            {mediaCapturing ? 'Stop Recording' : 'Start Recording'}
+            {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
           {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
           {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
-          <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>
+          {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}
         </li>
         <li>
           <strong>Confirm your preview streams</strong>

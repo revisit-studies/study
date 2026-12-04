@@ -1,7 +1,9 @@
+import { createElement, type ContextType, type PropsWithChildren } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
+import { StudyStoreContext, type StudyStore } from '../../store';
 import type { Response, StudyConfig } from '../../../parser/types';
 import type {
   AssetStatus, CheckAnswerState, Sequence, StoredAnswer, StoreState, TrialValidation, TrrackedProvenance,
@@ -9,6 +11,7 @@ import type {
 import { makeStudyConfig } from '../../../tests/utils';
 import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../useNextStep.utils';
 import { useNextStep } from '../useNextStep';
+import { RecordingContext } from '../useRecording';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
 
 // ── mutable state ────────────────────────────────────────────────────────────
@@ -983,6 +986,27 @@ describe('useNextStep', () => {
     await act(async () => { await result.current.goToNextStep(); });
     expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  test.each([
+    { endTime: -1, assetIdentifier: 'current-visit' },
+    { endTime: 100, assetIdentifier: 'previous-screen-recording' },
+  ])('saves recording $assetIdentifier for a screen-recorded trial with endTime $endTime', async ({ endTime, assetIdentifier }) => {
+    mockClickedPrevious = endTime > 0;
+    mockStoredAnswer = { ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording' };
+    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' } } as StudyStore;
+    const recording = { studyHasScreenRecording: true } as ContextType<typeof RecordingContext>;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(
+        StudyStoreContext.Provider,
+        { value },
+        createElement(RecordingContext.Provider, { value: recording }, children),
+      ),
+    });
+
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier }));
   });
 
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {

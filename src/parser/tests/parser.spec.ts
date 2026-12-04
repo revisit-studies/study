@@ -190,6 +190,24 @@ describe('Study and iframe color mode config parsing', () => {
     expect(result.uiConfig).not.toHaveProperty('colorMode');
   });
 
+  test('accepts requireEntireScreen when screen recording is enabled', async () => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.uiConfig = { ...config.uiConfig, recordScreen: true, requireEntireScreen: true };
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toEqual([]);
+    expect(result.uiConfig.requireEntireScreen).toBe(true);
+  });
+
+  test('rejects requireEntireScreen without screen recording', async () => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.uiConfig = { ...config.uiConfig, requireEntireScreen: true };
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      instancePath: '/uiConfig/requireEntireScreen',
+      message: 'requireEntireScreen requires uiConfig.recordScreen to be true',
+    }));
+  });
+
   test('warns only when button auto-advance is enabled with multiple answerable questions', async () => {
     const config = JSON.parse(JSON.stringify(makeStudyConfig())) as StudyConfig;
     config.components.question.response = [

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ContextType, ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import {
   afterEach, beforeEach, expect, test, vi,
@@ -8,6 +8,7 @@ import type { StoreState } from '../../types';
 import { makeStoredAnswer, makeStudyConfig } from '../../../tests/utils';
 import { createGlobalStoreSubmission } from '../../globalStoreProvenance';
 import { useNextStep } from '../useNextStep';
+import { RecordingContext } from '../useRecording';
 import { useTrialAssetIdentifier } from '../useTrialAssetIdentifier';
 
 const mocks = vi.hoisted(() => ({
@@ -71,6 +72,31 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 function mount() {
   return renderHook(() => useNextStep(), { wrapper: ({ children }: { children: ReactNode }) => <StudyStoreContext.Provider value={mocks.context}>{children}</StudyStoreContext.Provider> });
 }
+
+test('keeps a submitted answer but does not advance if monitor sharing ends during the save', async () => {
+  let sharing = true;
+  let finish!: () => void;
+  mocks.save.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const recording = {
+    requiresScreenCapture: true,
+    hasActiveScreenCapture: () => sharing,
+  } as ContextType<typeof RecordingContext>;
+  const hook = renderHook(() => useNextStep(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <StudyStoreContext.Provider value={mocks.context}>
+        <RecordingContext.Provider value={recording}>{children}</RecordingContext.Provider>
+      </StudyStoreContext.Provider>
+    ),
+  });
+  let pending!: Promise<void>;
+  act(() => { pending = hook.result.current.goToNextStep(); });
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  sharing = false;
+  await act(async () => { finish(); await pending; });
+
+  expect(mocks.context.store.getState()).toMatchObject({ globalStoreRevision: 1, globalStoreSubmitting: false });
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});
 
 test('publishes a durable save after browser navigation and suppresses only the old navigation', async () => {
   let finish!: () => void;
