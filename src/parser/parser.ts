@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import Handlebars from 'handlebars';
 import { parseDocument } from 'yaml';
+import { validateFactorCorrectAnswers } from './factorCorrectAnswers';
 import { verifyGlobalStoreConfig } from './globalStore';
 import configSchema from './StudyConfigSchema.json';
 import globalSchema from './GlobalConfigSchema.json';
@@ -847,8 +848,10 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
 
     // Expand the imported sequences to use the correct component names
     data.sequence = expandLibrarySequences(data.sequence, importedLibrariesData, errors);
-    validateBetweenSubjects(data, warnings, errors);
-    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings);
+    const participantParameterNames = validateBetweenSubjects(data, warnings, errors);
+    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings, (component, base, block) => {
+      validateFactorCorrectAnswers(component, base, block, participantParameterNames, errors);
+    });
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
 

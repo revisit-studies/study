@@ -2,13 +2,15 @@ import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ComponentBlock, StudyConfig } from '../types';
+import { ComponentBlock, Factor, StudyConfig } from '../types';
 import { parseGlobalConfig, parseStudyConfig } from '../parser';
+import { unresolvedNumericalAnswers } from '../factorCorrectAnswers';
 import { materializeParticipantConfig } from '../libraryParser';
 import { isDynamicBlock, isFactorBlock } from '../utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { scoreResponseAnswer } from '../../utils/correctAnswer';
 
 global.fetch = vi.fn();
 
@@ -3576,4 +3578,185 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
   expect(parsed.errors).toEqual([]);
   config.factors.visit = ['invalid'];
   expect((await parseStudyConfig(JSON.stringify(config))).errors).not.toEqual([]);
+});
+
+describe('factor parameters in numerical correct answers', () => {
+  function makeConfig(answer: string): StudyConfig {
+    return {
+      $schema: '',
+      studyMetadata: {
+        title: 'Factor answer', version: 'pilot', authors: ['reVISit'], date: '2026-11-25', description: '', organizations: [],
+      },
+      uiConfig: {
+        contactEmail: 'researcher@example.com', logoPath: '', withProgressBar: false, withSidebar: false, autoDownloadStudy: false, numSequences: 2,
+      },
+      baseComponents: {
+        training: {
+          type: 'questionnaire',
+          parameters: { taskid: 'train' },
+          response: [{ id: 'trainingProp', type: 'numerical', prompt: '{{promptText}}' }],
+          correctAnswer: [{ id: 'trainingProp', answer }],
+        },
+      },
+      components: {},
+      factors: {
+        mapping: ['pitch', 'loudness', 'speech'],
+        trainProp: [20, 37, 52, 74],
+        trainPropCond: { action: 'cross', factors: ['mapping', 'trainProp'], as: ['mapping', 'value'] },
+      },
+      sequence: {
+        order: 'fixed',
+        components: [{
+          type: 'factor', id: 'trainingBlock', factor: 'trainPropCond', components: 'training',
+        }],
+      },
+    };
+  }
+
+  test('reports the missing factor name once at the authored answer', async () => {
+    const parsed = await parseStudyConfig(JSON.stringify(makeConfig('{{ trainProp }}')));
+
+    expect(parsed.errors).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/answer',
+      message: expect.stringMatching(/trainingBlock.*\{\{ trainProp \}\}.*trainingProp/),
+      params: { action: expect.stringContaining('mapping, taskid, value') },
+    })]);
+  });
+
+  test.each([
+    [' {{missing}} ', ['missing']],
+    ['{{value}}.{{missing}}0{{other}}{{missing}}', ['missing', 'other']],
+  ] as const)('reports each unresolved parameter in %s', async (answer, names) => {
+    const parsed = await parseStudyConfig(JSON.stringify(makeConfig(answer)));
+    expect(parsed.errors.map((error) => error.message)).toEqual(
+      names.map((name) => expect.stringContaining(`"{{${name}}}"`)),
+    );
+  });
+
+  test('grades a number assembled from multiple parameter tokens', async () => {
+    const config = makeConfig(' {{value}}.{{digit}} ');
+    config.baseComponents!.training.parameters = { digit: 5 };
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    const trial = Object.values(parsed.components)[0];
+    expect(scoreResponseAnswer(20.5, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+  });
+
+  test('grades every generated trial using the aliased value', async () => {
+    const parsed = await parseStudyConfig(JSON.stringify(makeConfig('{{value}}')));
+    expect(parsed.errors).toEqual([]);
+
+    const trials = Object.values(parsed.components);
+    expect(trials).toHaveLength(12);
+    trials.forEach((trial) => {
+      const value = 'parameters' in trial ? trial.parameters?.value : undefined;
+      if (typeof value !== 'number') throw new Error('Expected a numerical trial value');
+      expect([20, 37, 52, 74]).toContain(value);
+      expect(trial.parameters).not.toHaveProperty('trainProp');
+      expect(trial.correctAnswer?.[0].answer).toBe(String(value));
+      expect(scoreResponseAnswer(value, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+      expect(scoreResponseAnswer(1, trial.correctAnswer?.[0], trial.response?.[0])).toBe(0);
+    });
+  });
+
+  test('rejects a local numerical answer that still references itself after the final pass', async () => {
+    const config = makeConfig('{{expected}}');
+    config.baseComponents!.training.parameters = { expected: '{{expected}}' };
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/answer',
+      message: expect.stringContaining('{{expected}}'),
+      params: { action: 'Set parameter "expected" to a concrete numeric value or supply a numeric answer' },
+    })]);
+  });
+
+  test('checks heterogeneous assignments after resolving the parameters for their trial', async () => {
+    const config = makeConfig('{{expected}}');
+    config.betweenSubjects = ['arm'];
+    config.factors!.arm = [{ expected: 20 }, { other: 37 }];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    const issues = generateSequenceArray(parsed).map((sequence) => {
+      const runtime = materializeParticipantConfig(parsed, sequence.parameters ?? {});
+      const trial = runtime.components[getSequenceFlatMap(sequence)[0]];
+      if ('baseComponent' in trial) throw new Error('Expected a materialized trial');
+      return unresolvedNumericalAnswers(trial);
+    });
+    expect(issues).toEqual([[], [{ id: 'trainingProp', index: 0, token: '{{expected}}' }]]);
+  });
+
+  test('allows a local token that resolves during participant materialization', async () => {
+    const config = makeConfig('{{expected}}');
+    config.baseComponents!.training.parameters = { expected: '{{alias}}', alias: '{{value}}' };
+
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    expect(Object.values(parsed.components)[0].correctAnswer?.[0].answer).toBe('{{value}}');
+    const runtime = materializeParticipantConfig(parsed, {});
+    const trial = Object.values(runtime.components)[0];
+    expect(scoreResponseAnswer(20, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+  });
+
+  test.each<[string, Record<string, Factor>]>([
+    ['expected', { expected: [20, 37] }],
+    ['arm', { arm: [{ expected: 20 }, { expected: 37 }] }],
+    ['crossed', {
+      expectedLevels: [20, 37],
+      label: ['training'],
+      crossed: { action: 'cross', factors: ['expectedLevels', 'label'], as: ['expected', 'kind'] },
+    }],
+  ])('resolves the answer from between-subjects factor %s', async (factorName, factors) => {
+    const config = makeConfig('{{expected}}');
+    const parsed = await parseStudyConfig(JSON.stringify({
+      ...config,
+      betweenSubjects: [factorName],
+      factors: { ...config.factors, ...factors },
+    }));
+    expect(parsed.errors).toEqual([]);
+    const sequences = generateSequenceArray(parsed);
+    const expectedValues = [20, 37];
+    expect(sequences.map((sequence) => sequence.parameters?.expected)).toEqual(expectedValues);
+    sequences.forEach((sequence, index) => {
+      const runtime = materializeParticipantConfig(parsed, sequence.parameters ?? {});
+      const trial = runtime.components[getSequenceFlatMap(sequence)[0]];
+      expect(scoreResponseAnswer(expectedValues[index], trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+    });
+  });
+
+  test('leaves unused base templates and literal text answers alone', async () => {
+    const config = makeConfig('{{unusedParameter}}');
+    config.baseComponents!.unused = config.baseComponents!.training;
+    config.baseComponents!.training = {
+      type: 'questionnaire',
+      response: [{ id: 'trainingProp', type: 'shortText', prompt: '{{promptText}}' }],
+      correctAnswer: [{ id: 'trainingProp', answer: '{{literalText}}' }],
+    };
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    expect(Object.values(parsed.components)[0].correctAnswer?.[0].answer).toBe('{{literalText}}');
+  });
+
+  test('checks numerical answers when the response module only validates input', async () => {
+    const config = makeConfig('{{missing}}');
+    config.baseComponents!.training.response![0].path = 'test-response-functions/assets/EvenNumber.response.ts';
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/answer',
+      message: expect.stringContaining('{{missing}}'),
+    })]);
+  });
+
+  test('lets a response module interpret its expected answer', async () => {
+    const config = makeConfig('{{literalText}}');
+    config.baseComponents!.training.response = [{
+      id: 'trainingProp',
+      type: 'numerical',
+      prompt: '',
+      path: 'test-response-functions/assets/PartialScore.response.ts',
+    }];
+
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    expect(Object.values(parsed.components)[0].correctAnswer?.[0].answer).toBe('{{literalText}}');
+  });
 });
