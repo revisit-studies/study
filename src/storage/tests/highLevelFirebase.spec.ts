@@ -2,6 +2,7 @@ import {
   beforeAll, beforeEach, afterAll, afterEach, describe, expect, test, vi,
 } from 'vitest';
 import { signInAnonymously, signOut } from '@firebase/auth';
+import { getBlob, getMetadata, uploadBytes } from 'firebase/storage';
 import {
   enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
@@ -10,7 +11,7 @@ import testConfigSimple from './testConfigSimple.json';
 import testConfigSimple2 from './testConfigSimple2.json';
 import { makeStoredAnswer } from '../../tests/utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
-import { hash } from '../engines/utils/storageEngineHelpers';
+import { gzipText, hash } from '../engines/utils/storageEngineHelpers';
 import { type Sequence } from '../../store/types';
 import { FirebaseStorageEngine } from '../engines/FirebaseStorageEngine';
 import {
@@ -65,8 +66,16 @@ vi.mock('firebase/storage', () => {
   return {
     getStorage: vi.fn(() => ({})),
     ref: vi.fn((_storage: object, path: string) => makeRef(path)),
-    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | object) => {
-      const text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
+    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: { contentEncoding?: string }) => {
+      let text: string;
+      if (blob instanceof Uint8Array) {
+        // Store what a browser would read back: it decompresses gzip objects itself.
+        text = metadata?.contentEncoding === 'gzip'
+          ? await new Response(new Response(blob.slice()).body!.pipeThrough(new DecompressionStream('gzip'))).text()
+          : new TextDecoder().decode(blob);
+      } else {
+        text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
+      }
       storageObjects[refObj.path] = text;
       return { ref: refObj };
     }),
@@ -99,6 +108,13 @@ vi.mock('firebase/storage', () => {
       return Promise.resolve({ items, prefixes: [] });
     }),
     updateMetadata: vi.fn(() => Promise.resolve({})),
+    getMetadata: vi.fn((refObj: { path: string }) => {
+      const data = storageObjects[refObj.path];
+      if (data === undefined) {
+        return Promise.reject(Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }));
+      }
+      return Promise.resolve({ size: data.length });
+    }),
   };
 });
 
@@ -861,7 +877,9 @@ describe.each([
     // @ts-expect-error Exercise an independent browser clock query.
     const secondTime = await second._getServerTimeMs();
     expect(firstTime).toBeGreaterThan(0);
-    expect(secondTime).toBeGreaterThanOrEqual(firstTime);
+    // Each browser advances its own measurement locally, so two browsers agree
+    // only to within the backend timestamp's millisecond resolution.
+    expect(secondTime).toBeGreaterThanOrEqual(firstTime - 1);
     const paths = vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)
       .map(([reference]) => (reference as unknown as { _path: string })._path);
     expect(paths).toHaveLength(2);
@@ -870,6 +888,7 @@ describe.each([
 
   test('releases literal participant lock keys containing periods', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'subject.1');
+    await storageEngine.settleLockReleases();
     expect(Object.keys(firestoreData).filter((path) => path.startsWith(`dev-${studyId}/locks/keys/`))).toEqual([]);
     await expect(storageEngine.updateParticipantMetadata(participantMetadata)).resolves.toBeUndefined();
   });
@@ -1861,6 +1880,162 @@ describe.each([
     await storageEngine.updateStage(studyId, 'FRESH', { maxParticipants: 1 });
     await expect(storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'blocked', { modesDocument, sequenceArray }))
       .rejects.toThrow(/participant limit/);
+  });
+
+  test('saving the already active config neither locks nor downloads it', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const transactionMock = vi.mocked(runTransaction);
+    transactionMock.mockClear();
+    vi.mocked(getBlob).mockClear();
+    vi.mocked(getMetadata).mockClear();
+
+    await storageEngine.saveConfig(configSimple);
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(getBlob).not.toHaveBeenCalled();
+    expect(getMetadata).toHaveBeenCalledTimes(1);
+  });
+
+  test('saving the active config activates it again when its stored copy is missing', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const configPath = Object.keys(storageObjects).find((path) => path.endsWith('_config'))!;
+    delete storageObjects[configPath];
+
+    await storageEngine.saveConfig(configSimple);
+    expect(storageObjects[configPath]).toBeDefined();
+  });
+
+  test('lock releases finish in the background', async () => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('background-release')}`;
+    // @ts-expect-error Acquire the clock lease before holding up the release.
+    await storageEngine._runWithLock('warm-up', async () => {});
+    await storageEngine.settleLockReleases();
+    const transactionMock = vi.mocked(runTransaction);
+    const realTransaction = transactionMock.getMockImplementation()!;
+    let releaseStarted = false;
+    let finishRelease!: () => void;
+    const releaseHeld = new Promise<void>((resolve) => { finishRelease = resolve; });
+    // Let the acquire through, then hold the release until the test lets it go.
+    transactionMock
+      .mockImplementationOnce(realTransaction)
+      .mockImplementationOnce(async (...args) => {
+        releaseStarted = true;
+        await releaseHeld;
+        return realTransaction(...args);
+      });
+
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    await expect(storageEngine._runWithLock('background-release', async () => 'done')).resolves.toBe('done');
+    expect(releaseStarted).toBe(true);
+    expect(firestoreData[lockPath]).toBeDefined();
+
+    let settled = false;
+    const settling = storageEngine.settleLockReleases().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finishRelease();
+    await settling;
+    expect(firestoreData[lockPath]).toBeUndefined();
+  });
+
+  test('sequence arrays and participant data are stored gzipped, configs are not', async () => {
+    const upload = vi.mocked(uploadBytes);
+    upload.mockClear();
+    // A config not saved yet, so this test uploads it.
+    const config = { ...configSimple, studyMetadata: { ...configSimple.studyMetadata, version: 'gzip' } };
+    await storageEngine.saveConfig(config);
+    await storageEngine.setSequenceArray(generateSequenceArray(config));
+    await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'gzip-participant');
+    const encodingByType = Object.fromEntries(upload.mock.calls.map(([target, , metadata]) => [
+      (target as unknown as { path: string }).path.split('_').at(-1), (metadata as { contentEncoding?: string } | undefined)?.contentEncoding,
+    ]));
+    expect(encodingByType).toMatchObject({ config: undefined, sequenceArray: 'gzip', participantData: 'gzip' });
+  });
+
+  test('reads a gzipped object that is served still compressed', async () => {
+    await storageEngine.setSequenceArray(sequenceArray);
+    const compressed = (await gzipText(JSON.stringify(sequenceArray)))!;
+    vi.mocked(getBlob).mockResolvedValueOnce(new Blob([compressed]));
+    expect(await storageEngine.getSequenceArray()).toEqual(sequenceArray);
+  });
+
+  test('the backend clock is measured once for repeated leases', async () => {
+    vi.mocked(setDoc).mockClear();
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    await storageEngine._runWithLock('clock-a', async () => {});
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    await storageEngine._runWithLock('clock-b', async () => {});
+    const clockWrites = vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data);
+    expect(clockWrites).toHaveLength(1);
+  });
+
+  test('the backend clock is measured again once it is old', async () => {
+    // @ts-expect-error Exercise the backend clock used for leases and timeouts.
+    const first = await storageEngine._getServerTimeMs();
+    vi.mocked(setDoc).mockClear();
+    const realPerformanceNow = performance.now.bind(performance);
+    const later = vi.spyOn(performance, 'now').mockImplementation(() => realPerformanceNow() + 6 * 60_000);
+    try {
+      // @ts-expect-error Exercise the backend clock used for leases and timeouts.
+      expect(await storageEngine._getServerTimeMs()).toBeGreaterThanOrEqual(first - 1);
+    } finally {
+      later.mockRestore();
+    }
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
+  });
+
+  test('reports whether the last session start created the participant', async () => {
+    const created = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
+    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(true);
+    expect(storageEngine.isNewlyCreatedParticipant('someone-else')).toBe(false);
+
+    const resumed = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
+    expect(resumed.participantId).toBe(created.participantId);
+    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(false);
+  });
+
+  test('the backend clock is measured again after the monotonic clock pauses', async () => {
+    // @ts-expect-error Exercise the backend clock used for leases and timeouts.
+    const first = await storageEngine._getServerTimeMs();
+    vi.mocked(setDoc).mockClear();
+    // A sleeping device can stop performance.now() while the wall clock moves on.
+    const realDateNow = Date.now.bind(Date);
+    const slept = vi.spyOn(Date, 'now').mockImplementation(() => realDateNow() + 10 * 60_000);
+    try {
+      // @ts-expect-error Exercise the backend clock used for leases and timeouts.
+      expect(await storageEngine._getServerTimeMs()).toBeGreaterThanOrEqual(first - 1);
+    } finally {
+      slept.mockRestore();
+    }
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
+  });
+
+  test('reusing a completed assignment does not report a newly created participant', async () => {
+    const createAssignment = (
+      storageEngine as unknown as {
+        _createSequenceAssignment: (
+          participantId: string,
+          assignment: SequenceAssignment,
+          withServerTimestamp: boolean,
+        ) => Promise<void>;
+      }
+    )._createSequenceAssignment.bind(storageEngine);
+    await createAssignment('completed-orphan', {
+      participantId: 'completed-orphan',
+      timestamp: 1,
+      rejected: false,
+      claimed: false,
+      completed: 2,
+      createdTime: 1,
+      total: 0,
+      answered: [],
+      isDynamic: false,
+      stage: 'DEFAULT',
+    }, false);
+
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'completed-orphan');
+    expect(participant.participantId).toBe('completed-orphan');
+    expect(storageEngine.isNewlyCreatedParticipant('completed-orphan')).toBe(false);
+    expect(await storageEngine.getParticipantCompletionStatus('completed-orphan')).toBe(true);
   });
 
   test('fresh participant startup does not scan all sequence assignments', async () => {
