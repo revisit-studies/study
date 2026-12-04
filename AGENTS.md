@@ -10,6 +10,11 @@ Tech Stack
 - React Router for routing
 - ESLint and the Airbnb style guide for code quality
 
+- Format any repository JSON file with `./autoformat.sh <path>`; omit the path to format all tracked and non-ignored JSON files. It expands arrays and objects to the repository's multiline JSON style and keeps a final newline.
+- Running `yarn serve` formats saved JSON files and applies ESLint fixes to saved JS/TS source files under `src/` from any editor or tool. Use `yarn watch:format` without a dev server. The formatter preserves JSON tokens and supports YAML in study configs.
+- The pre-commit hook formats staged JSON and applies ESLint fixes to staged JS/TS. The pre-push hook checks all JSON in each outgoing branch tip and lints changed source files. CI checks JSON formatting and source lint on the checkout. Install dependencies with Yarn to activate the Git hooks.
+- ESLint only applies safe automatic fixes. Resolve any remaining lint errors manually and run `yarn lint`.
+
 Purpose
 The ReVISit project aims to create a robust platform for conducting and analyzing user studies focused on interactive data visualization tools. By leveraging modern web technologies and state management solutions, ReVISit provides researchers with the necessary tools to design, deploy, and evaluate visualization interfaces effectively.
 

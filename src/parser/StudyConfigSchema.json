@@ -101,6 +101,10 @@
             "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
             "type": "boolean"
           },
+          "hideNextButton": {
+            "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+            "type": "boolean"
+          },
           "instruction": {
             "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
             "type": "string"
@@ -353,6 +357,19 @@
       "additionalProperties": false,
       "description": "The ButtonsResponse interface is used to define the properties of a buttons response. ButtonsResponses render as a list of buttons that the participant can click. When a button is clicked, the value of the button is stored in the data file. Participants can cycle through the options using the arrow keys. ```json {   \"id\": \"buttonsResponse\",   \"type\": \"buttons\",   \"prompt\": \"Click a button\",   \"location\": \"belowStimulus\",   \"default\": \"Option 2\",   \"options\": [     \"Option 1\",     \"Option 2\",     \"Option 3\"   ] } ``` In this example, the participant can click one of the buttons labeled \"Option 1\", \"Option 2\", or \"Option 3\".",
       "properties": {
+        "allowResponseChange": {
+          "description": "Whether the participant may change or clear a selected button. Defaults to true.",
+          "type": "boolean"
+        },
+        "autoAdvanceDelay": {
+          "description": "Delay in milliseconds before submitting after a button is selected. Must be non-negative; defaults to 300.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "autoAdvanceToNextStep": {
+          "description": "Automatically submit and advance after a button is selected. Defaults to false.",
+          "type": "boolean"
+        },
         "default": {
           "description": "The default value of the response. Specify one option value as a string.",
           "type": "string"
@@ -1984,6 +2001,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -2286,6 +2307,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -2840,6 +2865,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -3576,6 +3605,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -4335,6 +4368,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -5338,6 +5375,10 @@
           },
           "type": "array"
         },
+        "thumbnail": {
+          "description": "An optional preview image of your study, shown at the top of its landing-page card. This should be a relative path from the public folder or an absolute URL.",
+          "type": "string"
+        },
         "title": {
           "description": "The title of your study, shown on the landing page.",
           "type": "string"
@@ -6039,6 +6080,10 @@
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
           "type": "boolean"
         },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
+          "type": "boolean"
+        },
         "instruction": {
           "description": "The instruction of the component. This is used to identify and provide additional information for the component in the admin panel.",
           "type": "string"
@@ -6225,6 +6270,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -6421,6 +6470,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -6621,6 +6674,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {

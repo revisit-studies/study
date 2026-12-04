@@ -13,7 +13,6 @@ import {
   Title,
   Tooltip,
   Text,
-  useComputedColorScheme,
 } from '@mantine/core';
 import {
   IconChartHistogram,
@@ -37,7 +36,7 @@ import { calculateProgressData } from '../../storage/engines/utils/storageEngine
 import { PREFIX } from '../../utils/Prefix';
 import { getNewParticipant } from '../../utils/nextParticipant';
 import { RecordingAudioWaveform } from './RecordingAudioWaveform';
-import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
+import { getHelpTextPath, studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { hideNotification, showNotification } from '../../utils/notifications';
 import { getMutedInstruction } from '../../utils/recordingWarnings';
@@ -46,8 +45,10 @@ import { useDeviceRules } from '../../utils/useDeviceRules';
 import {
   DEFAULT_FIREBASE_WARNING_MESSAGE,
   DEFAULT_SUPABASE_WARNING_MESSAGE,
+  LOCAL_STORAGE_WARNING_MESSAGE,
   shouldWarnForDefaultFirebaseConfig,
   shouldWarnForDefaultSupabaseConfig,
+  shouldWarnForLocalStorage,
 } from '../../utils/defaultStorageConfig';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { PdfExportMenuItem } from './PdfExportMenuItem';
@@ -65,7 +66,6 @@ export function AppHeader({
   onExportPdf?: () => Promise<void> | void;
 }) {
   const studyConfig = useStoreSelector((state) => state.config);
-  const studyColorMode = useComputedColorScheme('light');
   const isAnalysis = useIsAnalysis();
 
   const answers = useStoreSelector((state) => state.answers);
@@ -135,6 +135,8 @@ export function AppHeader({
     && (!isBrowserAllowed || !isDeviceAllowed || !isInputAllowed || !isDisplayAllowed);
   const showDefaultFirebaseWarning = shouldWarnForDefaultFirebaseConfig();
   const showDefaultSupabaseWarning = shouldWarnForDefaultSupabaseConfig();
+  // Use the engine actually in use, since a study can switch to local storage at runtime.
+  const showLocalStorageWarning = shouldWarnForLocalStorage({ storageEngine: storageEngine?.getEngine() });
   const isScreenRecordingPermission = currentComponent === '$screen-recording.components.screenRecordingPermission';
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
@@ -228,7 +230,7 @@ export function AppHeader({
       <Grid align="center">
         <Grid.Col span={4}>
           <Flex align="center">
-            <Image w={40} src={getStudyLogoUrl(logoPath, studyColorMode)} alt="Study Logo" className="logoImage" />
+            <Image w={40} src={getStudyLogoUrl(logoPath)} alt="Study Logo" className="logoImage" />
             <Space w="md" />
             {showTitle ? (
               <Title
@@ -291,20 +293,25 @@ export function AppHeader({
                 ))}
               </Group>
             )}
-            {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red">Storage Disconnected</Badge></Tooltip>}
+            {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
             {showDefaultFirebaseWarning && (
               <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange" autoContrast>Default Firebase</Badge>
+                <Badge size="lg" color="orange.6" autoContrast>Default Firebase</Badge>
+              </Tooltip>
+            )}
+            {showLocalStorageWarning && (
+              <Tooltip multiline withArrow arrowSize={6} w={360} label={LOCAL_STORAGE_WARNING_MESSAGE}>
+                <Badge size="lg" color="orange.6" autoContrast>Local Storage</Badge>
               </Tooltip>
             )}
             {showDefaultSupabaseWarning && (
               <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_SUPABASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange" autoContrast>Default Supabase</Badge>
+                <Badge size="lg" color="orange.6" autoContrast>Default Supabase</Badge>
               </Tooltip>
             )}
-            {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange" autoContrast>Demo Mode</Badge></Tooltip>}
-            {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red">Device Requirement Not Met</Badge></Tooltip>}
-            {(componentConfig.helpTextPath ?? studyConfig.uiConfig.helpTextPath) !== undefined && (
+            {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange.6" autoContrast>Demo Mode</Badge></Tooltip>}
+            {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red.9" autoContrast>Device Requirement Not Met</Badge></Tooltip>}
+            {getHelpTextPath(componentConfig, studyConfig) !== undefined && (
               <Button
                 variant="outline"
                 onClick={() => { storeDispatch(toggleShowHelpText()); storeDispatch(incrementHelpCounter({ identifier: `${currentComponent}_${currentStep}` })); }}

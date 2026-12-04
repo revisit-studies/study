@@ -8,6 +8,7 @@ import {
 } from 'vitest';
 import { AppHeader } from '../AppHeader';
 import { getNewParticipant } from '../../../utils/nextParticipant';
+import type * as HandleComponentInheritanceModule from '../../../utils/handleComponentInheritance';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -48,7 +49,6 @@ const mockStudyConfig = {
 };
 
 vi.mock('@mantine/core', () => ({
-  useComputedColorScheme: () => 'light',
   ActionIcon: ({
     'aria-label': ariaLabel, children, onClick,
   }: { 'aria-label'?: string; children: ReactNode; onClick?: () => void }) => (
@@ -146,7 +146,8 @@ vi.mock('../RecordingAudioWaveform', () => ({
   RecordingAudioWaveform: () => <div data-testid="waveform" />,
 }));
 
-vi.mock('../../../utils/handleComponentInheritance', () => ({
+vi.mock('../../../utils/handleComponentInheritance', async (importOriginal) => ({
+  ...await importOriginal<typeof HandleComponentInheritanceModule>(),
   studyComponentToIndividualComponent: vi.fn(() => ({
     withProgressBar: false,
     showTitle: true,
@@ -405,6 +406,22 @@ describe('AppHeader', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Default Firebase');
+  });
+
+  test('shows a local storage warning badge outside local development', () => {
+    vi.stubGlobal('window', { location: { hostname: 'study.example.com' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).toContain('Local Storage');
+  });
+
+  test('does not show the local storage warning badge on localhost', () => {
+    vi.stubGlobal('window', { location: { hostname: 'localhost' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).not.toContain('Local Storage');
   });
 
   test('shows default Supabase warning badge on direct study pages', () => {

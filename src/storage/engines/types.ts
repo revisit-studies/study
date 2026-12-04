@@ -14,7 +14,7 @@ import {
 import { hash, isParticipantData } from './utils/storageEngineHelpers';
 import { shouldPreferCachedParticipantData } from './utils/participantDataRecovery';
 import { RevisitNotification } from '../../utils/notifications';
-import { parseConditionParam } from '../../utils/handleConditionLogic';
+import { getConditionParticipantCounts, parseConditionParam } from '../../utils/handleConditionLogic';
 import {
   ParticipantTags, Tag, TaglessEditedText, TranscribedAudio,
 } from '../../analysis/individualStudy/thinkAloud/types';
@@ -1218,15 +1218,7 @@ export abstract class StorageEngine {
 
   async getConditionData(studyId: string): Promise<ConditionData> {
     const sequenceAssignments = await this.getAllSequenceAssignments(studyId);
-    const conditionCounts: Record<string, number> = {};
-
-    sequenceAssignments.forEach((assignment) => {
-      const normalizedConditions = parseConditionParam(assignment.conditions);
-      const conditionValues = normalizedConditions.length > 0 ? normalizedConditions : ['default'];
-      conditionValues.forEach((condition) => {
-        conditionCounts[condition] = (conditionCounts[condition] || 0) + 1;
-      });
-    });
+    const conditionCounts = getConditionParticipantCounts(sequenceAssignments);
 
     return {
       allConditions: Object.keys(conditionCounts).sort(),

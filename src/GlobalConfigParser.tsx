@@ -72,7 +72,6 @@ function HomeRoute({
         padding="md"
         header={{ height: 70 }}
       >
-        <AppHeader studyIds={globalConfig.configsList} studyConfigs={studyConfigs} />
         <ConfigSwitcher
           globalConfig={globalConfig}
           studyConfigs={studyConfigs}
@@ -127,7 +126,9 @@ function StudyStorageRoute({ globalConfig, children }: { globalConfig: GlobalCon
   if (selectionError) return <StartupErrorScreen error={selectionError} />;
   const storageReady = readyKey === routeKey;
   const canPreviewStudy = participantRoute && (studyId !== null || routeStudyId === '__revisit-widget');
-  if (!storageReady && !canPreviewStudy) return <LoadingOverlay visible />;
+  // The landing page shows its own loading skeleton and waits for storage itself, avoiding a full-page overlay swap.
+  const isLandingPage = routeParts.length === 0;
+  if (!storageReady && !canPreviewStudy && !isLandingPage) return <LoadingOverlay visible />;
   return <StudyStorageReadyProvider value={storageReady}>{children}</StudyStorageReadyProvider>;
 }
 
