@@ -35,14 +35,19 @@ export function validateFactorCorrectAnswers(
       .filter(([, value]) => value !== undefined && value !== null)
       .map(([name]) => name);
     const available = [...new Set([...localParameterNames, ...participantParameterNames])].sort();
+    const key = token.slice(2, -2).trim();
+    let action = 'Define the parameter or supply a numeric answer';
+    if (available.includes(key)) {
+      action = `Set parameter "${key}" to a concrete numeric value or supply a numeric answer`;
+    } else if (available.length) {
+      action = `Use an available parameter name (${available.join(', ')}) or supply a numeric answer`;
+    }
     const basePath = baseComponent.replace(/~/g, '~0').replace(/\//g, '~1');
     addFactorError(
       errors,
       `Factor block "${blockId}" cannot resolve "${token}" in the correct answer for numerical response "${id}"`,
       `/baseComponents/${basePath}/correctAnswer/${index}/answer`,
-      available.length
-        ? `Use an available parameter name (${available.join(', ')}) or supply a numeric answer`
-        : 'Define the parameter or supply a numeric answer',
+      action,
     );
   });
 }

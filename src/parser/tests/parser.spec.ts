@@ -3666,6 +3666,7 @@ describe('factor parameters in numerical correct answers', () => {
     expect(parsed.errors).toEqual([expect.objectContaining({
       instancePath: '/baseComponents/training/correctAnswer/0/answer',
       message: expect.stringContaining('{{expected}}'),
+      params: { action: 'Set parameter "expected" to a concrete numeric value or supply a numeric answer' },
     })]);
   });
 
