@@ -107,6 +107,7 @@ function namespaceLibrarySequenceComponents(sequence: StudyConfig['sequence'], l
   };
 }
 
+const PARAMETER_TOKENS = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
 const EXACT_PARAMETER_TOKEN = /^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/;
 
 // Replace {{parameter}} tokens in a single string.
@@ -115,7 +116,7 @@ export function fillTemplate(str: string, vars: Record<string, unknown>): string
     ? String(vars[key])
     : match);
 
-  return str.replace(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g, fillToken);
+  return str.replace(PARAMETER_TOKENS, fillToken);
 }
 
 // Recursively replace templates in any TS value.
@@ -1466,30 +1467,33 @@ function validateFactorCorrectAnswers(
   errors: ParserErrorWarning[],
 ) {
   component.correctAnswer?.forEach(({ id, answer }, index) => {
-    const key = typeof answer === 'string' ? answer.match(EXACT_PARAMETER_TOKEN)?.[1] : undefined;
-    if (key === undefined || participantParameterNames.has(key)) return;
-
-    // Participant materialization gets another pass with the generated component's parameters.
-    const parameter = component.parameters?.[key];
-    if (parameter !== undefined && parameter !== null) return;
-
+    if (typeof answer !== 'string') return;
     const response = component.response.find((candidate) => candidate.id === id);
     // A response module can interpret the expected answer itself.
     if (response?.type !== 'numerical' || response.path) return;
+
+    // Local and participant parameters get one more substitution pass before grading.
+    const missing = new Map<string, string>();
+    Array.from(answer.matchAll(PARAMETER_TOKENS)).forEach(([token, key]) => {
+      if (component.parameters?.[key] == null && !participantParameterNames.has(key)) {
+        missing.set(key, token);
+      }
+    });
+    if (missing.size === 0) return;
 
     const localParameterNames = Object.entries(component.parameters ?? {})
       .filter(([, value]) => value !== undefined && value !== null)
       .map(([name]) => name);
     const available = [...new Set([...localParameterNames, ...participantParameterNames])].sort();
     const basePath = baseComponent.replace(/~/g, '~0').replace(/\//g, '~1');
-    addFactorError(
+    missing.forEach((token) => addFactorError(
       errors,
-      `Factor block "${blockId}" cannot resolve "${answer}" in the correct answer for numerical response "${id}"`,
+      `Factor block "${blockId}" cannot resolve "${token}" in the correct answer for numerical response "${id}"`,
       `/baseComponents/${basePath}/correctAnswer/${index}/answer`,
       available.length
         ? `Use an available parameter name (${available.join(', ')}) or supply a numeric answer`
         : 'Define the parameter or supply a numeric answer',
-    );
+    ));
   });
 }
 

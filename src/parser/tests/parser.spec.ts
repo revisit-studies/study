@@ -3622,6 +3622,25 @@ describe('factor parameters in numerical correct answers', () => {
     })]);
   });
 
+  test.each([
+    [' {{missing}} ', ['missing']],
+    ['{{value}}.{{missing}}0{{other}}{{missing}}', ['missing', 'other']],
+  ] as const)('reports each unresolved parameter in %s', async (answer, names) => {
+    const parsed = await parseStudyConfig(JSON.stringify(makeConfig(answer)));
+    expect(parsed.errors.map((error) => error.message)).toEqual(
+      names.map((name) => expect.stringContaining(`"{{${name}}}"`)),
+    );
+  });
+
+  test('grades a number assembled from multiple parameter tokens', async () => {
+    const config = makeConfig(' {{value}}.{{digit}} ');
+    config.baseComponents!.training.parameters = { digit: 5 };
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    const trial = Object.values(parsed.components)[0];
+    expect(scoreResponseAnswer(20.5, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+  });
+
   test('grades every generated trial using the aliased value', async () => {
     const parsed = await parseStudyConfig(JSON.stringify(makeConfig('{{value}}')));
     expect(parsed.errors).toEqual([]);
