@@ -989,13 +989,17 @@ describe('useNextStep', () => {
   });
 
   test.each([
-    { endTime: -1, assetIdentifier: 'current-visit' },
-    { endTime: 100, assetIdentifier: 'previous-screen-recording' },
-  ])('saves recording $assetIdentifier for a screen-recorded trial with endTime $endTime', async ({ endTime, assetIdentifier }) => {
+    { endTime: -1, assetIdentifier: 'current-visit', entireScreenVerification: 'participant-confirmed' },
+    { endTime: 100, assetIdentifier: 'previous-screen-recording', entireScreenVerification: 'browser-verified' },
+  ])('saves or preserves recording $assetIdentifier and its verification', async ({ endTime, assetIdentifier, entireScreenVerification }) => {
     mockClickedPrevious = endTime > 0;
-    mockStoredAnswer = { ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording' };
+    mockStoredAnswer = {
+      ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording', entireScreenVerification: 'browser-verified',
+    };
     const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' } } as StudyStore;
-    const recording = { studyHasScreenRecording: true } as ContextType<typeof RecordingContext>;
+    const recording = {
+      studyHasScreenRecording: true, getVisitEntireScreenVerification: () => 'participant-confirmed',
+    } as ContextType<typeof RecordingContext>;
     const { result } = renderHook(() => useNextStep(), {
       wrapper: ({ children }: PropsWithChildren) => createElement(
         StudyStoreContext.Provider,
@@ -1006,7 +1010,7 @@ describe('useNextStep', () => {
 
     await act(async () => { await result.current.goToNextStep(); });
 
-    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier }));
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier, entireScreenVerification }));
   });
 
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {

@@ -5828,6 +5828,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Defaults to true.",
           "type": "boolean"
         },
+        "allowUnverifiedEntireScreen": {
+          "description": "Let participants confirm an entire-monitor share when their browser does not report the capture source type. Requires requireEntireScreen: true. Defaults to false.",
+          "type": "boolean"
+        },
         "autoDownloadStudy": {
           "description": "Controls whether the study data is automatically downloaded at the end of the study.",
           "type": "boolean"
@@ -5930,7 +5934,7 @@
           "type": "boolean"
         },
         "requireEntireScreen": {
-          "description": "Require a verified entire-monitor share for recorded tasks. Requires recordScreen: true. Defaults to false.",
+          "description": "Require an entire-monitor share for recorded tasks. Requires recordScreen: true. Defaults to false.",
           "type": "boolean"
         },
         "responseDividers": {

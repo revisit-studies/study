@@ -79,6 +79,8 @@ export type TrialValidation = Record<
   }
 >;
 
+export type EntireScreenVerification = 'browser-verified' | 'participant-confirmed';
+
 /**
  * The StoredAnswer object is a data structure describing the participant's interaction with an individual component. It is the data structure used as values of the `answers` object of {@link ParticipantData}. The general structure for this is below:
  *
@@ -105,6 +107,8 @@ export interface StoredAnswer {
   globalStoreEntry?: GlobalStoreValues;
   /** Recording/transcription key for this accepted entry. Legacy records use identifier. */
   assetIdentifier?: string;
+  /** How the entire-monitor share for this trial's recording was verified. */
+  entireScreenVerification?: EntireScreenVerification;
   /** Object whose keys are the "id"s in the Response list of the component in the StudyConfig and whose value is the inputted value from the participant. */
   answer: Record<string, JsonValue>;
   identifier: string;

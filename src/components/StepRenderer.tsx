@@ -28,6 +28,7 @@ import { studyComponentToIndividualComponent } from '../utils/handleComponentInh
 import { useCurrentComponent } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
+import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
 import { ReplayContext, useReplay } from '../store/hooks/useReplay';
@@ -462,7 +463,13 @@ export function StepRenderer() {
                     {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
                       <div>
                         <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
-                        <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>
+                        {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
+                        {screenRecording.entireScreenConfirmationPending ? (
+                          <>
+                            <ScreenSharePreview />
+                            <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
+                          </>
+                        ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
                         {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
                         {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
                       </div>
