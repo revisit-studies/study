@@ -4,12 +4,13 @@ import {
 } from 'vitest';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { satisfiesConstraints } from '../../utils/sequenceConstraints';
 import {
   compileFactorBlocks, createFactorOrderContext, materializeParticipantConfig, resolveFactorConditions, resolveOrderedFactorConditions, validateBetweenSubjects,
 } from '../libraryParser';
 import { parseStudyConfig } from '../parser';
 import {
-  ComponentBlock, FactorOption, ParserErrorWarning, StudyConfig,
+  ComponentBlock, FactorOption, ParserErrorWarning, SequenceConstraint, StudyConfig,
 } from '../types';
 
 function factorConfig(): StudyConfig {
@@ -2951,8 +2952,16 @@ describe('factor sequence actions', () => {
       order: 'random',
     });
     expect(trialSequence.components).toHaveLength(25);
-    expect(trialSequence.components.filter((componentId) => {
-      if (typeof componentId !== 'string' || !('parameters' in result.components[componentId])) {
+    // The demo's constraints keep each condition together as one trial group.
+    expect(trialSequence).toHaveProperty('factorConstraints', expect.arrayContaining([
+      expect.objectContaining({ type: 'rule' }),
+    ]));
+    const trialIds = trialSequence.components.flatMap((trial) => (
+      typeof trial === 'string' ? [trial] : (trial as ComponentBlock).components
+    )).filter((componentId): componentId is string => typeof componentId === 'string');
+    expect(trialIds).toHaveLength(25);
+    expect(trialIds.filter((componentId) => {
+      if (!('parameters' in result.components[componentId])) {
         return false;
       }
       const { parameters } = result.components[componentId];
@@ -2983,6 +2992,11 @@ describe('factor sequence actions', () => {
           parameters: { fontSize: sequence.parameters?.fontSize },
         });
       });
+      const trialParameters = trials.map((id) => {
+        const component = runtimeConfig.components[id];
+        return 'parameters' in component ? component.parameters : undefined;
+      });
+      expect(satisfiesConstraints(trialParameters, (trialSequence as ComponentBlock & { factorConstraints: SequenceConstraint[] }).factorConstraints)).toBe(true);
     });
   });
 
