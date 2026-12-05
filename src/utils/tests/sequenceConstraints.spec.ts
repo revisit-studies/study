@@ -100,4 +100,12 @@ describe('generateConstrainedOrder', () => {
 
     expect(result).toEqual({ status: 'gaveUp' });
   });
+
+  test('times out once its deadline has passed', () => {
+    const result = generateConstrainedOrder(trials(colors), (trial) => trial, noBackToBack, colors.length, {
+      deadline: performance.now() - 1,
+    });
+
+    expect(result).toEqual({ status: 'timedOut' });
+  });
 });

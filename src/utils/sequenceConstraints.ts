@@ -13,17 +13,23 @@ export type ConstrainedOrderResult<T> =
   /** The search proved that no valid order exists. */
   | { status: 'impossible' }
   /** The search stopped at its step limit without finding a valid order. */
-  | { status: 'gaveUp' };
+  | { status: 'gaveUp' }
+  /** The search passed `deadline` without finding a valid order. */
+  | { status: 'timedOut' };
 
 export type ConstrainedOrderOptions = {
   /** Number of shuffle-and-test attempts before falling back to backtracking. */
   rejectionAttempts?: number;
   /** Maximum number of placements the backtracking search may try. */
   maxBacktrackingSteps?: number;
+  /** A `performance.now()` time after which the search stops and reports `timedOut`. */
+  deadline?: number;
 };
 
 const DEFAULT_REJECTION_ATTEMPTS = 100;
 const DEFAULT_MAX_BACKTRACKING_STEPS = 100_000;
+/** How many placements the backtracking search makes between deadline checks. */
+const DEADLINE_CHECK_INTERVAL = 256;
 
 /** A constraint whose parameter and value are replaced by indices and keys for fast comparison. */
 type KeyedConstraint = {
@@ -147,6 +153,8 @@ export function generateConstrainedOrder<T>(
   const trials = parameters.map(keyTrial);
   const rejectionAttempts = options.rejectionAttempts ?? DEFAULT_REJECTION_ATTEMPTS;
   const maxBacktrackingSteps = options.maxBacktrackingSteps ?? DEFAULT_MAX_BACKTRACKING_STEPS;
+  const { deadline } = options;
+  const pastDeadline = () => deadline !== undefined && performance.now() > deadline;
 
   if (constraints.length === 0) {
     return { status: 'found', order: shuffledIndices(items.length).slice(0, targetLength).map((index) => items[index]), method: 'uniform' };
@@ -163,6 +171,9 @@ export function generateConstrainedOrder<T>(
   };
 
   for (let attempt = 0; attempt < rejectionAttempts; attempt += 1) {
+    if (pastDeadline()) {
+      return { status: 'timedOut' };
+    }
     const indices = shuffledIndices(items.length).slice(0, targetLength);
     if (satisfiesKeyed(indices.map((index) => trials[index]), keyed) && rulesHold(indices)) {
       return { status: 'found', order: indices.map((index) => items[index]), method: 'uniform' };
@@ -176,8 +187,9 @@ export function generateConstrainedOrder<T>(
   const chosenTrials: KeyedTrial[] = [];
   let steps = 0;
   let stepLimit = 0;
+  type SearchStatus = 'found' | 'impossible' | 'gaveUp' | 'timedOut';
 
-  const search = (): 'found' | 'impossible' | 'gaveUp' => {
+  const search = (): SearchStatus => {
     if (chosen.length === targetLength) {
       return 'found';
     }
@@ -190,6 +202,9 @@ export function generateConstrainedOrder<T>(
         steps += 1;
         if (steps > stepLimit) {
           return 'gaveUp';
+        }
+        if (steps % DEADLINE_CHECK_INTERVAL === 0 && pastDeadline()) {
+          return 'timedOut';
         }
 
         chosenTrials.push(trials[index]);
@@ -214,7 +229,7 @@ export function generateConstrainedOrder<T>(
 
   // Restart with a growing budget: short runs escape unlucky early choices, and the final runs are long enough to prove impossibility.
   let restartBudget = Math.max(1_000, targetLength * 20);
-  let status: 'found' | 'impossible' | 'gaveUp' = 'gaveUp';
+  let status: SearchStatus = 'gaveUp';
   while (status === 'gaveUp' && steps < maxBacktrackingSteps) {
     used.fill(false);
     chosen.length = 0;
