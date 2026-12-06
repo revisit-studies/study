@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v2.4.3/src/parser/StudyConfigSchema.json",
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
   "studyMetadata": {
     "title": "Test Likert and Matrix Responses",
     "version": "pilot",
@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A test of Likert and matrix responses.",
+    "description": "A test of Likert and matrix responses. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"

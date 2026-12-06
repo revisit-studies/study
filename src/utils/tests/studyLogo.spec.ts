@@ -1,16 +1,22 @@
 import {
   describe, expect, test, vi,
 } from 'vitest';
-import { getStudyLogoUrl } from '../studyLogo';
+import { getRevisitWordmarkUrl, getStudyLogoUrl } from '../studyLogo';
 
 vi.mock('../Prefix', () => ({ PREFIX: '/study/preview/' }));
 
 describe('getStudyLogoUrl', () => {
-  test.each(['light', 'dark'] as const)('pins the bundled SVG to %s under the deployment prefix', (mode) => {
-    expect(getStudyLogoUrl('revisitAssets/revisitLogoSquare.svg', mode)).toBe(`/study/preview/revisitAssets/revisitLogoSquare.svg#${mode}`);
+  test('swaps the bundled wordmark for the compact mark under the deployment prefix', () => {
+    expect(getStudyLogoUrl('revisitAssets/revisitLogoSquare.svg')).toBe('/study/preview/revisitAssets/favicon.svg');
   });
 
   test('preserves custom study logos and their fragments', () => {
-    expect(getStudyLogoUrl('my-study/logo.svg#symbol', 'dark')).toBe('/study/preview/my-study/logo.svg#symbol');
+    expect(getStudyLogoUrl('my-study/logo.svg#symbol')).toBe('/study/preview/my-study/logo.svg#symbol');
+  });
+});
+
+describe('getRevisitWordmarkUrl', () => {
+  test.each(['light', 'dark'] as const)('pins the wordmark to %s under the deployment prefix', (mode) => {
+    expect(getRevisitWordmarkUrl(mode)).toBe(`/study/preview/revisitAssets/revisitLogoSquare.svg#${mode}`);
   });
 });

@@ -15,6 +15,10 @@ export type FactorRuntimePlanBlock = ComponentBlock & {
   conditionComponents: Record<string, string[]>;
 };
 
+export function hasSidebarInstruction(component: Partial<IndividualComponent>, uiConfig: StudyConfig['uiConfig']): boolean {
+  return !!component.instruction && (component.instructionLocation ?? uiConfig.instructionLocation ?? 'sidebar') === 'sidebar';
+}
+
 export function isInheritedComponent(comp: IndividualComponent | InheritedComponent) : comp is InheritedComponent {
   return (<InheritedComponent>comp).baseComponent !== undefined;
 }

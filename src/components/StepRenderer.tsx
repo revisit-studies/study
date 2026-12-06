@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Flex, Menu,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -28,6 +28,7 @@ import { studyComponentToIndividualComponent } from '../utils/handleComponentInh
 import { useCurrentComponent } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
+import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
 import { ReplayContext, useReplay } from '../store/hooks/useReplay';
@@ -52,7 +53,6 @@ export function StepRenderer() {
   const isAnalysis = useIsAnalysis();
   const startupInteractionBlocked = useStartupInteractionBlocked();
   const studyConfig = useStudyConfig();
-  const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
 
   const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
@@ -72,6 +72,9 @@ export function StepRenderer() {
   const replay = useReplay();
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
+  const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
+  const isScreenShareBlocked = screenRecording.requiresScreenCapture
+    && !screenRecording.isScreenPermission && !screenRecording.hasActiveScreenCapture();
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -373,7 +376,9 @@ export function StepRenderer() {
               </Menu>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected && <ScreenRecordingRejection />}
+            {isScreenRecordingUserRejected
+              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
+              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -401,7 +406,7 @@ export function StepRenderer() {
                 {studyConfig.uiConfig.logoPath && (
                   <img
                     alt="Study logo"
-                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath, studyColorMode)}
+                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath)}
                     style={{ height: 40, maxWidth: 120, objectFit: 'contain' }}
                   />
                 )}
@@ -415,7 +420,7 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && (
+                {!startupInteractionBlocked && !isScreenShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
@@ -454,7 +459,21 @@ export function StepRenderer() {
                     }}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && <Outlet />}
+                    {!startupInteractionBlocked && !isScreenShareBlocked && <Outlet />}
+                    {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
+                      <div>
+                        <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
+                        {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
+                        {screenRecording.entireScreenConfirmationPending ? (
+                          <>
+                            <ScreenSharePreview />
+                            <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
+                          </>
+                        ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
+                        {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
+                        {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
+                      </div>
+                    )}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>
