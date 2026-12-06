@@ -1,12 +1,17 @@
 import isEqual from 'lodash.isequal';
 import { FactorObjectValue, ParserErrorWarning, SequenceConstraint } from './types';
 import { ConstrainedOrderOptions, generateConstrainedOrder } from '../utils/sequenceConstraints';
-import { parseDatalog } from '../utils/datalog';
+import { parseDatalog, programUsesCount } from '../utils/datalog';
 
 type FactorCondition = Record<string, FactorObjectValue>;
 
 /** Number of orders generated at parse time, so constraints that only sometimes fail are caught before a study starts. */
 const PARSE_TIME_ORDERS = 50;
+/**
+ * Time allowed for generating the parse-time test orders, and again for finding which constraint to relax,
+ * so a hard design fails quickly instead of stalling the parser.
+ */
+const PARSE_TIME_BUDGET_MS = 2000;
 
 function editDistance(a: string, b: string): number {
   let previousRow = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -92,28 +97,52 @@ function checkParameterReference(
   return true;
 }
 
+type TryOrdersResult = {
+  failure?: 'impossible' | 'gaveUp' | 'timedOut';
+  /** How many orders were generated before stopping. */
+  generated: number;
+  backtracked: number;
+};
+
 /**
- * Generates up to `count` orders and stops at the first one that cannot be found.
- * Returns the failure, or how many of the orders needed backtracking.
+ * Generates up to `count` orders and stops at the first one that cannot be found, or when `budgetMs` runs out.
+ * Running out of time after at least one order counts as success with fewer orders checked.
  */
 function tryOrders(
   conditions: FactorCondition[],
   constraints: SequenceConstraint[],
   length: number,
   count: number,
+  budgetMs: number,
   options?: ConstrainedOrderOptions,
-): { failure?: 'impossible' | 'gaveUp'; backtracked: number } {
+): TryOrdersResult {
+  const deadline = performance.now() + budgetMs;
   let backtracked = 0;
   for (let attempt = 0; attempt < count; attempt += 1) {
-    const result = generateConstrainedOrder(conditions, (condition) => condition, constraints, length, options);
+    const result = generateConstrainedOrder(conditions, (condition) => condition, constraints, length, { ...options, deadline });
+    if (result.status === 'timedOut' && attempt > 0) {
+      return { generated: attempt, backtracked };
+    }
     if (result.status !== 'found') {
-      return { failure: result.status, backtracked };
+      return { failure: result.status, generated: attempt, backtracked };
     }
     if (result.method === 'backtracking') {
       backtracked += 1;
     }
   }
-  return { backtracked };
+  return { generated: count, backtracked };
+}
+
+/** Explains why a failed search may be the fault of a `#count` rule rather than the design. */
+function countRuleHint(constraints: SequenceConstraint[], length: number): string {
+  const usesCount = constraints.some((constraint) => {
+    if (constraint.type !== 'rule') return false;
+    const parsed = parseDatalog(constraint.rule);
+    return parsed.program !== undefined && programUsesCount(parsed.program);
+  });
+  return usesCount
+    ? ` Rules with \`#count\` constrain the whole order, which is hard to search over ${length} trials. Check that the counts can be met at all, or build the counted structure into the factors instead, for example by making targets or task switches a factor level, and keep rules for nearby trials.`
+    : '';
 }
 
 /**
@@ -128,7 +157,7 @@ export function validateFactorBlockConstraints(
   length: number,
   errors: ParserErrorWarning[],
   warnings: ParserErrorWarning[] = [],
-  options?: ConstrainedOrderOptions,
+  options?: ConstrainedOrderOptions & { parseTimeBudgetMs?: number },
 ): boolean {
   const parameterNames = [...new Set(conditions.flatMap((condition) => Object.keys(condition)))];
   let valid = true;
@@ -158,34 +187,50 @@ export function validateFactorBlockConstraints(
     return false;
   }
 
-  const { failure, backtracked } = tryOrders(conditions, constraints, length, PARSE_TIME_ORDERS, options);
+  const budgetMs = options?.parseTimeBudgetMs ?? PARSE_TIME_BUDGET_MS;
+  const { failure, generated, backtracked } = tryOrders(conditions, constraints, length, PARSE_TIME_ORDERS, budgetMs, options);
   if (!failure) {
-    if (backtracked > PARSE_TIME_ORDERS / 2) {
+    if (generated < PARSE_TIME_ORDERS) {
       pushConstraintIssue(
         warnings,
-        `Most test orders for factor block \`${blockId}\` (${backtracked} of ${PARSE_TIME_ORDERS}) were found by backtracking, so participants' orders will not be sampled uniformly from all valid orders`,
+        `Generating trial orders for factor block \`${blockId}\` is slow: only ${generated} of ${PARSE_TIME_ORDERS} test orders were built in ${budgetMs / 1000} s, so some participants may wait or fail to get an order.${countRuleHint(constraints, length)}`,
+        'Relax a constraint or shorten the block so orders can be generated quickly',
+      );
+    }
+    if (backtracked > generated / 2) {
+      pushConstraintIssue(
+        warnings,
+        `Most test orders for factor block \`${blockId}\` (${backtracked} of ${generated}) were found by backtracking, so participants' orders will not be sampled uniformly from all valid orders`,
         'Relax a constraint if participant orders must be uniformly sampled; each sequence records the method in constraintSampling',
       );
     }
     return true;
   }
 
-  // A constraint is a likely culprit when every test order succeeds without it.
-  const removable = constraints.filter((_, index) => !tryOrders(
-    conditions,
-    constraints.filter((__, otherIndex) => otherIndex !== index),
-    length,
-    PARSE_TIME_ORDERS,
-    options,
-  ).failure);
+  // A constraint is a likely culprit when every test order succeeds without it. All candidates share one time budget.
+  const culpritDeadline = performance.now() + budgetMs;
+  const removable = constraints.filter((_, index) => {
+    const remainingMs = culpritDeadline - performance.now();
+    return remainingMs > 0 && !tryOrders(
+      conditions,
+      constraints.filter((__, otherIndex) => otherIndex !== index),
+      length,
+      PARSE_TIME_ORDERS,
+      remainingMs,
+      options,
+    ).failure;
+  });
   const culprit = removable.length > 0
     ? ` Relaxing ${removable.map(describeConstraint).join(' or ')} would make ${failure === 'impossible' ? 'an order possible' : 'generation reliable'}.`
     : '';
+  const reason = failure === 'timedOut'
+    ? `the search did not find a single test order within ${budgetMs / 1000} s`
+    : 'the search gave up on a test order';
   pushConstraintIssue(
     errors,
     failure === 'impossible'
       ? `No trial order for factor block \`${blockId}\` satisfies all of its constraints.${culprit}`
-      : `The constraints on factor block \`${blockId}\` are too strict to generate participant orders reliably: the search gave up on a test order.${culprit}`,
+      : `The constraints on factor block \`${blockId}\` are too strict to generate participant orders reliably: ${reason}.${culprit}${countRuleHint(constraints, length)}`,
     'Relax or remove a constraint, or add more conditions to the factor',
   );
   return false;

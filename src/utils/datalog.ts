@@ -950,6 +950,11 @@ function violationDerivable(program: DatalogProgram, facts: OrderFacts): boolean
   return program.violationRules.some((rule) => solveBody(rule.body, 0, new Map(), context, () => true));
 }
 
+/** True when a violation rule uses `#count`, which constrains the whole order rather than nearby trials. */
+export function programUsesCount(program: DatalogProgram): boolean {
+  return program.violationRules.some((rule) => rule.body.some((literal) => literalCounts(literal).length > 0));
+}
+
 /**
  * Returns true when `violation` can be derived. With `total` longer than the order, the order is treated as the start
  * of a longer one, and only violations that hold for every way of finishing it count.

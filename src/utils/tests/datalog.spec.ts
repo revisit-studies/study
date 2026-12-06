@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { SequenceConstraint } from '../../parser/types';
 import {
-  DatalogChecker, datalogViolates, DatalogProgram, parseDatalog,
+  DatalogChecker, datalogViolates, DatalogProgram, parseDatalog, programUsesCount,
 } from '../datalog';
 import { generateConstrainedOrder, satisfiesConstraints } from '../sequenceConstraints';
 
@@ -296,5 +296,18 @@ describe('rule constraints in the generator', () => {
     const result = generateConstrainedOrder(stroop, (trial) => trial, [{ type: 'rule', rule: 'violation :- val(P, word, V), P > 2.' }]);
 
     expect(result).toEqual({ status: 'impossible' });
+  });
+});
+
+describe('programUsesCount', () => {
+  test('detects #count in violation rules', () => {
+    expect(programUsesCount(program([
+      'switch(P) :- val(P, task, X), val(P - 1, task, Y), X != Y.',
+      'violation :- #count { P : switch(P) } > 3.',
+    ]))).toBe(true);
+  });
+
+  test('is false for rules that only compare nearby trials', () => {
+    expect(programUsesCount(program('violation :- val(P, word, V), val(P - 1, inkColor, V).'))).toBe(false);
   });
 });

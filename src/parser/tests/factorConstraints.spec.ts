@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import {
+  afterEach, describe, expect, test, vi,
+} from 'vitest';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { satisfiesConstraints } from '../../utils/sequenceConstraints';
@@ -183,6 +185,69 @@ describe('validateFactorBlockConstraints test orders', () => {
     validateFactorBlockConstraints('block', [{ type: 'maxConsecutive', parameter: 'word', max: 2 }], words, words.length, [], warnings);
 
     expect(warnings).toEqual([]);
+  });
+});
+
+describe('validateFactorBlockConstraints time budget', () => {
+  const words = ['RED', 'RED', 'BLUE', 'BLUE', 'GREEN', 'GREEN'].map((word) => ({ word }));
+  // Never violated, so every order is found on its first shuffle.
+  const alwaysHolds: SequenceConstraint[] = [{ type: 'maxConsecutive', parameter: 'word', max: 6 }];
+  const countRule: SequenceConstraint[] = [{ type: 'rule', rule: 'violation :- #count { P : val(P, word, "RED") } > 2.' }];
+
+  /** Replaces the clock with one that advances `stepMs` every time it is read. */
+  function fakeClock(stepMs: number) {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => {
+      now += stepMs;
+      return now;
+    });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('warns when only some test orders fit in the time budget', () => {
+    fakeClock(1);
+    const errors: ParserErrorWarning[] = [];
+    const warnings: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', alwaysHolds, words, words.length, errors, warnings, { parseTimeBudgetMs: 5 })).toBe(true);
+    expect(errors).toEqual([]);
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      'Generating trial orders for factor block `block` is slow: only 5 of 50 test orders were built in 0.005 s, so some participants may wait or fail to get an order.',
+    ]);
+  });
+
+  test('rejects constraints when no test order fits in the time budget', () => {
+    fakeClock(10_000);
+    const errors: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', alwaysHolds, words, words.length, errors)).toBe(false);
+    expect(errors.map((error) => error.message)).toEqual([
+      'The constraints on factor block `block` are too strict to generate participant orders reliably: the search did not find a single test order within 2 s.',
+    ]);
+  });
+
+  test('points to count rules when generation is slow', () => {
+    fakeClock(1);
+    const warnings: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', countRule, words, words.length, [], warnings, { parseTimeBudgetMs: 5 })).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toContain('Rules with `#count` constrain the whole order, which is hard to search over 6 trials.');
+  });
+
+  test('points to count rules when the search gives up', () => {
+    const errors: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', countRule, words, words.length, errors, [], {
+      rejectionAttempts: 0,
+      maxBacktrackingSteps: 1,
+    })).toBe(false);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toContain('the search gave up on a test order.');
+    expect(errors[0].message).toContain('Rules with `#count` constrain the whole order');
   });
 });
 
