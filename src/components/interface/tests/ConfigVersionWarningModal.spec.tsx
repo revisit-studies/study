@@ -75,7 +75,7 @@ describe('ConfigVersionWarningModal', () => {
     const html = renderToStaticMarkup(<ConfigVersionWarningModal />);
     expect(html).toContain('Study Configuration Has Changed');
     expect(html).toContain('data-color="orange"');
-    expect(html).toMatch(/<button type="button" data-variant="light">Next Participant<\/button>/);
+    expect(html).toMatch(/<button type="button" data-color="orange.6" data-variant="filled">Next Participant<\/button>/);
   });
 
   test('does not show warning during analysis replay', () => {

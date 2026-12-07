@@ -70,7 +70,7 @@ export function ConfigVersionWarningModal() {
         </Text>
         {developmentModeEnabled && (
           <Group w="100%" justify="end">
-            <Button onClick={() => getNewParticipant(storageEngine, studyHref)} variant="light">
+            <Button onClick={() => getNewParticipant(storageEngine, studyHref)} variant="filled" color="orange.6" autoContrast>
               Next Participant
             </Button>
           </Group>
