@@ -162,28 +162,38 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const currentScores: Record<string, number> = {};
       let hasScoringError = false;
       let hasRequiredExpectedUnanswered = false;
-      applicableAnswers.forEach((correctAnswer) => {
+      const invalidFallback = applicableAnswers.some((correctAnswer) => {
         const response = responseConfig.find((candidate) => candidate.id === correctAnswer.id);
-        if (response?.required === false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) return;
+        if (response?.required === false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) return false;
         if (response?.required !== false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) {
           hasRequiredExpectedUnanswered = true;
           responseScores[correctAnswer.id] = false;
-          return;
+          return false;
         }
         const savedScore = savedScores?.[correctAnswer.id];
-        const { score, error } = savedScore === undefined
+        const { score, error, unresolvedNumericalFallback } = savedScore === undefined
           ? scoreResponseAnswerWithStatus(answer[correctAnswer.id], correctAnswer, response, answer)
           : { score: savedScore, error: false };
+        if (unresolvedNumericalFallback) return true;
         if (error) {
           hasScoringError = true;
-          return;
+          return false;
         }
         if (score !== null) {
           currentScores[correctAnswer.id] = score;
           responseScores[correctAnswer.id] = isResponseScoreCorrect(score, correctAnswer.correctnessThreshold) ?? false;
           if (hasResponseScorer(response) || savedScores?.[correctAnswer.id] !== undefined) scores[correctAnswer.id] = score;
         }
+        return false;
       });
+      if (invalidFallback) {
+        showNotification({
+          title: 'Unable to Grade Answer',
+          message: 'The grading rule for this trial has an unresolved parameter. Please contact the study administrator.',
+          color: 'red',
+        });
+        return;
+      }
       responseConfig.forEach((response) => {
         if (!visibleResponseIds.has(response.id)
           || expectedAnswerIds.has(response.id)

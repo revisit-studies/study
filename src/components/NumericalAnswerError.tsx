@@ -6,32 +6,18 @@ import type { StudyConfig } from '../parser/types';
 import type { unresolvedNumericalAnswers } from '../parser/factorCorrectAnswers';
 
 export function NumericalAnswerError({
-  config, componentName, blockId, issues, parameterNames,
+  config, blockId, issues,
 }: {
   config: StudyConfig;
-  componentName: string;
   blockId?: string;
   issues: ReturnType<typeof unresolvedNumericalAnswers>;
-  parameterNames: string[];
 }) {
-  // Generated IDs include condition values. Show the authored base only when it is unambiguous.
-  const bases = blockId && componentName.startsWith(`${encodeURIComponent(blockId)}__`)
-    ? Object.keys(config.baseComponents ?? {}).filter((base) => componentName.endsWith(`__${encodeURIComponent(base)}`))
-    : [];
-  const base = bases.length === 1 ? bases[0] : undefined;
-  const path = base ? `/baseComponents/${base.replace(/~/g, '~0').replace(/\//g, '~1')}` : '';
+  // Generated identifiers, token text, and parameter names can contain assignment or answer data.
+  const fields = new Set(issues.map(({ index, field }) => `/correctAnswer/${index}/${field}`));
   const details = [
     `Study: ${config.studyMetadata.title}`,
     ...(blockId ? [`Block: ${blockId}`] : []),
-    ...issues.flatMap(({ index, token }) => {
-      const authoredId = base && config.baseComponents?.[base]?.correctAnswer?.[index]?.id;
-      return [
-        ...(authoredId ? [`Response: ${authoredId}`] : []),
-        `Config field: ${path}/correctAnswer/${index}/answer`,
-        `Unresolved parameter: ${token}`,
-      ];
-    }),
-    `Available parameter names: ${[...parameterNames].sort().join(', ') || '(none)'}`,
+    ...Array.from(fields, (path) => `Grading rule field: ${path}`),
   ].join('\n');
   const email = config.uiConfig.contactEmail;
   return (
@@ -40,7 +26,7 @@ export function NumericalAnswerError({
         <Title order={1}>This study can’t continue</Title>
         <Text>
           The study couldn’t load the grading instructions for this trial.
-          You didn’t do anything wrong, and this trial hasn’t been scored.
+          You didn’t do anything wrong.
         </Text>
         <Text>
           Please send the details below to the study team

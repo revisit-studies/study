@@ -15,7 +15,7 @@ for (const baseName of ['training', 'phase__training']) {
           uiConfig: { ...config.uiConfig, contactEmail: 'team@example.org' },
           factors: {
             mapping: ['private-assignment'],
-            arm: [{ expected: '{{missing}}' }],
+            arm: [{ expected: '{{private-arm}}' }],
           },
           betweenSubjects: ['arm'],
           components: {},
@@ -24,7 +24,10 @@ for (const baseName of ['training', 'phase__training']) {
             [baseName]: {
               type: 'questionnaire',
               response: [{ id: 'estimate-{{mapping}}', type: 'numerical', prompt: 'Enter your estimate' }],
-              correctAnswer: [{ id: 'estimate-{{mapping}}', answer: '{{expected}}' }],
+              correctAnswer: [{
+                id: 'estimate-{{mapping}}',
+                ...(ambiguous ? { acceptableAnswers: ['{{expected}}'] } : { answer: '{{expected}}' }),
+              }],
             },
           },
           sequence: {
@@ -42,10 +45,7 @@ for (const baseName of ['training', 'phase__training']) {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe([
       'Study: Grading test',
       'Block: trainingBlock',
-      ...(ambiguous ? [] : ['Response: estimate-{{mapping}}']),
-      `Config field: ${ambiguous ? '' : '/baseComponents/training'}/correctAnswer/0/answer`,
-      'Unresolved parameter: {{missing}}',
-      'Available parameter names: arm, expected, mapping',
+      `Grading rule field: /correctAnswer/0/${ambiguous ? 'acceptableAnswers/0' : 'answer'}`,
     ].join('\n'));
   });
 }

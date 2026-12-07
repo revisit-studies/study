@@ -2443,6 +2443,7 @@ export type ParserErrorWarning = {
 export type ParsedConfig<T> = T & {
   errors: ParserErrorWarning[]
   warnings: ParserErrorWarning[]
+  gradingWarnings?: ParserErrorWarning[]
 }
 
 /**

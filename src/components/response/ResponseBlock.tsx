@@ -44,7 +44,7 @@ import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
-  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
+  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
   AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
 } from '../../utils/correctAnswer';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
@@ -672,22 +672,30 @@ export function ResponseBlock({
       });
     const scores: Record<string, number> = {};
     const scoringErrors: string[] = [];
-    applicableCorrectAnswers.forEach((answer) => {
+    for (const answer of applicableCorrectAnswers) {
       const response = allResponsesWithDefaults.find((r) => r.id === answer.id);
       if (response?.path && isResponseAnsweredForScoring(response, allAnswers[answer.id], allAnswers)) {
-        const score = scoreResponseAnswer(
+        const { score, unresolvedNumericalFallback } = scoreResponseAnswerWithStatus(
           allAnswers[answer.id],
           answer,
           response,
           allAnswers,
         );
+        if (unresolvedNumericalFallback) {
+          showNotification({
+            title: 'Unable to Check Answer',
+            message: 'The grading rule for this trial has an unresolved parameter. Please contact the study administrator.',
+            color: 'red',
+          });
+          return;
+        }
         if (score === null) {
           scoringErrors.push(response.id);
         } else if (hasResponseScorer(response)) {
           scores[answer.id] = score;
         }
       }
-    });
+    }
     if (scoringErrors.length > 0) {
       showNotification({
         title: 'Unable to Check Answer',

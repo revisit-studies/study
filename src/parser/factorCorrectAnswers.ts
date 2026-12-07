@@ -1,5 +1,6 @@
 import { IndividualComponent, ParserErrorWarning } from './types';
-import { addFactorError, fillTemplate, PARAMETER_TOKENS } from './libraryParser';
+import { addFactorWarning, fillTemplate } from './libraryParser';
+import { getNumericalAnswerFields, PARAMETER_TOKENS } from './answerTemplates';
 import { hasResponseScorer, isResponseScorerUnavailable } from '../utils/correctAnswer';
 
 /** Without a deferred assignment, the answer has already had its final substitution pass. */
@@ -12,14 +13,19 @@ export function unresolvedNumericalAnswers(
     ...component.parameters,
     ...Object.fromEntries(Array.from(participantParameterNames, (name) => [name, 0])),
   };
-  return (component.correctAnswer ?? []).flatMap(({ id, answer }, index) => {
-    if (typeof answer !== 'string') return [];
+  return (component.correctAnswer ?? []).flatMap((rule, index) => {
+    const { id } = rule;
     const response = component.response.find((candidate) => candidate.id === id);
     if (response?.type !== 'numerical' || hasResponseScorer(response) || isResponseScorerUnavailable(response)) return [];
 
-    const finalAnswer = parameters ? fillTemplate(answer, parameters) : answer;
-    const tokens = new Map(Array.from(finalAnswer.matchAll(PARAMETER_TOKENS), ([token, key]) => [key, token]));
-    return Array.from(tokens.values(), (token) => ({ id, index, token }));
+    return getNumericalAnswerFields(rule).flatMap(({ field, value }) => {
+      if (typeof value !== 'string') return [];
+      const finalAnswer = parameters ? fillTemplate(value, parameters) : value;
+      const tokens = new Map(Array.from(finalAnswer.matchAll(PARAMETER_TOKENS), ([token, key]) => [key, token]));
+      return Array.from(tokens.values(), (token) => ({
+        id, index, field, token,
+      }));
+    });
   });
 }
 
@@ -28,9 +34,11 @@ export function validateFactorCorrectAnswers(
   baseComponent: string,
   blockId: string,
   participantParameterNames: ReadonlySet<string>,
-  errors: ParserErrorWarning[],
+  warnings: ParserErrorWarning[],
 ) {
-  unresolvedNumericalAnswers(component, participantParameterNames).forEach(({ id, index, token }) => {
+  unresolvedNumericalAnswers(component, participantParameterNames).forEach(({
+    id, index, field, token,
+  }) => {
     const localParameterNames = Object.entries(component.parameters ?? {})
       .filter(([, value]) => value !== undefined && value !== null)
       .map(([name]) => name);
@@ -43,10 +51,10 @@ export function validateFactorCorrectAnswers(
       action = `Use an available parameter name (${available.join(', ')}) or supply a numeric answer`;
     }
     const basePath = baseComponent.replace(/~/g, '~0').replace(/\//g, '~1');
-    addFactorError(
-      errors,
+    addFactorWarning(
+      warnings,
       `Factor block "${blockId}" cannot resolve "${token}" in the correct answer for numerical response "${id}"`,
-      `/baseComponents/${basePath}/correctAnswer/${index}/answer`,
+      `/baseComponents/${basePath}/correctAnswer/${index}/${field}`,
       action,
     );
   });

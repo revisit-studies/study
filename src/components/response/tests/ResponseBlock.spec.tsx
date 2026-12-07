@@ -8,6 +8,7 @@ import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import * as FeedbackAlertModule from '../FeedbackAlert';
+import type * as CustomResponseModules from '../customResponseModules';
 import type { IndividualComponent, StudyConfig } from '../../../parser/types';
 import type { CheckAnswerState, Sequence, StoredAnswer } from '../../../store/types';
 import type { REVISIT_MODE } from '../../../storage/engines/types';
@@ -174,11 +175,15 @@ vi.mock('../utils', () => ({
   usesStandaloneDontKnowField: vi.fn(() => false),
 }));
 
-vi.mock('../customResponseModules', async (importOriginal) => ({
-  ...await importOriginal(),
-  getCustomResponseModule: vi.fn(() => mockCustomResponseModule.value),
-  getCustomResponseModuleLoadError: vi.fn(() => null),
-}));
+vi.mock('../customResponseModules', async (importOriginal) => {
+  const original = await importOriginal<typeof CustomResponseModules>();
+  return {
+    ...original,
+    getCustomResponseModule: vi.fn(() => mockCustomResponseModule.value),
+    getCustomResponseModuleLoadError: vi.fn(() => null),
+    getResponseCodeModule: (path: string) => (path === 'fallback.response.ts' ? mockCustomResponseModule.value : original.getResponseCodeModule(path)),
+  };
+});
 
 vi.mock('../ResponseSwitcher', () => ({
   ResponseSwitcher: ({
@@ -1112,6 +1117,28 @@ describe('ResponseBlock onCheckAnswer', () => {
     expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: true, scores: { customScore: 1 } });
     expect(findButton(container, 'Next')).toHaveProperty('disabled', false);
     mockCustomResponseModule.value = null;
+  });
+
+  test('does not use a training attempt when a numerical scorer falls back to an unresolved rule', async () => {
+    mockAnswerField.values = { q1: 20 };
+    mockCustomResponseModule.value = {
+      default: () => null,
+      score: () => null,
+    };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Estimate', path: 'fallback.response.ts',
+      }],
+      correctAnswer: [{ id: 'q1', answer: '{{trainProp}}' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(mockSaveAnswers).not.toHaveBeenCalled();
   });
 
   test('does not pass Check Answer when a required scorer returns no grade', async () => {

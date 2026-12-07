@@ -827,6 +827,7 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     category: 'invalid-config',
   }));
   let warnings: ParserErrorWarning[] = [];
+  const gradingWarnings: ParserErrorWarning[] = [];
 
   // We can only run our custom validator if the schema validation passes
   if (validatedData && data) {
@@ -850,7 +851,8 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     data.sequence = expandLibrarySequences(data.sequence, importedLibrariesData, errors);
     const participantParameterNames = validateBetweenSubjects(data, warnings, errors);
     const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings, (component, base, block) => {
-      validateFactorCorrectAnswers(component, base, block, participantParameterNames, errors);
+      // Keep historical sessions loadable. The route guard blocks affected live trials.
+      validateFactorCorrectAnswers(component, base, block, participantParameterNames, gradingWarnings);
     });
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
@@ -867,5 +869,8 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     }];
   }
 
-  return { ...data as StudyConfig, errors, warnings };
+  const config: ParsedConfig<StudyConfig> = { ...data as StudyConfig, errors, warnings };
+  // Diagnostics from this check must not change the stored config or its hash.
+  if (gradingWarnings.length) Object.defineProperty(config, 'gradingWarnings', { value: gradingWarnings });
+  return config;
 }

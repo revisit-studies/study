@@ -3616,7 +3616,9 @@ describe('factor parameters in numerical correct answers', () => {
   test('reports the missing factor name once at the authored answer', async () => {
     const parsed = await parseStudyConfig(JSON.stringify(makeConfig('{{ trainProp }}')));
 
-    expect(parsed.errors).toEqual([expect.objectContaining({
+    expect(parsed.errors).toEqual([]);
+    expect(JSON.parse(JSON.stringify(parsed))).not.toHaveProperty('gradingWarnings');
+    expect(parsed.gradingWarnings).toEqual([expect.objectContaining({
       instancePath: '/baseComponents/training/correctAnswer/0/answer',
       message: expect.stringMatching(/trainingBlock.*\{\{ trainProp \}\}.*trainingProp/),
       params: { action: expect.stringContaining('mapping, taskid, value') },
@@ -3628,9 +3630,43 @@ describe('factor parameters in numerical correct answers', () => {
     ['{{value}}.{{missing}}0{{other}}{{missing}}', ['missing', 'other']],
   ] as const)('reports each unresolved parameter in %s', async (answer, names) => {
     const parsed = await parseStudyConfig(JSON.stringify(makeConfig(answer)));
-    expect(parsed.errors.map((error) => error.message)).toEqual(
+    expect(parsed.gradingWarnings?.map((warning) => warning.message)).toEqual(
       names.map((name) => expect.stringContaining(`"{{${name}}}"`)),
     );
+  });
+
+  test('reports the unresolved alternative at its own field and preserves valid alternatives', async () => {
+    const config = makeConfig('{{value}}');
+    config.baseComponents!.training.correctAnswer = [{
+      id: 'trainingProp', acceptableAnswers: ['{{value}}', '{{missing}}'],
+    }];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.gradingWarnings).toEqual([expect.objectContaining({
+      instancePath: '/baseComponents/training/correctAnswer/0/acceptableAnswers/1',
+      message: expect.stringContaining('{{missing}}'),
+    })]);
+    const trial = Object.values(materializeParticipantConfig(parsed, {}).components)[0];
+    if ('baseComponent' in trial) throw new Error('Expected a materialized trial');
+    expect(unresolvedNumericalAnswers(trial)).toEqual([{
+      id: 'trainingProp', index: 0, field: 'acceptableAnswers/1', token: '{{missing}}',
+    }]);
+    expect(scoreResponseAnswer(20, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
+  });
+
+  test('does not require a preferred answer when numeric bounds determine the grade', async () => {
+    const config = makeConfig('{{missing}}');
+    config.baseComponents!.training.correctAnswer![0].acceptableLow = 10;
+    config.baseComponents!.training.correctAnswer![0].acceptableHigh = 20;
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.gradingWarnings).toBeUndefined();
+    const trial = Object.values(materializeParticipantConfig(parsed, {}).components)[0];
+    if ('baseComponent' in trial) throw new Error('Expected a materialized trial');
+    expect(unresolvedNumericalAnswers(trial)).toEqual([]);
+    expect(scoreResponseAnswer(15, trial.correctAnswer?.[0], trial.response?.[0])).toBe(1);
   });
 
   test('grades a number assembled from multiple parameter tokens', async () => {
@@ -3659,11 +3695,12 @@ describe('factor parameters in numerical correct answers', () => {
     });
   });
 
-  test('rejects a local numerical answer that still references itself after the final pass', async () => {
+  test('warns about a local numerical answer that still references itself after the final pass', async () => {
     const config = makeConfig('{{expected}}');
     config.baseComponents!.training.parameters = { expected: '{{expected}}' };
     const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors).toEqual([expect.objectContaining({
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.gradingWarnings).toEqual([expect.objectContaining({
       instancePath: '/baseComponents/training/correctAnswer/0/answer',
       message: expect.stringContaining('{{expected}}'),
       params: { action: 'Set parameter "expected" to a concrete numeric value or supply a numeric answer' },
@@ -3682,7 +3719,9 @@ describe('factor parameters in numerical correct answers', () => {
       if ('baseComponent' in trial) throw new Error('Expected a materialized trial');
       return unresolvedNumericalAnswers(trial);
     });
-    expect(issues).toEqual([[], [{ id: 'trainingProp', index: 0, token: '{{expected}}' }]]);
+    expect(issues).toEqual([[], [{
+      id: 'trainingProp', index: 0, field: 'answer', token: '{{expected}}',
+    }]]);
   });
 
   test('allows a local token that resolves during participant materialization', async () => {
@@ -3740,7 +3779,8 @@ describe('factor parameters in numerical correct answers', () => {
     const config = makeConfig('{{missing}}');
     config.baseComponents!.training.response![0].path = 'test-response-functions/assets/EvenNumber.response.ts';
     const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors).toEqual([expect.objectContaining({
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.gradingWarnings).toEqual([expect.objectContaining({
       instancePath: '/baseComponents/training/correctAnswer/0/answer',
       message: expect.stringContaining('{{missing}}'),
     })]);

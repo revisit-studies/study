@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import isEqual from 'lodash.isequal';
 import merge from 'lodash.merge';
+import { PARAMETER_TOKENS } from './answerTemplates';
 import librarySchema from './LibraryConfigSchema.json';
 import studySchema from './StudyConfigSchema.json';
 import {
@@ -107,7 +108,6 @@ function namespaceLibrarySequenceComponents(sequence: StudyConfig['sequence'], l
   };
 }
 
-export const PARAMETER_TOKENS = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
 const EXACT_PARAMETER_TOKEN = /^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/;
 
 // Replace {{parameter}} tokens in a single string.
@@ -243,32 +243,32 @@ function isRepeatedFactorValues(value: FactorConditionValue): value is RepeatedF
     && value.type === 'repeated-factor-values';
 }
 
-export function addFactorError(
+function addFactorError(
   errors: ParserErrorWarning[],
   message: string,
   instancePath = '/factors/',
-  action = 'Check the factor definition and its references',
 ) {
   if (!errors.some((error) => error.instancePath === instancePath && error.message === message)) {
     errors.push({
       message,
       instancePath,
-      params: { action },
+      params: { action: 'Check the factor definition and its references' },
       category: 'sequence-validation',
     });
   }
 }
 
-function addFactorWarning(
+export function addFactorWarning(
   warnings: ParserErrorWarning[],
   message: string,
   instancePath = '/factors/',
+  action = 'Check the factor definition and its references',
 ) {
   if (!warnings.some((warning) => warning.instancePath === instancePath && warning.message === message)) {
     warnings.push({
       message,
       instancePath,
-      params: { action: 'Check the factor definition and its references' },
+      params: { action },
       category: 'sequence-validation',
     });
   }

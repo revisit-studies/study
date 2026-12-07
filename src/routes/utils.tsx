@@ -75,8 +75,7 @@ export function useCurrentComponent(): string {
     if (typeof currentStep !== 'number' || currentComponent) return undefined;
     const funcName = flatSequence[currentStep];
     const index = funcIndex ? decryptIndex(funcIndex) : 0;
-    return Object.entries(_answers).find(([key, answer]) => key.startsWith(`${funcName}_${currentStep}_`)
-      && key.endsWith(`_${index}`)
+    return Object.entries(_answers).find(([key, answer]) => key === `${funcName}_${currentStep}_${answer.componentName}_${index}`
       && typeof answer.componentName === 'string'
       && answer.componentName.length > 0
       && Boolean(getComponent(answer.componentName, studyConfig)))?.[1].componentName;

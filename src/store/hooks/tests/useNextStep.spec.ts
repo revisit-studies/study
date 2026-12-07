@@ -10,6 +10,7 @@ import { makeStudyConfig } from '../../../tests/utils';
 import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../useNextStep.utils';
 import { useNextStep } from '../useNextStep';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
+import { showNotification } from '../../../utils/notifications';
 
 // ── mutable state ────────────────────────────────────────────────────────────
 
@@ -44,6 +45,8 @@ const mockSetMatrixAnswersRadio = vi.fn((payload) => ({ type: 'setMatrixAnswersR
 const mockSetRankingAnswers = vi.fn((payload) => ({ type: 'setRankingAnswers', payload }));
 
 // ── module mocks ─────────────────────────────────────────────────────────────
+
+vi.mock('../../../utils/notifications', () => ({ showNotification: vi.fn() }));
 
 vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
@@ -432,6 +435,31 @@ describe('useNextStep', () => {
       correct: false,
       responses: { scored: false },
     });
+  });
+
+  test('blocks submission when a numerical scorer falls back to an unresolved rule', async () => {
+    mockTrialValidation = {
+      trial1_0: {
+        aboveStimulus: { valid: true, values: {} },
+        belowStimulus: { valid: true, values: { q1: 20 } },
+        sidebar: { valid: true, values: {} },
+        stimulus: { valid: true, values: {} },
+        provenanceGraph: {
+          aboveStimulus: undefined, belowStimulus: undefined, sidebar: undefined, stimulus: undefined,
+        },
+      },
+    };
+    // The selection scorer delegates to built-in matching for non-array values.
+    const response: Response = {
+      id: 'q1', type: 'numerical', prompt: 'Answer', path: 'test-response-functions/assets/SelectionScore.response.ts',
+    };
+    const { result } = renderHook(() => useNextStep([response], [{ id: 'q1', answer: '{{trainProp}}' }]));
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(showNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Grade Answer' }));
+    expect(mockSaveAnswers).not.toHaveBeenCalled();
+    expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   test('goToNextStep persists standalone scorer results without a correct answer', async () => {

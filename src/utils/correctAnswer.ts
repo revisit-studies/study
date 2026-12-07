@@ -4,6 +4,7 @@ import { parseStringOptionValue } from './stringOptions';
 import {
   Answer, JsonValue, MatrixCheckboxResponse, Response, StoredAnswer,
 } from '../parser/types';
+import { getNumericalAnswerFields, PARAMETER_TOKENS } from '../parser/answerTemplates';
 import type { CheckAnswerState } from '../store/types';
 import { getCustomResponseModule, getResponseCodeModule } from '../components/response/customResponseModules';
 import { isResponseAnswered, isResponseDontKnowSelected } from './responseValue';
@@ -292,7 +293,7 @@ export function responseAnswerIsCorrect(
   return compareResponseValues(responseUserAnswer, responseCorrectAnswer, 'equals');
 }
 
-export type ResponseAnswerScoreResult = { score: number | null; error: boolean };
+export type ResponseAnswerScoreResult = { score: number | null; error: boolean; unresolvedNumericalFallback?: true };
 
 /** Return a score and distinguish a valid ungraded result from a failed scoring configuration. */
 export function scoreResponseAnswerWithStatus(
@@ -369,6 +370,10 @@ export function scoreResponseAnswerWithStatus(
 
   if (!correctAnswer) {
     return { score: null, error: false };
+  }
+  if (scoreFunction && response?.type === 'numerical' && getNumericalAnswerFields(correctAnswer)
+    .some((field) => typeof field.value === 'string' && field.value.search(PARAMETER_TOKENS) !== -1)) {
+    return { score: null, error: true, unresolvedNumericalFallback: true };
   }
 
   return {

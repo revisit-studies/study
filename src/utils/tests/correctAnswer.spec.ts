@@ -57,6 +57,22 @@ describe('correctAnswer utilities', () => {
     expect(componentAnswersAreCorrect({ q: 10 }, [answer], [response])).toBe(true);
   });
 
+  test('checks only the built-in numerical fields when a scorer delegates', () => {
+    const numerical: Response = { id: 'q', type: 'numerical', prompt: '' };
+    const delegates: Response = { ...numerical, path: 'test-response-functions/assets/SelectionScore.response.ts' };
+    const scores: Response = { ...numerical, path: 'test-response-functions/assets/GameScore.ts' };
+    const unresolved = { id: 'q', answer: '{{trainProp}}' };
+
+    expect(scoreResponseAnswerWithStatus(10, unresolved, delegates)).toEqual({
+      score: null, error: true, unresolvedNumericalFallback: true,
+    });
+    expect(scoreResponseAnswerWithStatus(10, { id: 'q', acceptableAnswers: ['{{trainProp}}'] }, delegates)).toEqual({
+      score: null, error: true, unresolvedNumericalFallback: true,
+    });
+    expect(scoreResponseAnswerWithStatus(10, { ...unresolved, acceptableHigh: 12 }, delegates)).toEqual({ score: 1, error: false });
+    expect(scoreResponseAnswerWithStatus(10, unresolved, scores)).toEqual({ score: 1, error: false });
+  });
+
   test('ordinary scoring preserves accepted answers, case rules, bounds, and matrix row order', () => {
     const textResponse: Response = { id: 'q', type: 'shortText', prompt: '' };
     const textAnswer: Answer = { id: 'q', acceptableAnswers: ['USA'], caseSensitive: false };
