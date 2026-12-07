@@ -43,7 +43,7 @@ export function useRecording() {
   const studyConfig = useStudyConfig();
 
   const {
-    recordScreenFPS, recordAudio, requireEntireScreen, allowUnverifiedEntireScreen,
+    recordScreenFPS, recordAudio, requireEntireScreen,
   } = studyConfig.uiConfig;
 
   const recordVideoRef = useRef<HTMLVideoElement>(null);
@@ -121,11 +121,11 @@ export function useRecording() {
     if (!requireEntireScreen || videoTrack?.readyState !== 'live') return undefined;
     const { displaySurface } = videoTrack.getSettings();
     if (displaySurface === 'monitor') return 'browser-verified';
-    if (displaySurface === undefined && allowUnverifiedEntireScreen && entireScreenConfirmation === 'participant-confirmed') {
+    if (displaySurface === undefined && entireScreenConfirmation === 'participant-confirmed') {
       return 'participant-confirmed';
     }
     return undefined;
-  }, [allowUnverifiedEntireScreen, entireScreenConfirmation, requireEntireScreen]);
+  }, [entireScreenConfirmation, requireEntireScreen]);
   const hasActiveScreenCapture = useCallback(() => (
     isScreenCapturing && !isStartingCapture.current && screenMediaStream.current?.getVideoTracks()[0]?.readyState === 'live'
     && (!requireEntireScreen || !!getEntireScreenVerification())
@@ -143,9 +143,7 @@ export function useRecording() {
   }, [entireScreenConfirmation]);
   const entireScreenConfirmationPending = entireScreenConfirmation === 'pending';
   const entireScreenCompatibilityMessage = requireEntireScreen && !navigator.mediaDevices?.getSupportedConstraints?.().displaySurface
-    ? allowUnverifiedEntireScreen
-      ? 'You may need to confirm your entire monitor in the preview after sharing.'
-      : 'This browser cannot verify an entire monitor. Open this study in a browser that supports whole-monitor verification, such as Chrome.'
+    ? 'This browser cannot verify that you are sharing an entire monitor. Make sure you choose an entire monitor, not a window or tab, then confirm it in the preview.'
     : null;
   const hasVisitRecording = useCallback(
     () => currentTrialName.current === identifier && !!currentMediaRecorder.current,
@@ -564,13 +562,11 @@ export function useRecording() {
         const track = screenStream?.getVideoTracks()[0];
         const surface = track?.getSettings().displaySurface;
         const live = track?.readyState === 'live';
-        needsEntireScreenConfirmation = surface === undefined && !!allowUnverifiedEntireScreen;
+        needsEntireScreenConfirmation = surface === undefined;
         if (!live || (surface !== 'monitor' && !needsEntireScreenConfirmation)) {
           stopAcquiredStreams();
           if (!live) {
             setRecordingError('Screen sharing has stopped. Please share an entire monitor again.');
-          } else if (!surface) {
-            setRecordingError('This browser cannot verify that you shared an entire monitor. Please try a browser that supports whole-monitor verification.');
           } else {
             setRecordingError('Please share an entire monitor. A tab or window cannot be used for this study.');
           }
@@ -653,7 +649,7 @@ export function useRecording() {
       }
       document.title = pageTitle;
     }
-  }, [allowUnverifiedEntireScreen, currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, stopScreenCapture]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, stopScreenCapture]);
 
   useEffect(() => {
     const video = recordVideoRef.current;

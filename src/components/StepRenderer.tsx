@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, Text,
+  ActionIcon, AppShell, Button, Flex, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -53,6 +53,7 @@ export function StepRenderer() {
   const isAnalysis = useIsAnalysis();
   const startupInteractionBlocked = useStartupInteractionBlocked();
   const studyConfig = useStudyConfig();
+  const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
 
   const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
@@ -406,7 +407,7 @@ export function StepRenderer() {
                 {studyConfig.uiConfig.logoPath && (
                   <img
                     alt="Study logo"
-                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath)}
+                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath, studyColorMode)}
                     style={{ height: 40, maxWidth: 120, objectFit: 'contain' }}
                   />
                 )}
