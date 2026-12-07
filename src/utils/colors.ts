@@ -1,4 +1,4 @@
-import type { CSSVariablesResolver } from '@mantine/core';
+import { darken, type CSSVariablesResolver } from '@mantine/core';
 import type { ParticipantStatus } from '../storage/participantStatus';
 
 export const participantColors = {
@@ -11,12 +11,13 @@ export const participantColors = {
 
 // Mantine's text and icon tokens are shared by its color props and our SVGs.
 // Leave the underlying palette intact for fills, categorical data and study stimuli.
-export const appColorVariables: CSSVariablesResolver = () => {
+export const appColorVariables: CSSVariablesResolver = (theme) => {
   const light: Record<string, string> = { '--mantine-color-dimmed': 'var(--mantine-color-gray-7)' };
   const dark: Record<string, string> = { '--mantine-color-dimmed': 'var(--mantine-color-dark-1)' };
   for (const color of Object.values(participantColors)) {
     const token = `--mantine-color-${color}-text`;
-    light[token] = `color-mix(in srgb, var(--mantine-color-${color}-9) 72%, black)`;
+    // html2canvas cannot parse the color(srgb ...) produced by CSS color-mix.
+    light[token] = darken(theme.colors[color][9], 0.28);
     dark[token] = `var(--mantine-color-${color}-3)`;
   }
   return { variables: {}, light, dark };
