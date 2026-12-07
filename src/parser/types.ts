@@ -359,10 +359,8 @@ export interface UIConfig {
   clickToRecord?: boolean;
   /** Record the screen by default. Individual components can override this setting. Defaults to false. Include $screen-recording.components.screenRecordingPermission for a dedicated setup step. Otherwise, the first screen-recorded task prompts participants to share. */
   recordScreen?: boolean;
-  /** Require an entire-monitor share for recorded tasks. Requires recordScreen: true. Defaults to false. */
+  /** Require an entire-monitor share for recorded tasks. When the browser does not report the capture source type, participants confirm their share in the preview. Use studyRules.browsers.allowed to restrict which browsers can participate. Requires recordScreen: true. Defaults to false. */
   requireEntireScreen?: boolean;
-  /** Let participants confirm an entire-monitor share when their browser does not report the capture source type. Requires requireEntireScreen: true. Defaults to false. */
-  allowUnverifiedEntireScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If true, will record webcam video on all components unless deactivated on individual components. Defaults to false. Studies using webcam without screen capture should include the webcam permission component before any recorded component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
   /** Desired fps for recording screen. If possible, this value will be used, but if it's not possible, the user agent will use the closest possible match. */
