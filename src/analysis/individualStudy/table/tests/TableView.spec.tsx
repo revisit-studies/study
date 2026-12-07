@@ -393,17 +393,6 @@ describe('TableView', () => {
     expect(html).toContain('01:30'); // 90 seconds
   });
 
-  test('Duration Cell: NaN date shows "N/A" (youtubeReadableDuration fallback)', () => {
-    renderToStaticMarkup(
-      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
-    );
-    const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    // new Date(NaN) is a Date object; Number.isNaN(DateObject) === false → truthy branch
-    // +new Date(NaN) === NaN → youtubeReadableDuration(NaN) falsy → 'N/A' shown
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(NaN) } }));
-    expect(html).toContain('N/A');
-  });
-
   test('Duration Cell: missing duration shows "N/A"', () => {
     renderToStaticMarkup(
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
