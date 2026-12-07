@@ -123,8 +123,10 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <Button type="button" onClick={isWebcamCapturing ? stopScreenCapture : startWebcamCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
             {isWebcamCapturing ? 'Stop Recording' : 'Start Recording'}
           </Button>
-          {error && <Text role="alert" c="red" my="md">{error}</Text>}
-          {audioRecordingError && <Text role="alert" c="red" my="md">{audioRecordingError}</Text>}
+          <div role="alert">
+            {error && <Text c="red" my="md">{error}</Text>}
+            {audioRecordingError && <Text c="red" my="md">{audioRecordingError}</Text>}
+          </div>
         </li>
         <li>
           <strong>Confirm your webcam preview</strong>

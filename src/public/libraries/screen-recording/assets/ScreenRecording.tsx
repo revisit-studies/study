@@ -136,8 +136,10 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" my="sm">
             {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
-          {screenRecordingError && <Text role="alert" c="red" my="md">{screenRecordingError}</Text>}
-          {audioRecordingError && <Text role="alert" c="red" my="md">{audioRecordingError}</Text>}
+          <div role="alert">
+            {screenRecordingError && <Text c="red" my="md">{screenRecordingError}</Text>}
+            {audioRecordingError && <Text c="red" my="md">{audioRecordingError}</Text>}
+          </div>
           {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}
         </li>
         <li>

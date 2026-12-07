@@ -471,8 +471,10 @@ export function StepRenderer() {
                             <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
                           </>
                         ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
-                        {screenRecording.screenRecordingError && <Text role="alert" c="red" my="md">{screenRecording.screenRecordingError}</Text>}
-                        {screenRecording.audioRecordingError && <Text role="alert" c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        <div role="alert">
+                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        </div>
                       </div>
                     )}
                   </div>

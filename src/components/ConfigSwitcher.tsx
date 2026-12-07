@@ -135,7 +135,7 @@ function CardIssueBadge({ issues, type }: { issues: ParsedConfig<StudyConfig>['w
         <Badge
           component="button"
           type="button"
-          color={type === 'error' ? 'red.9' : 'yellow'}
+          color={type === 'error' ? 'red.9' : 'orange.6'}
           variant="filled"
           autoContrast
           size="sm"

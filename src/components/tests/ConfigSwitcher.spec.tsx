@@ -423,6 +423,7 @@ describe('ConfigSwitcher', () => {
     expect(view.getByTestId('status-badges')).toBeDefined();
     expect(view.getByTestId('status-badges').getAttribute('data-show-timeout-statuses')).toBe('true');
     expect(view.queryByTestId('error-loading-config')).toBeNull();
+    expect(view.getByRole('button', { name: 'Show 1 warning' }).getAttribute('style')).toContain('--mantine-color-orange-6');
     fireEvent.click(view.getByRole('button', { name: 'Show 1 warning' }));
     expect(await view.findByTestId('error-loading-config')).toBeDefined();
     expect(view.getByText(/^(Collecting Data|Ready to Collect Data|Data Collection Disabled)$/)).toBeDefined();

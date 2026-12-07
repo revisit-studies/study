@@ -57,15 +57,15 @@ describe('ScreenRecordingPermission', () => {
     vi.unstubAllGlobals();
   });
 
-  test('shows permission errors in the same theme red as the study header', () => {
+  test('announces permission errors in one alert region using the header error color', () => {
     render(
       <MantineProvider>
         <ScreenRecordingPermission {...stimulusProps} />
       </MantineProvider>,
     );
 
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts.map((alert) => alert.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
-    alerts.forEach((alert) => expect(alert.style.color).toBe('var(--mantine-color-red-text)'));
+    const lines = Array.from(screen.getByRole('alert').children) as HTMLElement[];
+    expect(lines.map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
+    lines.forEach((line) => expect(line.style.color).toBe('var(--mantine-color-red-text)'));
   });
 });
