@@ -46,7 +46,7 @@ async function disableDevelopmentMode(page: Page, id: string) {
   await expect(developmentMode).not.toBeChecked();
 }
 
-test('requires a verified monitor, blocks on reload, and preserves an interrupted recording', async ({ page }) => {
+test('rejects a window share, blocks on reload, and preserves an interrupted recording', async ({ page }) => {
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
@@ -56,11 +56,6 @@ test('requires a verified monitor, blocks on reload, and preserves an interrupte
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'window'));
   await share.click();
   await expect(page.getByRole('main').getByText(/a tab or window cannot be used/i)).toBeVisible();
-  await expect(continueButton).toBeDisabled();
-
-  await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'unknown'));
-  await share.click();
-  await expect(page.getByRole('main').getByText(/browser cannot verify/i)).toBeVisible();
   await expect(continueButton).toBeDisabled();
 
   await page.evaluate(() => sessionStorage.removeItem('test-display-surface'));
@@ -144,11 +139,6 @@ test('prompts on the first recorded task when the assigned sequence has no permi
 });
 
 test('requires confirmation for each unverified share and saves the confirmation with the recording', async ({ page }) => {
-  await page.route(`**/${studyId}/config.json`, async (route) => {
-    const config = await (await route.fetch()).json();
-    config.uiConfig.allowUnverifiedEntireScreen = true;
-    await route.fulfill({ json: config });
-  });
   await page.addInitScript(() => {
     const getSupportedConstraints = navigator.mediaDevices.getSupportedConstraints.bind(navigator.mediaDevices);
     navigator.mediaDevices.getSupportedConstraints = () => ({ ...getSupportedConstraints(), displaySurface: undefined });
@@ -161,7 +151,7 @@ test('requires confirmation for each unverified share and saves the confirmation
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
   const answer = page.getByRole('textbox', { name: 'Answer:' });
   await advanceStudyStep(page, undefined, share);
-  await expect(page.getByText(/may need to confirm your entire monitor/i)).toBeVisible();
+  await expect(page.getByText(/cannot verify that you are sharing an entire monitor\. Make sure you choose an entire monitor/i)).toBeVisible();
 
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'unknown'));
   await share.click();

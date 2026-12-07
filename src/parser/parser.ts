@@ -831,6 +831,15 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   return { errors, warnings };
 }
 
+function validateStudyConfig(data: StudyConfig | undefined): boolean {
+  // Older configs can still carry the retired opt-in flag.
+  const uiConfig = data?.uiConfig as (StudyConfig['uiConfig'] & { allowUnverifiedEntireScreen?: boolean }) | undefined;
+  if (typeof uiConfig?.allowUnverifiedEntireScreen === 'boolean') {
+    delete uiConfig.allowUnverifiedEntireScreen;
+  }
+  return studyValidate(data) as boolean;
+}
+
 export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<StudyConfig>> {
   let validatedData = false;
   let data: StudyConfig | undefined;
@@ -838,12 +847,12 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
   try {
     // Try JSON parse first
     data = JSON.parse(fileData);
-    validatedData = studyValidate(data) as boolean;
+    validatedData = validateStudyConfig(data);
   } catch {
     // Try yaml parse
     try {
       data = parseDocument(fileData).toJSON() as StudyConfig;
-      validatedData = studyValidate(data) as boolean;
+      validatedData = validateStudyConfig(data);
     } catch (e) {
       console.error('Error parsing study config file:', e);
       validatedData = false;
@@ -864,14 +873,6 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
       errors.push({
         message: 'requireEntireScreen requires uiConfig.recordScreen to be true',
         instancePath: '/uiConfig/requireEntireScreen',
-        params: {},
-        category: 'invalid-config',
-      });
-    }
-    if (data.uiConfig.allowUnverifiedEntireScreen && !data.uiConfig.requireEntireScreen) {
-      errors.push({
-        message: 'allowUnverifiedEntireScreen requires uiConfig.requireEntireScreen to be true',
-        instancePath: '/uiConfig/allowUnverifiedEntireScreen',
         params: {},
         category: 'invalid-config',
       });

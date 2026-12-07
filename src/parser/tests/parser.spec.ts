@@ -208,18 +208,15 @@ describe('Study and iframe color mode config parsing', () => {
     }));
   });
 
-  test.each([true, false])('allows participant confirmation only when requireEntireScreen is enabled (%s)', async (requireEntireScreen) => {
+  test.each([true, false])('ignores the retired participant confirmation flag (%s)', async (allowUnverifiedEntireScreen) => {
     const config = makeStudyConfig() as StudyConfig;
-    config.uiConfig = {
-      ...config.uiConfig, recordScreen: true, requireEntireScreen, allowUnverifiedEntireScreen: true,
+    const uiConfig = {
+      ...config.uiConfig, recordScreen: true, requireEntireScreen: true, allowUnverifiedEntireScreen,
     };
-    const result = await parseStudyConfig(JSON.stringify(config));
-    if (requireEntireScreen) {
-      expect(result.errors).toEqual([]);
-      expect(result.uiConfig.allowUnverifiedEntireScreen).toBe(true);
-    } else {
-      expect(result.errors).toContainEqual(expect.objectContaining({ instancePath: '/uiConfig/allowUnverifiedEntireScreen' }));
-    }
+    const result = await parseStudyConfig(JSON.stringify({ ...config, uiConfig }));
+    expect(result.errors).toEqual([]);
+    expect(result.uiConfig.requireEntireScreen).toBe(true);
+    expect(result.uiConfig).not.toHaveProperty('allowUnverifiedEntireScreen');
   });
 
   test('warns only when button auto-advance is enabled with multiple answerable questions', async () => {
