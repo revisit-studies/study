@@ -16,7 +16,6 @@ import {
 import { StudyConfig } from '../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../storage/types';
 import { ParticipantStatus, getParticipantDataStatus } from '../../../storage/participantStatus';
-import { StoredAnswer } from '../../../store/types';
 import { ParticipantRejectModal } from '../ParticipantRejectModal';
 import { participantName } from '../../../utils/participantName';
 import { AllTasksTimeline } from '../replay/AllTasksTimeline';
@@ -30,8 +29,10 @@ import { hasResponseScorer } from '../../../utils/correctAnswer';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
 import { DISTINCT_COLOR_PALETTE, participantColors, participantForeground } from '../../../utils/colors';
 import { ParticipantTimeoutModal } from '../ParticipantTimeoutModal';
+import { getParticipantDuration, getParticipantStartTime, timeColumnSorting } from './participantTimes';
 
-function formatDate(date: Date): JSX.Element {
+function formatDate(timestamp: number | undefined): JSX.Element {
+  const date = new Date(timestamp ?? NaN);
   if (date.valueOf() === 0 || Number.isNaN(date.valueOf())) {
     return <Text size="sm" c="dimmed">None</Text>;
   }
@@ -210,10 +211,11 @@ export function TableView({
         },
       ] : []),
       {
-        accessorFn: (row: ParticipantDataWithStatus) => new Date(Math.max(...Object.values<StoredAnswer>(row.answers).filter((data) => data.endTime > 0).map((s) => s.endTime)) - Math.min(...Object.values<StoredAnswer>(row.answers).filter((data) => data.startTime > 0).map((s) => s.startTime))),
+        accessorFn: (row: ParticipantDataWithStatus) => getParticipantDuration(row.answers),
         header: 'Duration',
         size: 120,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date> }) => (
+        ...timeColumnSorting,
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, number | undefined> }) => (
           <Badge
             variant="light"
             size="md"
@@ -221,16 +223,17 @@ export function TableView({
             leftSection={<IconHourglassEmpty width={18} height={18} style={{ paddingTop: 1 }} />}
             pb={1}
           >
-            {youtubeReadableDuration(+cell.getValue()) || 'N/A'}
+            {youtubeReadableDuration(cell.getValue() ?? NaN) || 'N/A'}
           </Badge>
         ),
 
       },
       {
-        accessorFn: (row: ParticipantDataWithStatus) => new Date(Math.min(...Object.values<StoredAnswer>(row.answers).filter((data) => data.startTime > 0).map((s) => s.startTime))),
+        accessorFn: (row: ParticipantDataWithStatus) => getParticipantStartTime(row.answers),
         header: 'Start Time',
         size: 150,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date> }) => (formatDate(cell.getValue() as Date)),
+        ...timeColumnSorting,
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, number | undefined> }) => formatDate(cell.getValue()),
       },
       {
         accessorFn: (row: ParticipantDataWithStatus) => Object.values(row.answers)

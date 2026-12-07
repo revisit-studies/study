@@ -380,18 +380,16 @@ describe('TableView', () => {
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(90_000) } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => 90_000 } }));
     expect(html).toContain('01:30'); // 90 seconds
   });
 
-  test('Duration Cell: NaN date shows "N/A" (youtubeReadableDuration fallback)', () => {
+  test('Duration Cell: missing duration shows "N/A"', () => {
     renderToStaticMarkup(
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    // new Date(NaN) is a Date object; Number.isNaN(DateObject) === false → truthy branch
-    // +new Date(NaN) === NaN → youtubeReadableDuration(NaN) falsy → 'N/A' shown
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(NaN) } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
     expect(html).toContain('N/A');
   });
 
@@ -402,7 +400,7 @@ describe('TableView', () => {
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(0) } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => 0 } }));
     expect(html).toContain('None');
   });
 
@@ -412,8 +410,26 @@ describe('TableView', () => {
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
     const d = new Date(2026, 0, 15, 10, 30);
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => d } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => d.getTime() } }));
     expect(html).toContain(d.toLocaleDateString([], { hour: '2-digit', minute: '2-digit' }));
+  });
+
+  test('Start Time Cell: missing start time shows "None"', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
+    expect(html).toContain('None');
+  });
+
+  test.each(['Start Time', 'Duration'])('%s column returns undefined for missing times and sorts them last', (header) => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === header)!;
+    expect(col.accessorFn!(makeParticipant({ answers: {} }))).toBeUndefined();
+    expect(col).toMatchObject({ sortingFn: 'basic', sortUndefined: 'last' });
   });
 
   // ── Correct Answers column ─────────────────────────────────────────────────
