@@ -20,7 +20,11 @@ vi.mock('@mantine/core', () => ({
       {children}
     </div>
   ),
-  Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+  Button: ({
+    children, onClick, color, variant,
+  }: { children: ReactNode; onClick?: () => void; color?: string; variant?: string }) => (
+    <button type="button" onClick={onClick} data-color={color} data-variant={variant}>{children}</button>
+  ),
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
@@ -71,6 +75,7 @@ describe('ConfigVersionWarningModal', () => {
     const html = renderToStaticMarkup(<ConfigVersionWarningModal />);
     expect(html).toContain('Study Configuration Has Changed');
     expect(html).toContain('data-color="orange"');
+    expect(html).toMatch(/<button type="button" data-variant="light">Next Participant<\/button>/);
   });
 
   test('does not show warning during analysis replay', () => {

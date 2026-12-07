@@ -139,7 +139,7 @@ export function DeviceWarning({
           </Text>
         )}
         {shouldRunDisplayCountdown && (
-          <Text size="md" ta="center" c="red">
+          <Text size="md" ta="center" c="orange">
             Please resize your browser window to the allowed range within
             {' '}
             {timeLeft}
