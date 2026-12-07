@@ -87,7 +87,7 @@ vi.mock('@mantine/core', () => ({
   Title: forwardRef<HTMLHeadingElement, { children: ReactNode }>(function Title({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <h1 ref={ref}>{children}</h1>;
   }),
-  Tooltip: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div data-tooltip={typeof label === 'string' ? label : undefined}>{children}</div>,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
@@ -396,6 +396,7 @@ describe('AppHeader', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Recording permission denied');
+    expect(html).toContain('data-tooltip="Recording permission denied"');
   });
 
   test('shows default Firebase warning badge on direct study pages', () => {

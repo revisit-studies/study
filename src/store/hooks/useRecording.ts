@@ -144,8 +144,8 @@ export function useRecording() {
   const entireScreenConfirmationPending = entireScreenConfirmation === 'pending';
   const entireScreenCompatibilityMessage = requireEntireScreen && !navigator.mediaDevices?.getSupportedConstraints?.().displaySurface
     ? allowUnverifiedEntireScreen
-      ? 'You may need to confirm your entire monitor in the preview after sharing.'
-      : 'This browser cannot verify an entire monitor. Open this study in a browser that supports whole-monitor verification, such as Chrome.'
+      ? 'This browser cannot verify that you are sharing an entire monitor. Make sure you choose an entire monitor, not a window or tab, then confirm it in the preview.'
+      : 'This browser cannot verify that you are sharing an entire monitor, so it cannot be used for this study. Open this study in a browser that supports whole-monitor verification, such as Chrome.'
     : null;
   const hasVisitRecording = useCallback(
     () => currentTrialName.current === identifier && !!currentMediaRecorder.current,

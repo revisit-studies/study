@@ -161,7 +161,7 @@ test('requires confirmation for each unverified share and saves the confirmation
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
   const answer = page.getByRole('textbox', { name: 'Answer:' });
   await advanceStudyStep(page, undefined, share);
-  await expect(page.getByText(/may need to confirm your entire monitor/i)).toBeVisible();
+  await expect(page.getByText(/cannot verify that you are sharing an entire monitor\. Make sure you choose an entire monitor/i)).toBeVisible();
 
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'unknown'));
   await share.click();

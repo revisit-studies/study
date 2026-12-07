@@ -289,6 +289,41 @@ describe('useRecording', () => {
 // startScreenCapture fires an internal async function (captureFn) without returning
 // the promise. Use waitFor to poll until the state updates settle.
 
+describe('useRecording entireScreenCompatibilityMessage', () => {
+  test.each([
+    {
+      requireEntireScreen: false, verifiable: false, allowUnverified: true, expected: null,
+    },
+    {
+      requireEntireScreen: true, verifiable: true, allowUnverified: false, expected: null,
+    },
+    {
+      requireEntireScreen: true, verifiable: true, allowUnverified: true, expected: null,
+    },
+    {
+      requireEntireScreen: true,
+      verifiable: false,
+      allowUnverified: false,
+      expected: 'This browser cannot verify that you are sharing an entire monitor, so it cannot be used for this study. Open this study in a browser that supports whole-monitor verification, such as Chrome.',
+    },
+    {
+      requireEntireScreen: true,
+      verifiable: false,
+      allowUnverified: true,
+      expected: 'This browser cannot verify that you are sharing an entire monitor. Make sure you choose an entire monitor, not a window or tab, then confirm it in the preview.',
+    },
+  ])('requireEntireScreen=$requireEntireScreen, verifiable=$verifiable, allowUnverified=$allowUnverified', ({
+    requireEntireScreen, verifiable, allowUnverified, expected,
+  }) => {
+    mockRequireEntireScreen = requireEntireScreen;
+    mockAllowUnverifiedEntireScreen = allowUnverified;
+    Object.assign(navigator.mediaDevices, { getSupportedConstraints: () => (verifiable ? { displaySurface: true } : {}) });
+    const { result } = renderHook(() => useRecording());
+
+    expect(result.current.entireScreenCompatibilityMessage).toBe(expected);
+  });
+});
+
 describe('useRecording startScreenCapture', () => {
   test.each([
     ['tab', 'browser', 'live', true, /tab or window/],
@@ -324,7 +359,7 @@ describe('useRecording startScreenCapture', () => {
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockImplementation(async () => screenStream());
     const { result } = renderHook(() => useRecording());
 
-    expect(result.current.entireScreenCompatibilityMessage).toMatch(/confirm your entire monitor/);
+    expect(result.current.entireScreenCompatibilityMessage).toMatch(/cannot verify .* confirm it in the preview/);
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.entireScreenConfirmationPending).toBe(true));
     expect(result.current.hasActiveScreenCapture()).toBe(false);
@@ -1077,6 +1112,35 @@ describe('ScreenRecordingPermission component', () => {
     fireEvent.click(button);
     expect(startScreenCapture).not.toHaveBeenCalled();
     expect(stopScreenCapture).not.toHaveBeenCalled();
+  });
+
+  test('shows the unverifiable-browser copy before the participant shares', () => {
+    mockRequireEntireScreen = true;
+    const message = 'This browser cannot verify that you are sharing an entire monitor.';
+    vi.spyOn(recordingHooks, 'useRecordingContext').mockReturnValue({
+      studyHasAudioRecording: false,
+      recordVideoRef: { current: null },
+      startScreenCapture: vi.fn(),
+      stopScreenCapture: vi.fn(),
+      isScreenCapturing: false,
+      isAudioCapturing: false,
+      audioMediaStream: { current: null },
+      entireScreenCompatibilityMessage: message,
+    } as unknown as ReturnType<typeof recordingHooks.useRecordingContext>);
+
+    renderWithMantine(
+      React.createElement(ScreenRecordingPermission, {
+        setAnswer: vi.fn(),
+        parameters: undefined,
+        answers: {},
+        useTrrack: vi.fn(),
+        globalVariables: {},
+        registerGlobalStoreUpdater: () => () => undefined,
+      } as React.ComponentProps<typeof ScreenRecordingPermission>),
+    );
+
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share entire monitor' })).toBeTruthy();
   });
 });
 

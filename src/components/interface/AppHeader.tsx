@@ -256,9 +256,13 @@ export function AppHeader({
           <Group wrap="nowrap" justify="right">
             {showRecordingStatus && (
 
-              <Group ml="xl" gap={20} wrap="nowrap">
+              <Group ml="xl" gap={20} wrap="nowrap" miw={0}>
                 {recordingLabel && <Text c="red" size="sm">{recordingLabel}</Text>}
-                {screenRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{screenRecordingError}</Text>}
+                {screenRecordingError && (
+                  <Tooltip label={screenRecordingError} multiline maw={320}>
+                    <Text c="red" size="sm" miw={0} truncate="end">{screenRecordingError}</Text>
+                  </Tooltip>
+                )}
                 {audioStatus === 'denied' && audioRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{audioRecordingError}</Text>}
                 {audioStatus === 'recording' && !isMuted && <RecordingAudioWaveform />}
                 {clickToRecord && showAudioStatus && (audioStatus === 'denied' ? (
