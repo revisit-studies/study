@@ -10,6 +10,7 @@ import {
   Menu,
   Progress,
   Space,
+  ThemeIcon,
   Title,
   Tooltip,
   Text,
@@ -124,6 +125,8 @@ export function AppHeader({
     audioRecordingError,
     currentComponentHasAudioRecording,
     audioStatus,
+    studyHasAudioRecording,
+    isMicrophonePermissionGranted,
   } = useRecordingContext();
   const {
     isBrowserAllowed,
@@ -141,7 +144,9 @@ export function AppHeader({
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
     || (isScreenRecordingPermission && audioStatus !== 'idle');
-  const showRecordingStatus = showAudioStatus || isScreenRecording || isWebcamRecording || !!screenRecordingError;
+  // Microphone access is granted up front, so make it explicit when this page is not recording audio.
+  const showAudioNotRecorded = studyHasAudioRecording && isMicrophonePermissionGranted && audioStatus === 'idle';
+  const showRecordingStatus = showAudioStatus || showAudioNotRecorded || isScreenRecording || isWebcamRecording || !!screenRecordingError;
   const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
   let recordingLabel = '';
   if (isScreenRecording && isWebcamRecording && isAudioActivelyRecording) {
@@ -261,6 +266,13 @@ export function AppHeader({
                 {screenRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{screenRecordingError}</Text>}
                 {audioStatus === 'denied' && audioRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{audioRecordingError}</Text>}
                 {audioStatus === 'recording' && !isMuted && <RecordingAudioWaveform />}
+                {showAudioNotRecorded && (
+                  <Tooltip label="Audio is not being recorded on this page">
+                    <ThemeIcon color="gray" variant="light" size="md" role="img" aria-label="Audio is not being recorded on this page">
+                      <IconMicrophoneOff style={{ width: '70%', height: '70%' }} stroke={1.5} />
+                    </ThemeIcon>
+                  </Tooltip>
+                )}
                 {clickToRecord && showAudioStatus && (audioStatus === 'denied' ? (
                   <ActionIcon color="red" variant="light" size="md" aria-label="Microphone error" data-disabled aria-disabled tabIndex={-1}>
                     <IconMicrophoneOff style={{ width: '70%', height: '70%' }} stroke={1.5} />

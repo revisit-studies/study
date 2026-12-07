@@ -380,6 +380,7 @@ describe('useRecording startScreenCapture', () => {
       expect(result.current.isScreenCapturing).toBe(true);
       expect(result.current.isAudioCapturing).toBe(true);
       expect(result.current.isMediaCapturing).toBe(true);
+      expect(result.current.isMicrophonePermissionGranted).toBe(true);
     });
   });
 
@@ -833,6 +834,24 @@ describe('useRecording audio recording effect', () => {
     mockRecordingConfig = { ...mockRecordingConfig, currentComponentHasAudioRecording: false };
     await act(async () => { rerender(); });
     expect(result.current.isAudioRecording).toBe(false);
+    // Permission stays known after leaving an audio trial so the header can show audio is off.
+    expect(result.current.isMicrophonePermissionGranted).toBe(true);
+  });
+
+  test('audio-only microphone permission is not granted before or after a denied request', async () => {
+    mockStorageEngine = { saveAudioRecording: vi.fn(async () => {}) };
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasAudioRecording: true,
+      currentComponentHasAudioRecording: true,
+    };
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isMicrophonePermissionGranted).toBe(false);
+    await act(async () => { /* let effects settle */ });
+    expect(result.current.audioStatus).toBe('denied');
+    expect(result.current.isMicrophonePermissionGranted).toBe(false);
   });
 });
 

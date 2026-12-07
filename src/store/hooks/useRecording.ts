@@ -58,6 +58,8 @@ export function useRecording() {
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
   const [entireScreenConfirmation, setEntireScreenConfirmation] = useState<'pending' | 'participant-confirmed' | null>(null);
   const [isAudioCapturing, setIsAudioCapturing] = useState(false);
+  // Audio-only studies request the microphone per trial, so remember a successful grant between trials.
+  const [audioOnlyMicrophoneGranted, setAudioOnlyMicrophoneGranted] = useState(false);
   const [isWebcamCapturing, setIsWebcamCapturing] = useState(false);
   const [isMediaCapturing, setIsMediaCapturing] = useState(false);
   const [isRejected, setIsRejected] = useState(false);
@@ -431,11 +433,13 @@ export function useRecording() {
 
       recorder.start();
       setAudioRecordingError(null);
+      setAudioOnlyMicrophoneGranted(true);
       setIsAudioRecording(true);
     }).catch((err) => {
       if (completedRef.current || !isMounted.current || attempt !== audioCaptureAttempt.current) return;
       console.error('Error accessing microphone:', err);
       setAudioRecordingError('Microphone permission denied');
+      setAudioOnlyMicrophoneGranted(false);
       setIsAudioRecording(false);
     });
   }, [currentComponentHasClickToRecord, dataCollectionEnabled, storageEngine]);
@@ -797,6 +801,7 @@ export function useRecording() {
     isAudioCapturing,
     isWebcamCapturing,
     isMediaCapturing,
+    isMicrophonePermissionGranted: isAudioCapturing || audioOnlyMicrophoneGranted,
     combinedMediaRecorder: currentMediaRecorder,
     audioMediaStream,
     screenWithAudioRecording,

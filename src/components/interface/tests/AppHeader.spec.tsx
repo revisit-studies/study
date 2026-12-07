@@ -30,6 +30,8 @@ let mockedRecordingContext = {
   audioRecordingError: null as string | null,
   currentComponentHasAudioRecording: false,
   audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
+  studyHasAudioRecording: false,
+  isMicrophonePermissionGranted: false,
 };
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
@@ -84,6 +86,11 @@ vi.mock('@mantine/core', () => ({
   ),
   Progress: ({ value }: { value: number }) => <div data-testid="progress" data-value={value} />,
   Space: () => <span />,
+  ThemeIcon: ({
+    'aria-label': ariaLabel, children, role,
+  }: { 'aria-label'?: string; children: ReactNode; role?: string }) => (
+    <div role={role} aria-label={ariaLabel}>{children}</div>
+  ),
   Title: forwardRef<HTMLHeadingElement, { children: ReactNode }>(function Title({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <h1 ref={ref}>{children}</h1>;
   }),
@@ -231,6 +238,8 @@ describe('AppHeader', () => {
       audioRecordingError: null,
       currentComponentHasAudioRecording: false,
       audioStatus: 'idle',
+      studyHasAudioRecording: false,
+      isMicrophonePermissionGranted: false,
     };
   });
 
@@ -385,6 +394,77 @@ describe('AppHeader', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Microphone permission denied');
+  });
+
+  describe('audio not recorded indicator', () => {
+    const audioOffLabel = 'Audio is not being recorded on this page';
+
+    test('shows the waveform and no muted indicator while audio is recording', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+        currentComponentHasAudioRecording: true,
+        isAudioRecording: true,
+        audioStatus: 'recording',
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).toContain('data-testid="waveform"');
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('shows the muted indicator next to the screen label when permission is granted but this page does not record audio', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+        isScreenRecording: true,
+      };
+
+      const { getByRole, getByText, queryByTestId } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByText('Recording screen')).toBeDefined();
+      expect(getByRole('img', { name: audioOffLabel })).toBeDefined();
+      expect(queryByTestId('waveform')).toBeNull();
+    });
+
+    test('shows the muted indicator on a page without any recording', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+      };
+
+      const { getByRole } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByRole('img', { name: audioOffLabel })).toBeDefined();
+    });
+
+    test('shows nothing about audio for studies that never record audio', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        isScreenRecording: true,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).toContain('Recording screen');
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('hides the muted indicator until microphone permission is granted', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: false,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).not.toContain(audioOffLabel);
+    });
   });
 
   test('shows screen recording error in the header', () => {
