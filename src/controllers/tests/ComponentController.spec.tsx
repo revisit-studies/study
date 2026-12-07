@@ -69,7 +69,7 @@ vi.mock('@mantine/core', () => ({
 }));
 
 vi.mock('@tabler/icons-react', () => ({
-  IconPlugConnectedX: () => <span>icon-plug-x</span>,
+  IconPlugConnectedX: ({ color }: { color?: string }) => <span data-color={color}>icon-plug-x</span>,
 }));
 
 vi.mock('../../ResourceNotFound', () => ({
@@ -627,6 +627,7 @@ describe('ComponentController', () => {
     });
     const html = renderToStaticMarkup(<ComponentController />);
     expect(html).toContain('Database Disconnected');
+    expect(html).toContain('data-color="var(--mantine-color-red-text)"');
   });
 });
 

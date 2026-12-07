@@ -82,8 +82,8 @@ vi.mock('../PreviousButton', () => ({
 
 vi.mock('@mantine/core', async () => ({
   ...await vi.importActual<typeof Mantine>('@mantine/core'),
-  Alert: ({ children, title }: { children: ReactNode; title?: ReactNode }) => (
-    <div role="alert">
+  Alert: ({ children, title, color }: { children: ReactNode; title?: ReactNode; color?: string }) => (
+    <div role="alert" data-color={color}>
       <div>{title}</div>
       {children}
     </div>
@@ -351,6 +351,7 @@ describe('NextButton', () => {
       render(<NextButton onNext={vi.fn()} />);
     });
     expect(screen.getByText('Next button disables soon')).toBeDefined();
+    expect(screen.getByRole('alert').getAttribute('data-color')).toBe('orange');
   });
 
   test('shows "Next button disabled" alert when timer has passed disableTime', async () => {
