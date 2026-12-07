@@ -42,7 +42,7 @@ test('the default study card wordmark follows the in-app color toggle, not the s
 });
 
 for (const mode of ['light', 'dark'] as const) {
-  test(`study ${mode} controls HTML, with per-stimulus overrides, and shows the compact logo`, async ({ page }) => {
+  test(`study ${mode} controls the logo and HTML, with per-stimulus overrides`, async ({ page }) => {
     const opposite = mode === 'light' ? 'dark' : 'light';
     await page.emulateMedia({ colorScheme: opposite });
     await page.route('**/demo-html/config.json', async (route) => {
@@ -69,10 +69,10 @@ for (const mode of ['light', 'dark'] as const) {
     await page.goto('/demo-html');
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', mode);
 
-    // The bundled wordmark is swapped for the theme-independent mark at header size.
+    // Check actual SVG pixels; a correct src or parent CSS value alone misses Safari's bug.
     const logo = page.getByRole('img', { name: 'Study Logo', exact: true });
-    await expect(logo).toHaveAttribute('src', /revisitAssets\/favicon\.svg$/);
-    await expect.poll(() => logo.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
+    await expect(logo).toHaveAttribute('src', new RegExp(`revisitLogoSquare\\.svg#${mode}$`));
+    await expect.poll(() => renderedWordmarkMode(logo)).toBe(mode);
 
     const frame = page.frameLocator('#root iframe');
     await expect(frame.locator('body')).toHaveCSS('background-color', mode === 'light' ? 'rgb(255, 255, 255)' : 'rgb(36, 36, 36)');
