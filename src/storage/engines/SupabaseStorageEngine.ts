@@ -1001,6 +1001,7 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _testingReset(studyId: string) {
+    await this.configRepair;
     // Delete all rows with studyId matching the studyId
     const { error } = await this.supabase
       .from('revisit')

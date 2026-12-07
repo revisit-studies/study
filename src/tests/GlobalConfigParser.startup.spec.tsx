@@ -35,7 +35,7 @@ vi.mock('../storage/initialize', () => ({
   selectStudyStorageEngine: vi.fn(),
 }));
 
-vi.mock('../parser/parser', () => ({ parseGlobalConfig: vi.fn(), parseStudyConfig: vi.fn() }));
+vi.mock('../parser/parser', () => ({ parseGlobalConfig: vi.fn(), parseStudyConfig: vi.fn(), warmStudyConfigValidator: vi.fn() }));
 vi.mock('../utils/fetchConfig', () => ({
   getStudyConfig: vi.fn(),
   fetchStudyConfigs: vi.fn(),

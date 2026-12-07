@@ -1,5 +1,5 @@
 import {
-  beforeEach, describe, expect, it, vi,
+  afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { parseStudyConfig } from '../../parser/parser';
 import { fetchStudyConfigs, getStudyConfig, resolveConfigKey } from '../fetchConfig';
@@ -128,5 +128,58 @@ describe('fetchConfig', () => {
       message: 'Unable to load study config `test-config-1.2/config.json`: network unavailable',
       category: 'invalid-config',
     })]);
+  });
+
+  describe('request sharing', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('shares one download between concurrent requests, parsing a separate copy for each', async () => {
+      const shared = makeGlobalConfig(globalConfig);
+      vi.mocked(parseStudyConfig).mockImplementation(async (text) => ({ ...JSON.parse(text), errors: [], warnings: [] }));
+      const [first, second] = await Promise.all([
+        getStudyConfig('plain-study', shared),
+        getStudyConfig('plain-study', shared),
+      ]);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(parseStudyConfig).toHaveBeenCalledTimes(2);
+      // A caller changing its config must not affect another caller's copy.
+      expect(first).toEqual(second);
+      expect(first).not.toBe(second);
+    });
+
+    it('fetches again after settling in development, so edited configs load', async () => {
+      const shared = makeGlobalConfig(globalConfig);
+      await getStudyConfig('plain-study', shared);
+      await getStudyConfig('plain-study', shared);
+
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a successful config for the page in production', async () => {
+      vi.stubEnv('DEV', false);
+      const shared = makeGlobalConfig(globalConfig);
+      await getStudyConfig('plain-study', shared);
+      await getStudyConfig('plain-study', shared);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('never keeps a failed load in production', async () => {
+      vi.stubEnv('DEV', false);
+      const shared = makeGlobalConfig(globalConfig);
+      global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, statusText: 'Unavailable' });
+      const failed = await getStudyConfig('plain-study', shared);
+      expect(failed?.errors).toHaveLength(1);
+
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => '{}' });
+      const retried = await getStudyConfig('plain-study', shared);
+
+      expect(retried?.errors).toEqual([]);
+      expect(parseStudyConfig).toHaveBeenCalledWith('{}');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
   });
 });

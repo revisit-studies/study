@@ -867,21 +867,82 @@ describe.each([
     expect(clockWrites()).toHaveLength(2);
   });
 
-  test('a lock that joins an in-flight clock read starts its lease with that read', async () => {
+  test('taking a free lock reads no backend clock and stamps the lease on the backend', async () => {
+    vi.mocked(setDoc).mockClear();
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('free-lock')}`;
+    let stored: Record<string, unknown> | undefined;
+    // @ts-expect-error Exercise the distributed lock lease.
+    await storageEngine._runWithLock('free-lock', async () => {
+      stored = firestoreData[lockPath] as Record<string, unknown>;
+    });
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(0);
+    // The mock resolves serverTimestamp() to a number. Older clients must never treat the lock as expired.
+    expect(stored).toMatchObject({ acquiredAt: expect.any(Number), expiresAt: Number.MAX_SAFE_INTEGER });
+  });
+
+  test('a lease is measured from before the acquire', async () => {
     const monotonic = vi.spyOn(performance, 'now').mockReturnValue(0);
     try {
-      // @ts-expect-error Start a clock read before the lock is requested.
-      const inFlight = storageEngine._getServerTimeMs();
-      monotonic.mockReturnValue(50_000);
       // @ts-expect-error Exercise the distributed lock lease.
-      const locked = storageEngine._runWithLock('joined-clock', async () => {
-        // Expired when measured from the shared read, not from when the lock joined.
+      const locked = storageEngine._runWithLock('measured-lease', async () => {
         monotonic.mockReturnValue(61_000);
       });
-      await inFlight;
       await expect(locked).rejects.toThrow('Study update lock was lost');
     } finally {
       monotonic.mockRestore();
+    }
+  });
+
+  test('a lease expires when the wall clock shows the computer slept', async () => {
+    const wallStart = Date.now();
+    const monotonic = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const wall = vi.spyOn(Date, 'now');
+    try {
+      // @ts-expect-error Exercise the distributed lock lease.
+      const locked = storageEngine._runWithLock('slept-lease', async () => {
+        // The monotonic clock paused while asleep; only the wall clock moved.
+        wall.mockReturnValue(wallStart + 5 * 60_000);
+      });
+      await expect(locked).rejects.toThrow('Study update lock was lost');
+    } finally {
+      wall.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test.each([
+    ['current', (now: number) => ({ token: 'other', acquiredAt: now - 61_000, expiresAt: Number.MAX_SAFE_INTEGER })],
+    ['legacy', (now: number) => ({ token: 'other', expiresAt: now - 1_000 })],
+  ])('takes over an expired %s lock after checking the backend clock', async (_format, lock) => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('expired-lock')}`;
+    firestoreData[lockPath] = lock(Date.now());
+    vi.mocked(setDoc).mockClear();
+    let entered = false;
+    // @ts-expect-error Exercise the distributed lock lease.
+    await storageEngine._runWithLock('expired-lock', async () => { entered = true; });
+    expect(entered).toBe(true);
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
+  });
+
+  test.each([
+    ['current', (now: number) => ({ token: 'other', acquiredAt: now - 1_000, expiresAt: Number.MAX_SAFE_INTEGER })],
+    ['legacy', (now: number) => ({ token: 'other', expiresAt: now + 60_000 })],
+  ])('waits for a live %s lock instead of taking it over', async (_format, lock) => {
+    vi.useFakeTimers();
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('live-lock')}`;
+    firestoreData[lockPath] = lock(Date.now());
+    let entered = false;
+    // @ts-expect-error Exercise the distributed lock lease.
+    const locked = storageEngine._runWithLock('live-lock', async () => { entered = true; });
+    try {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(entered).toBe(false);
+      delete firestoreData[lockPath];
+      await vi.advanceTimersByTimeAsync(200);
+      await locked;
+      expect(entered).toBe(true);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -904,6 +965,8 @@ describe.each([
 
   test('releases literal participant lock keys containing periods', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'subject.1');
+    // @ts-expect-error Releases finish after the locked operation returns.
+    await storageEngine.settleLockReleases();
     expect(Object.keys(firestoreData).filter((path) => path.startsWith(`dev-${studyId}/locks/keys/`))).toEqual([]);
     await expect(storageEngine.updateParticipantMetadata(participantMetadata)).resolves.toBeUndefined();
   });
@@ -922,11 +985,13 @@ describe.each([
     });
     await operationStarted;
     try {
-      const originalExpiry = (firestoreData[lockPath] as { expiresAt: number }).expiresAt;
+      const originalStart = (firestoreData[lockPath] as { acquiredAt: number }).acquiredAt;
       await vi.advanceTimersByTimeAsync(20_001);
-      expect((firestoreData[lockPath] as { expiresAt: number }).expiresAt).toBeGreaterThan(originalExpiry);
+      expect((firestoreData[lockPath] as { acquiredAt: number }).acquiredAt).toBeGreaterThan(originalStart);
       release();
       await expect(result).resolves.toBe('saved');
+      // @ts-expect-error Releases finish after the locked operation returns.
+      await storageEngine.settleLockReleases();
       expect(firestoreData[lockPath]).toBeUndefined();
     } finally {
       release();
@@ -1288,7 +1353,7 @@ describe.each([
     // Inject an upload failure after append-only validation.
     vi.spyOn(storageEngine as unknown as { _pushToStorage: typeof storageEngine['_pushToStorage'] }, '_pushToStorage').mockRejectedValueOnce(new Error('config upload failed'));
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('config upload failed');
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
   });
@@ -1303,7 +1368,7 @@ describe.each([
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('Failed to activate study config');
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(original)));
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
   });
 
@@ -1897,6 +1962,68 @@ describe.each([
       .rejects.toThrow(/participant limit/);
   });
 
+  test('a newly generated participant reads its missing record only once, under the lock', async () => {
+    const reads = vi.spyOn(
+      storageEngine as unknown as { _getFromStorage: (...args: unknown[]) => Promise<unknown> },
+      '_getFromStorage',
+    );
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const plainRecordReads = reads.mock.calls.filter(([path, type, ...rest]) => (
+      path === `participants/${participant.participantId}` && type === 'participantData' && rest.length === 0
+    ));
+    expect(plainRecordReads).toHaveLength(1);
+  });
+
+  test('a supplied participant ID still checks for an existing record before the lock', async () => {
+    const reads = vi.spyOn(
+      storageEngine as unknown as { _getFromStorage: (...args: unknown[]) => Promise<unknown> },
+      '_getFromStorage',
+    );
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'supplied');
+    const plainRecordReads = reads.mock.calls.filter(([path, type, ...rest]) => (
+      path === 'participants/supplied' && type === 'participantData' && rest.length === 0
+    ));
+    expect(plainRecordReads).toHaveLength(2);
+  });
+
+  test('confirming a cached session uses a plain read, not a transaction', async () => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    vi.mocked(runTransaction).mockClear();
+    vi.mocked(getDoc).mockClear();
+    // @ts-expect-error Exercise the cached-session confirmation directly.
+    await expect(storageEngine.confirmParticipantReservation(participant, undefined, true)).resolves.toBe(true);
+    // @ts-expect-error A cache from a different reservation is not confirmed.
+    await expect(storageEngine.confirmParticipantReservation({ ...participant, participantIndex: 99 }, undefined, true)).resolves.toBe(false);
+    expect(runTransaction).not.toHaveBeenCalled();
+    expect(getDoc).toHaveBeenCalledTimes(2);
+  });
+
+  test('the reservation transaction issues its reads together', async () => {
+    const original = vi.mocked(runTransaction).getMockImplementation()!;
+    let maxInFlight = 0;
+    vi.mocked(runTransaction).mockImplementation(async (db, callback) => original(db, async (transaction) => {
+      const wrapped = Object.create(transaction) as typeof transaction;
+      let inFlight = 0;
+      wrapped.get = (async (reference: Parameters<typeof transaction.get>[0]) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await Promise.resolve();
+        try {
+          return await transaction.get(reference);
+        } finally {
+          inFlight -= 1;
+        }
+      }) as typeof transaction.get;
+      return callback(wrapped);
+    }));
+    try {
+      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+      expect(maxInFlight).toBeGreaterThanOrEqual(5);
+    } finally {
+      vi.mocked(runTransaction).mockImplementation(original);
+    }
+  });
+
   test('fresh participant startup does not scan all sequence assignments', async () => {
     const scanSpy = vi.spyOn(storageEngine, 'getAllSequenceAssignments');
     const countMock = vi.mocked(getCountFromServer);
@@ -1918,9 +2045,10 @@ describe.each([
     countMock.mockClear();
     getDocsMock.mockClear();
     transactionMock.mockClear();
-    await storageEngine.getParticipantCompletionStatus(participant.participantId);
+    // A participant admitted moments ago cannot have completed, so startup's check needs no read.
+    await expect(storageEngine.getParticipantCompletionStatus(participant.participantId)).resolves.toBe(false);
     expect(scanSpy).not.toHaveBeenCalled();
-    expect(getDocMock).toHaveBeenCalledTimes(1);
+    expect(getDocMock).not.toHaveBeenCalled();
     expect(countMock).not.toHaveBeenCalled();
     expect(getDocsMock).not.toHaveBeenCalled();
     expect(transactionMock).not.toHaveBeenCalled();

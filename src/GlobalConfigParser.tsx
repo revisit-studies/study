@@ -8,7 +8,7 @@ import { ModalsProvider } from '@mantine/modals';
 import { AppShell, LoadingOverlay } from '@mantine/core';
 import { ConfigSwitcher } from './components/ConfigSwitcher';
 import { Shell } from './components/Shell';
-import { parseGlobalConfig } from './parser/parser';
+import { parseGlobalConfig, warmStudyConfigValidator } from './parser/parser';
 import {
   GlobalConfig, Nullable, ParsedConfig, StudyConfig,
 } from './parser/types';
@@ -29,7 +29,11 @@ import { StudyStorageReadyProvider } from './components/StartupContext';
 import { StartupErrorScreen } from './components/StartupErrorScreen';
 
 async function fetchGlobalConfigArray() {
-  const globalFile = await fetch(`${PREFIX}global.json`);
+  const request = fetch(`${PREFIX}global.json`);
+  // Compile the study config validator while global.json is in flight; the
+  // study config is requested right after it arrives.
+  warmStudyConfigValidator();
+  const globalFile = await request;
   const configs = await globalFile.text();
   return parseGlobalConfig(configs);
 }

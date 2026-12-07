@@ -1,0 +1,79 @@
+import { describe, expect, test } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import {
+  collectStudyModulePaths, getStudyModule, getStudyModuleStatus, hasStudyModule, loadStudyModule, preloadStudyConfigModules, useStudyModules,
+} from '../studyModules';
+
+// Each test uses its own file: loaded modules stay loaded for the whole run.
+describe('studyModules', () => {
+  test('knows which study files exist without loading them', () => {
+    expect(hasStudyModule('test-step-logic/func.ts')).toBe(true);
+    expect(hasStudyModule('test-step-logic/missing.ts')).toBe(false);
+    expect(getStudyModuleStatus('test-step-logic/missing.ts')).toBe('missing');
+  });
+
+  test('a synchronous lookup starts loading and reports the file once it arrives', async () => {
+    const path = 'test-step-logic/func.ts';
+    expect(getStudyModule(path)).toBeUndefined();
+    expect(getStudyModuleStatus(path)).toBe('loading');
+
+    const module = await loadStudyModule(path);
+
+    expect(typeof module?.default).toBe('function');
+    expect(getStudyModule(path)).toBe(module);
+    expect(getStudyModuleStatus(path)).toBe('loaded');
+  });
+
+  test('concurrent loads share one request', async () => {
+    const path = 'test-response-functions/assets/EvenNumber.response.ts';
+    const first = loadStudyModule(path);
+    const second = loadStudyModule(path);
+    expect(second).toBe(first);
+    expect(await first).toBe(await second);
+  });
+
+  test('a missing file resolves to null', async () => {
+    await expect(loadStudyModule('test-step-logic/missing.ts')).resolves.toBeNull();
+  });
+
+  test('collects every study file a config names, wherever it appears', () => {
+    const paths = collectStudyModulePaths({
+      components: {
+        stimulus: { type: 'react-component', path: 'test-step-logic/Example.tsx' },
+        markdown: { type: 'markdown', path: 'test-step-logic/intro.md' },
+        scored: {
+          type: 'questionnaire',
+          response: [{ id: 'q', type: 'numerical', path: 'test-response-functions/assets/GameScore.ts' }],
+        },
+      },
+      sequence: { order: 'dynamic', functionPath: 'test-step-logic/func.ts', components: [] },
+      templated: { type: 'react-component', path: '{{file}}.tsx' },
+    });
+
+    expect([...paths].sort()).toEqual([
+      'test-response-functions/assets/GameScore.ts',
+      'test-step-logic/Example.tsx',
+      'test-step-logic/func.ts',
+    ]);
+  });
+
+  test('preloading a config makes its files available synchronously', async () => {
+    await preloadStudyConfigModules({ response: [{ path: 'test-response-functions/assets/SliderScore.ts' }] });
+    expect(getStudyModuleStatus('test-response-functions/assets/SliderScore.ts')).toBe('loaded');
+  });
+
+  test('components re-render when a study file finishes loading', async () => {
+    const path = 'test-response-functions/assets/SelectionScore.response.ts';
+    const { result } = renderHook(() => {
+      useStudyModules();
+      return getStudyModule(path);
+    });
+    expect(result.current).toBeUndefined();
+
+    await act(async () => {
+      await loadStudyModule(path);
+    });
+
+    expect(result.current).toBeDefined();
+  });
+});

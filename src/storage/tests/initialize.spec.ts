@@ -169,6 +169,22 @@ describe('selectStudyStorageEngine', () => {
     vi.mocked(cloud.getSequenceAssignment).mockResolvedValue(null);
   });
 
+  test('reads the disconnected flag and both participant sessions together', async () => {
+    let resolveDisconnected!: (value: boolean) => void;
+    vi.mocked(cloud.getStorageDisconnected).mockImplementation(() => new Promise((resolve) => { resolveDisconnected = resolve; }));
+    vi.mocked(cloud.peekCurrentParticipantId).mockResolvedValue('returning');
+    mocks.mockLocalParticipantId.mockResolvedValue('returning');
+
+    const selection = selectStudyStorageEngine(cloud, 'study-a', true);
+    await vi.waitFor(() => {
+      expect(cloud.getSequenceAssignment).toHaveBeenCalledWith('study-a', 'returning');
+      expect(mocks.mockLocalAssignment).toHaveBeenCalledWith('study-a', 'returning');
+    });
+    resolveDisconnected(false);
+
+    expect(await selection).toBe(cloud);
+  });
+
   test('uses browser storage for disconnected analytics and keeps each study setting separate', async () => {
     vi.mocked(cloud.getStorageDisconnected).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 

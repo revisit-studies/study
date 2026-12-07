@@ -532,6 +532,7 @@ export class LocalStorageEngine extends StorageEngine {
     if (!studyId) {
       throw new Error('Study ID is required for reset');
     }
+    await this.configRepair;
     // Clear the entire study database
     const keys = await this.studyDatabase.keys();
     const studyKeys = keys.filter((key) => key.startsWith(`${this.collectionPrefix}${studyId}/`));

@@ -15,24 +15,50 @@ function createConfigLoadError(message: string): ParsedConfig<StudyConfig> {
   } as unknown as ParsedConfig<StudyConfig>;
 }
 
-async function fetchStudyConfig(configLocation: string): Promise<ParsedConfig<StudyConfig>> {
-  let configText: string;
+type ConfigTextResult = { text: string } | { error: string };
 
+async function fetchStudyConfigText(configLocation: string): Promise<ConfigTextResult> {
   try {
     const response = await fetch(`${PREFIX}${configLocation}`);
     if (!response.ok) {
-      return createConfigLoadError(
-        `Unable to load study config \`${configLocation}\`: ${response.status} ${response.statusText || 'Request failed'}`,
-      );
+      return { error: `Unable to load study config \`${configLocation}\`: ${response.status} ${response.statusText || 'Request failed'}` };
     }
-
-    configText = await response.text();
+    return { text: await response.text() };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    return createConfigLoadError(`Unable to load study config \`${configLocation}\`: ${detail}`);
+    return { error: `Unable to load study config \`${configLocation}\`: ${detail}` };
   }
+}
 
-  return await parseStudyConfig(configText);
+// Participant startup asks for the same config from the storage route and the
+// study shell at nearly the same time. Share one download. Production keeps a
+// successful download for the page's lifetime, since a redeploy needs a reload
+// anyway. Development only shares in-flight requests, so edited configs show up
+// without a reload. Failed downloads are never kept, so a retry fetches again.
+const studyConfigRequests = new WeakMap<GlobalConfig, Map<string, Promise<ConfigTextResult>>>();
+
+function fetchStudyConfigTextOnce(configLocation: string, globalConfig: GlobalConfig) {
+  let requests = studyConfigRequests.get(globalConfig);
+  if (!requests) {
+    requests = new Map();
+    studyConfigRequests.set(globalConfig, requests);
+  }
+  const existing = requests.get(configLocation);
+  if (existing) return existing;
+
+  const request = fetchStudyConfigText(configLocation);
+  requests.set(configLocation, request);
+  request.then((result) => {
+    if ((import.meta.env.DEV || 'error' in result) && requests.get(configLocation) === request) requests.delete(configLocation);
+  });
+  return request;
+}
+
+async function fetchStudyConfig(configLocation: string, globalConfig: GlobalConfig): Promise<ParsedConfig<StudyConfig>> {
+  const result = await fetchStudyConfigTextOnce(configLocation, globalConfig);
+  if ('error' in result) return createConfigLoadError(result.error);
+  // Parse for each caller: callers may change their config object, so they must not share one.
+  return await parseStudyConfig(result.text);
 }
 
 function sanitizeStringForUrlLegacy(fileName: string) {
@@ -59,7 +85,7 @@ export async function getStudyConfig(studyId: string, globalConfig: GlobalConfig
   const configKey = resolveConfigKey(studyId, globalConfig);
   if (configKey) {
     const configJSON = globalConfig.configs[configKey];
-    return await fetchStudyConfig(`${configJSON.path}`);
+    return await fetchStudyConfig(`${configJSON.path}`, globalConfig);
   }
   return null;
 }

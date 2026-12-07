@@ -6,7 +6,7 @@ import {
   render, act, fireEvent, cleanup,
 } from '@testing-library/react';
 import {
-  afterEach, beforeEach, describe, expect, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import * as FeedbackAlertModule from '../FeedbackAlert';
 import type { IndividualComponent, StudyConfig } from '../../../parser/types';
@@ -17,6 +17,18 @@ import { ResponseBlock } from '../ResponseBlock';
 import { generateInitFields, useAnswerField } from '../utils';
 import { makeStoredAnswer } from '../../../tests/utils';
 import type * as HandleComponentInheritanceModule from '../../../utils/handleComponentInheritance';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/ContextAwareScore.response.ts',
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+    'test-response-functions/assets/SliderScore.ts',
+  ]);
+});
 
 // ── mocks ────────────────────────────────────────────────────────────────────
 

@@ -739,6 +739,40 @@ describe('Shell', () => {
     expect(engine.updateStudyCondition).not.toHaveBeenCalled();
   });
 
+  test('starts the config save, sequence and settings reads together', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    let finishSave!: (activated: boolean) => void;
+    engine.saveConfig.mockImplementation(() => new Promise<boolean>((resolve) => { finishSave = resolve; }));
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(engine.saveConfig).toHaveBeenCalled());
+    expect(engine.getOrCreateSequenceArray).toHaveBeenCalled();
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+    await act(async () => finishSave(false));
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    // Settings read alongside an unchanged config are current.
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+  });
+
+  test('re-reads settings after activating a changed config', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.saveConfig.mockResolvedValue(true);
+    engine.getModes
+      .mockResolvedValueOnce({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'stale',
+      })
+      .mockResolvedValue({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'activated',
+      });
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.getModes).toHaveBeenCalledTimes(2);
+    expect(engine.initializeParticipantSession.mock.calls[0][4]).toMatchObject({ modesDocument: { stage: 'activated' } });
+  });
+
   test('does not start metadata work when completion resolves after unmount', async () => {
     vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
     const engine = makeStartupEngine();

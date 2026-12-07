@@ -20,6 +20,7 @@ import {
   GlobalConfig, ParticipantDataWithStatus, ParsedConfig, StudyConfig,
 } from '../../parser/types';
 import { getStudyConfig, resolveConfigKey } from '../../utils/fetchConfig';
+import { preloadStudyConfigModules } from '../../utils/studyModules';
 import { LiveMonitorView } from './LiveMonitor/LiveMonitorView';
 import { AutoTimeoutSettings } from './LiveMonitor/AutoTimeoutSettings';
 import { SummaryView } from './summary/SummaryView';
@@ -301,6 +302,8 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
         : participantConfig;
 
       const fetchedConfigs = await storageEngine.getAllConfigsFromHash(configHashesToLoad, canonicalStudyId);
+      // Scoring archived answers needs the scorers those configs name.
+      await preloadStudyConfigModules(Object.values(fetchedConfigs));
 
       const configOptions = Object.entries(fetchedConfigs)
         .map(([hash, config]) => ({
