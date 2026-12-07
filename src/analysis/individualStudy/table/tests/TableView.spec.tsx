@@ -6,7 +6,7 @@ import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { useParams } from 'react-router';
-import type { useMantineReactTable } from 'mantine-react-table';
+import { MantineReactTable, MRT_TableOptions as MrtTableOptions, useMantineReactTable } from 'mantine-react-table';
 import { StudyConfig } from '../../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../../storage/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
@@ -30,10 +30,17 @@ type CapturedTableOptions = {
 
 let capturedTableOptions: CapturedTableOptions | null = null;
 
-vi.mock('mantine-react-table', () => ({
-  MantineReactTable: () => <div>MantineReactTable</div>,
-  useMantineReactTable: (opts: CapturedTableOptions) => { capturedTableOptions = opts; return opts; },
-}));
+// Spy on the real module: TableView renders get a stub table and captured options,
+// while the time-column tests restore the real hook to build actual row models.
+vi.mock('mantine-react-table', { spy: true });
+
+function captureTableOptions() {
+  vi.mocked(MantineReactTable).mockImplementation(() => <div>MantineReactTable</div>);
+  vi.mocked(useMantineReactTable).mockImplementation((opts) => {
+    capturedTableOptions = opts as unknown as CapturedTableOptions;
+    return opts as unknown as ReturnType<typeof useMantineReactTable>;
+  });
+}
 
 vi.mock('react-router', () => ({
   useParams: vi.fn(() => ({ studyId: 'test-study' })),
@@ -119,6 +126,7 @@ const defaultProps = {
 
 beforeEach(() => {
   capturedTableOptions = null;
+  captureTableOptions();
   vi.mocked(useParams).mockReturnValue({ studyId: 'test-study' });
   Object.defineProperty(window.navigator, 'clipboard', {
     value: { writeText: vi.fn() },
@@ -457,35 +465,48 @@ describe('TableView', () => {
       timed('startedOnly', [NOV_20 + 1, -1]),
     ];
 
-    async function rowIds(state: { sorting?: { id: string; desc: boolean }[]; columnFilters?: { id: string; value: unknown }[] }) {
-      const { useMantineReactTable: useRealTable } = await vi.importActual<{ useMantineReactTable: typeof useMantineReactTable }>('mantine-react-table');
-      renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={participants} />);
-      const { columns } = capturedTableOptions!;
-      const { result } = renderHook(() => useRealTable({
-        columns: columns as Parameters<typeof useMantineReactTable<ParticipantDataWithStatus>>[0]['columns'],
-        data: participants,
+    function rowIds(
+      initialState: MrtTableOptions<ParticipantDataWithStatus>['initialState'],
+      data: ParticipantDataWithStatus[] = participants,
+    ) {
+      renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={data} />);
+      const columns = capturedTableOptions!.columns as unknown as MrtTableOptions<ParticipantDataWithStatus>['columns'];
+      vi.mocked(useMantineReactTable).mockRestore(); // use the real hook for the row model
+      const { result } = renderHook(() => useMantineReactTable({
+        columns,
+        data,
         getRowId: (row) => row.participantId,
-        initialState: state,
+        initialState,
       }));
       return result.current.getRowModel().rows.map((row) => row.id);
     }
 
-    test.each([false, true])('Start Time sorts with missing values last (desc: %s)', async (desc) => {
-      const ids = await rowIds({ sorting: [{ id: 'Start Time', desc }] });
+    test.each([false, true])('Start Time sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc }] });
       const valid = ['nov1', 'nov20', 'startedOnly', 'dec'];
       expect(ids.slice(0, 4)).toEqual(desc ? [...valid].reverse() : valid);
       expect(ids.slice(4).sort()).toEqual(['empty', 'zero']);
     });
 
-    test.each([false, true])('Duration sorts with missing values last (desc: %s)', async (desc) => {
-      const ids = await rowIds({ sorting: [{ id: 'Duration', desc }] });
+    test.each([false, true])('Duration sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Duration', desc }] });
       const valid = ['nov1', 'dec', 'nov20'];
       expect(ids.slice(0, 3)).toEqual(desc ? [...valid].reverse() : valid);
       expect(ids.slice(3).sort()).toEqual(['empty', 'startedOnly', 'zero']);
     });
 
-    test('Start Time column filter matches month text', async () => {
-      const ids = await rowIds({ columnFilters: [{ id: 'Start Time', value: 'Nov' }] });
+    test.each([false, true])('equal Start Times fall through to the secondary sort (Duration desc: %s)', (desc) => {
+      const tied = [
+        timed('short', [NOV_1, NOV_1 + 1_000]),
+        timed('long', [NOV_1, NOV_1 + 9_000]),
+        timed('later', [NOV_20, NOV_20 + 5_000]),
+      ];
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc: false }, { id: 'Duration', desc }] }, tied);
+      expect(ids).toEqual(desc ? ['long', 'short', 'later'] : ['short', 'long', 'later']);
+    });
+
+    test('Start Time column filter matches month text', () => {
+      const ids = rowIds({ columnFilters: [{ id: 'Start Time', value: 'Nov' }] });
       expect(ids.sort()).toEqual(['nov1', 'nov20', 'startedOnly']);
     });
   });
