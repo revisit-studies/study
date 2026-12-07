@@ -130,7 +130,7 @@ export function DeviceWarning({
   return (
     <Modal opened onClose={() => {}} fullScreen withCloseButton={false}>
       <Stack align="center" justify="center">
-        <IconAlertTriangle size={64} color="var(--mantine-color-orange-text)" />
+        <IconAlertTriangle size={64} color="var(--mantine-color-red-text)" />
         <Title order={3}>{warningTitle}</Title>
         {isRejected && (
           <Text size="md" ta="center" c="red">

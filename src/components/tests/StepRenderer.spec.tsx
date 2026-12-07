@@ -456,22 +456,38 @@ describe('StepRenderer', () => {
     expect(getAllByTestId('outlet').length).toBeGreaterThan(0);
   });
 
-  test('shows blocked screen-share permission errors in one alert region using the shared error color', async () => {
-    recordingMocks.value = {
+  test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
+    const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
       requiresScreenCapture: true,
       isScreenPermission: false,
       hasActiveScreenCapture: () => false,
-      screenRecordingError: 'Recording permission denied',
-      audioRecordingError: 'Microphone permission denied',
+      screenRecordingError,
+      audioRecordingError,
+    });
+    recordingMocks.value = blocked(null, null);
+
+    const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
+    const alert = getByRole('alert');
+    const lines = () => Array.from(alert.children);
+    const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {
+      recordingMocks.value = blocked(screenRecordingError, audioRecordingError);
+      await act(async () => rerender(<StepRenderer />));
+      expect(getByRole('alert')).toBe(alert);
     };
 
-    const { getByRole, queryByTestId } = await act(async () => render(<StepRenderer />));
-    const lines = Array.from(getByRole('alert').children);
-
     expect(queryByTestId('outlet')).toBeNull();
-    expect(lines.map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
-    lines.forEach((line) => expect(line.getAttribute('data-color')).toBe('red'));
+    expect(alert.textContent).toBe('');
+
+    await update('Recording permission denied', null);
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied']);
+
+    await update('Recording permission denied', 'Microphone permission denied');
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
+    lines().forEach((line) => expect(line.getAttribute('data-color')).toBe('red'));
+
+    await update(null, null);
+    expect(alert.textContent).toBe('');
   });
 
   test('exports the current study content', async () => {

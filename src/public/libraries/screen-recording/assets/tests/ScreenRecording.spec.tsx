@@ -8,6 +8,11 @@ import type { StimulusParams } from '../../../../../store/types';
 
 const stimulusProps = { setAnswer: vi.fn() } as unknown as StimulusParams<undefined>;
 
+const recordingErrors = vi.hoisted(() => ({
+  screenRecordingError: null as string | null,
+  audioRecordingError: null as string | null,
+}));
+
 vi.mock('../../../../../store/hooks/useRecording', () => ({
   useRecordingContext: () => ({
     studyHasAudioRecording: true,
@@ -19,8 +24,8 @@ vi.mock('../../../../../store/hooks/useRecording', () => ({
     isAudioCapturing: false,
     isWebcamCapturing: false,
     isMediaCapturing: false,
-    screenRecordingError: 'Recording permission denied',
-    audioRecordingError: 'Microphone permission denied',
+    screenRecordingError: recordingErrors.screenRecordingError,
+    audioRecordingError: recordingErrors.audioRecordingError,
     audioMediaStream: { current: null },
     entireScreenConfirmationPending: false,
     entireScreenCompatibilityMessage: null,
@@ -43,8 +48,18 @@ vi.mock('../../../../../components/interface/ScreenSharePreview', () => ({
   ScreenSharePreview: () => null,
 }));
 
+function renderPermission() {
+  return (
+    <MantineProvider>
+      <ScreenRecordingPermission {...stimulusProps} />
+    </MantineProvider>
+  );
+}
+
 describe('ScreenRecordingPermission', () => {
   beforeEach(() => {
+    recordingErrors.screenRecordingError = null;
+    recordingErrors.audioRecordingError = null;
     vi.stubGlobal('matchMedia', vi.fn(() => ({
       matches: false,
       addEventListener: vi.fn(),
@@ -57,15 +72,27 @@ describe('ScreenRecordingPermission', () => {
     vi.unstubAllGlobals();
   });
 
-  test('announces permission errors in one alert region using the header error color', () => {
-    render(
-      <MantineProvider>
-        <ScreenRecordingPermission {...stimulusProps} />
-      </MantineProvider>,
-    );
+  test('keeps one persistent alert region whose lines use the header error color', () => {
+    const { rerender } = render(renderPermission());
+    const alert = screen.getByRole('alert');
+    const lines = () => Array.from(alert.children) as HTMLElement[];
+    const update = (screenRecordingError: string | null, audioRecordingError: string | null) => {
+      recordingErrors.screenRecordingError = screenRecordingError;
+      recordingErrors.audioRecordingError = audioRecordingError;
+      rerender(renderPermission());
+      expect(screen.getByRole('alert')).toBe(alert);
+    };
 
-    const lines = Array.from(screen.getByRole('alert').children) as HTMLElement[];
-    expect(lines.map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
-    lines.forEach((line) => expect(line.style.color).toBe('var(--mantine-color-red-text)'));
+    expect(alert.textContent).toBe('');
+
+    update('Recording permission denied', null);
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied']);
+
+    update('Recording permission denied', 'Microphone permission denied');
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
+    lines().forEach((line) => expect(line.style.color).toBe('var(--mantine-color-red-text)'));
+
+    update(null, null);
+    expect(alert.textContent).toBe('');
   });
 });

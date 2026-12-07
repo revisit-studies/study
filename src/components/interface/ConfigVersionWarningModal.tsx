@@ -48,7 +48,7 @@ export function ConfigVersionWarningModal() {
   return (
     <Affix position={{ top: 20, right: 20 }} zIndex={300}>
       <Alert
-        color="yellow"
+        color="orange"
         radius="sm"
         title="Study Configuration Has Changed"
         icon={<IconAlertCircle />}
@@ -57,8 +57,8 @@ export function ConfigVersionWarningModal() {
         onClose={() => setOpened(false)}
         styles={{
           root: {
-            backgroundColor: 'light-dark(var(--mantine-color-yellow-1), var(--mantine-color-dark-6))',
-            borderColor: 'light-dark(var(--mantine-color-yellow-4), var(--mantine-color-yellow-8))',
+            backgroundColor: 'light-dark(var(--mantine-color-orange-1), var(--mantine-color-dark-6))',
+            borderColor: 'light-dark(var(--mantine-color-orange-4), var(--mantine-color-orange-8))',
             opacity: 1,
           },
         }}
@@ -70,7 +70,7 @@ export function ConfigVersionWarningModal() {
         </Text>
         {developmentModeEnabled && (
           <Group w="100%" justify="end">
-            <Button onClick={() => getNewParticipant(storageEngine, studyHref)} color="yellow" variant="filled" autoContrast>
+            <Button onClick={() => getNewParticipant(storageEngine, studyHref)} color="orange" variant="filled" autoContrast>
               Next Participant
             </Button>
           </Group>

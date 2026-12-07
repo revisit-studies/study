@@ -59,18 +59,27 @@ describe('WebcamRecordingPermission', () => {
     vi.unstubAllGlobals();
   });
 
-  test('announces permission errors in one alert region using the header error color', () => {
+  test('keeps one persistent alert region whose lines use the header error color', () => {
     const { rerender } = render(renderPermission());
-
-    expect(screen.getByRole('alert').textContent).toBe('');
-
-    recordingErrors.screenRecordingError = 'Recording permission denied';
-    recordingErrors.audioRecordingError = 'Microphone permission denied';
-    rerender(renderPermission());
-
     const alert = screen.getByRole('alert');
-    const lines = Array.from(alert.children) as HTMLElement[];
-    expect(lines.map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
-    lines.forEach((line) => expect(line.style.color).toBe('var(--mantine-color-red-text)'));
+    const lines = () => Array.from(alert.children) as HTMLElement[];
+    const update = (screenRecordingError: string | null, audioRecordingError: string | null) => {
+      recordingErrors.screenRecordingError = screenRecordingError;
+      recordingErrors.audioRecordingError = audioRecordingError;
+      rerender(renderPermission());
+      expect(screen.getByRole('alert')).toBe(alert);
+    };
+
+    expect(alert.textContent).toBe('');
+
+    update('Recording permission denied', null);
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied']);
+
+    update('Recording permission denied', 'Microphone permission denied');
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
+    lines().forEach((line) => expect(line.style.color).toBe('var(--mantine-color-red-text)'));
+
+    update(null, null);
+    expect(alert.textContent).toBe('');
   });
 });
