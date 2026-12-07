@@ -10,6 +10,7 @@ import {
   IconListCheck, IconSettings, IconMoon, IconSun,
 } from '@tabler/icons-react';
 import { PREFIX } from '../../utils/Prefix';
+import { getRevisitWordmarkUrl } from '../../utils/studyLogo';
 import { useAppColorMode } from '../../components/AppThemeProvider';
 import { useLandingPreferences } from '../../utils/landingPreferences';
 
@@ -56,7 +57,7 @@ export function AppHeader({
           <Flex component={Link} to="/" aria-label="reVISit home" align="center" style={{ color: 'inherit', textDecoration: 'none', minWidth: 0 }}>
             <Image
               w={40}
-              src={`${PREFIX}revisitAssets/favicon.svg`}
+              src={getRevisitWordmarkUrl(colorMode)}
               alt="Revisit Logo"
               style={{ flexShrink: 0 }}
             />
