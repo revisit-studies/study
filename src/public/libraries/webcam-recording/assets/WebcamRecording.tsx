@@ -1,5 +1,5 @@
 import {
-  Box, Button, Title,
+  Box, Button, Text, Title,
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useRecordingContext } from '../../../../store/hooks/useRecording';
@@ -123,8 +123,8 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <Button type="button" onClick={isWebcamCapturing ? stopScreenCapture : startWebcamCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
             {isWebcamCapturing ? 'Stop Recording' : 'Start Recording'}
           </Button>
-          {error && <p style={{ color: 'red' }}>{error}</p>}
-          {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
+          {error && <Text role="alert" c="red" my="md">{error}</Text>}
+          {audioRecordingError && <Text role="alert" c="red" my="md">{audioRecordingError}</Text>}
         </li>
         <li>
           <strong>Confirm your webcam preview</strong>

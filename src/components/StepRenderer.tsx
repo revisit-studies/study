@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu,
+  ActionIcon, AppShell, Button, Flex, Menu, Text,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -470,8 +470,8 @@ export function StepRenderer() {
                             <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
                           </>
                         ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
-                        {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
-                        {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
+                        {screenRecording.screenRecordingError && <Text role="alert" c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                        {screenRecording.audioRecordingError && <Text role="alert" c="red" my="md">{screenRecording.audioRecordingError}</Text>}
                       </div>
                     )}
                   </div>

@@ -1,5 +1,5 @@
 import {
-  Box, Button, Flex, Title,
+  Box, Button, Flex, Text, Title,
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useRecordingContext } from '../../../../store/hooks/useRecording';
@@ -136,8 +136,8 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" my="sm">
             {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
-          {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
-          {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
+          {screenRecordingError && <Text role="alert" c="red" my="md">{screenRecordingError}</Text>}
+          {audioRecordingError && <Text role="alert" c="red" my="md">{audioRecordingError}</Text>}
           {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}
         </li>
         <li>
