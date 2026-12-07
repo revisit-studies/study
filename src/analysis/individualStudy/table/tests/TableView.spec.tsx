@@ -1,11 +1,12 @@
 import { ReactNode } from 'react';
 import type { isLightColor } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, renderHook } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { useParams } from 'react-router';
+import type { useMantineReactTable } from 'mantine-react-table';
 import { StudyConfig } from '../../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../../storage/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
@@ -380,8 +381,19 @@ describe('TableView', () => {
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => 90_000 } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(90_000) } }));
     expect(html).toContain('01:30'); // 90 seconds
+  });
+
+  test('Duration Cell: NaN date shows "N/A" (youtubeReadableDuration fallback)', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
+    // new Date(NaN) is a Date object; Number.isNaN(DateObject) === false → truthy branch
+    // +new Date(NaN) === NaN → youtubeReadableDuration(NaN) falsy → 'N/A' shown
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(NaN) } }));
+    expect(html).toContain('N/A');
   });
 
   test('Duration Cell: missing duration shows "N/A"', () => {
@@ -400,7 +412,7 @@ describe('TableView', () => {
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => 0 } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(0) } }));
     expect(html).toContain('None');
   });
 
@@ -410,7 +422,7 @@ describe('TableView', () => {
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
     const d = new Date(2026, 0, 15, 10, 30);
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => d.getTime() } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => d } }));
     expect(html).toContain(d.toLocaleDateString([], { hour: '2-digit', minute: '2-digit' }));
   });
 
@@ -423,13 +435,59 @@ describe('TableView', () => {
     expect(html).toContain('None');
   });
 
-  test.each(['Start Time', 'Duration'])('%s column returns undefined for missing times and sorts them last', (header) => {
-    renderToStaticMarkup(
-      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
-    );
-    const col = capturedTableOptions!.columns.find((c) => c.header === header)!;
-    expect(col.accessorFn!(makeParticipant({ answers: {} }))).toBeUndefined();
-    expect(col).toMatchObject({ sortingFn: 'basic', sortUndefined: 'last' });
+  // ── Time columns in a real table ───────────────────────────────────────────
+
+  describe('time columns with the real table', () => {
+    const NOV_1 = new Date(2026, 10, 1, 12).getTime();
+    const NOV_20 = new Date(2026, 10, 20, 12).getTime();
+    const DEC_3 = new Date(2026, 11, 3, 12).getTime();
+    const timed = (participantId: string, ...times: [number, number][]) => makeParticipant({
+      participantId,
+      answers: Object.fromEntries(times.map(([startTime, endTime], i) => [
+        `task_${i}`, makeStoredAnswer({ startTime, endTime }),
+      ])),
+    });
+    // A mix of valid, missing, and zero/unset times, deliberately out of order.
+    const participants = [
+      timed('dec', [DEC_3, DEC_3 + 5_000]),
+      timed('empty'),
+      timed('nov1', [NOV_1 + 1_000, NOV_1 + 4_000], [NOV_1, NOV_1 + 2_000]),
+      timed('zero', [0, -1], [0, 0]),
+      timed('nov20', [NOV_20, NOV_20 + 60_000]),
+      timed('startedOnly', [NOV_20 + 1, -1]),
+    ];
+
+    async function rowIds(state: { sorting?: { id: string; desc: boolean }[]; columnFilters?: { id: string; value: unknown }[] }) {
+      const { useMantineReactTable: useRealTable } = await vi.importActual<{ useMantineReactTable: typeof useMantineReactTable }>('mantine-react-table');
+      renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={participants} />);
+      const { columns } = capturedTableOptions!;
+      const { result } = renderHook(() => useRealTable({
+        columns: columns as Parameters<typeof useMantineReactTable<ParticipantDataWithStatus>>[0]['columns'],
+        data: participants,
+        getRowId: (row) => row.participantId,
+        initialState: state,
+      }));
+      return result.current.getRowModel().rows.map((row) => row.id);
+    }
+
+    test.each([false, true])('Start Time sorts with missing values last (desc: %s)', async (desc) => {
+      const ids = await rowIds({ sorting: [{ id: 'Start Time', desc }] });
+      const valid = ['nov1', 'nov20', 'startedOnly', 'dec'];
+      expect(ids.slice(0, 4)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(4).sort()).toEqual(['empty', 'zero']);
+    });
+
+    test.each([false, true])('Duration sorts with missing values last (desc: %s)', async (desc) => {
+      const ids = await rowIds({ sorting: [{ id: 'Duration', desc }] });
+      const valid = ['nov1', 'dec', 'nov20'];
+      expect(ids.slice(0, 3)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(3).sort()).toEqual(['empty', 'startedOnly', 'zero']);
+    });
+
+    test('Start Time column filter matches month text', async () => {
+      const ids = await rowIds({ columnFilters: [{ id: 'Start Time', value: 'Nov' }] });
+      expect(ids.sort()).toEqual(['nov1', 'nov20', 'startedOnly']);
+    });
   });
 
   // ── Correct Answers column ─────────────────────────────────────────────────

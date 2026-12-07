@@ -31,9 +31,8 @@ import { DISTINCT_COLOR_PALETTE, participantColors, participantForeground } from
 import { ParticipantTimeoutModal } from '../ParticipantTimeoutModal';
 import { getParticipantDuration, getParticipantStartTime, timeColumnSorting } from './participantTimes';
 
-function formatDate(timestamp: number | undefined): JSX.Element {
-  const date = new Date(timestamp ?? NaN);
-  if (date.valueOf() === 0 || Number.isNaN(date.valueOf())) {
+function formatDate(date: Date | undefined): JSX.Element {
+  if (!date || date.valueOf() === 0 || Number.isNaN(date.valueOf())) {
     return <Text size="sm" c="dimmed">None</Text>;
   }
 
@@ -215,7 +214,7 @@ export function TableView({
         header: 'Duration',
         size: 120,
         ...timeColumnSorting,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, number | undefined> }) => (
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date | undefined> }) => (
           <Badge
             variant="light"
             size="md"
@@ -223,7 +222,7 @@ export function TableView({
             leftSection={<IconHourglassEmpty width={18} height={18} style={{ paddingTop: 1 }} />}
             pb={1}
           >
-            {youtubeReadableDuration(cell.getValue() ?? NaN) || 'N/A'}
+            {youtubeReadableDuration(Number(cell.getValue())) || 'N/A'}
           </Badge>
         ),
 
@@ -233,7 +232,7 @@ export function TableView({
         header: 'Start Time',
         size: 150,
         ...timeColumnSorting,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, number | undefined> }) => formatDate(cell.getValue()),
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date | undefined> }) => formatDate(cell.getValue()),
       },
       {
         accessorFn: (row: ParticipantDataWithStatus) => Object.values(row.answers)
