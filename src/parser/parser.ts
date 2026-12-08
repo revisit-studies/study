@@ -868,14 +868,6 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
         category: 'invalid-config',
       });
     }
-    if (data.uiConfig.allowUnverifiedEntireScreen && !data.uiConfig.requireEntireScreen) {
-      errors.push({
-        message: 'allowUnverifiedEntireScreen requires uiConfig.requireEntireScreen to be true',
-        instancePath: '/uiConfig/allowUnverifiedEntireScreen',
-        params: {},
-        category: 'invalid-config',
-      });
-    }
     const importedLibraries = data.importedLibraries || [];
     const importedLibrariesData = await loadLibrariesParseNamespace(importedLibraries, errors, warnings);
 

@@ -34,7 +34,7 @@ vi.mock('@mantine/core', () => {
     Container: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     List,
     Stack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    Text: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    Text: ({ children, c }: { children?: ReactNode, c?: string }) => <div data-color={c}>{children}</div>,
   };
 });
 
@@ -145,7 +145,7 @@ describe('VirtualChinrestCalibration replay', () => {
     await waitFor(() => expect(getByTestId('slider').getAttribute('data-value')).toBe('428'));
     expect(getByTestId('slider').getAttribute('data-disabled')).toBe('true');
     expect((getByRole('button', { name: 'Confirm Size' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(getByText(/Calibration Complete/)).toBeDefined();
+    expect(getByText(/Calibration Complete/).getAttribute('data-color')).toBe('green');
     expect(getByText(/5.00/)).toBeDefined();
   });
 

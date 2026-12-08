@@ -226,7 +226,7 @@ export function NextButton({
           {nextButtonDisableTime && (nextButtonDisableTime - timer) < 10000 && (
             (nextButtonDisableTime - timer) > 0
               ? (
-                <Alert mt="md" title="Next button disables soon" color="yellow" icon={<IconAlertTriangle />}>
+                <Alert mt="md" title="Next button disables soon" color="orange" icon={<IconAlertTriangle />}>
                   The next button disables in
                   {' '}
                   {Math.ceil((nextButtonDisableTime - timer) / 1000)}
@@ -242,7 +242,7 @@ export function NextButton({
                 </Alert>
               ))}
           {autoAdvanceWarning && (
-            <Alert mt="md" title="Automatically advancing soon" color="yellow" icon={<IconAlertTriangle />}>
+            <Alert mt="md" title="Automatically advancing soon" color="orange" icon={<IconAlertTriangle />}>
               {autoAdvanceWarning.message}
             </Alert>
           )}

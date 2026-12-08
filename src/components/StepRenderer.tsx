@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu,
+  ActionIcon, AppShell, Button, Flex, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -53,6 +53,7 @@ export function StepRenderer() {
   const isAnalysis = useIsAnalysis();
   const startupInteractionBlocked = useStartupInteractionBlocked();
   const studyConfig = useStudyConfig();
+  const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
 
   const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
@@ -406,7 +407,7 @@ export function StepRenderer() {
                 {studyConfig.uiConfig.logoPath && (
                   <img
                     alt="Study logo"
-                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath)}
+                    src={getStudyLogoUrl(studyConfig.uiConfig.logoPath, studyColorMode)}
                     style={{ height: 40, maxWidth: 120, objectFit: 'contain' }}
                   />
                 )}
@@ -470,8 +471,10 @@ export function StepRenderer() {
                             <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
                           </>
                         ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
-                        {screenRecording.screenRecordingError && <p role="alert">{screenRecording.screenRecordingError}</p>}
-                        {screenRecording.audioRecordingError && <p role="alert">{screenRecording.audioRecordingError}</p>}
+                        <div role="alert">
+                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        </div>
                       </div>
                     )}
                   </div>

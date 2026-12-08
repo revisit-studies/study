@@ -29,7 +29,6 @@ let mockCurrentComponent = 'intro';
 let mockIdentifier = 'intro_0';
 let mockGlobalStoreEnabled = false;
 let mockRequireEntireScreen = false;
-let mockAllowUnverifiedEntireScreen = false;
 let mockCompleted = false;
 let mockGlobalRevision = 0;
 let mockGlobalStoreSubmitting = false;
@@ -124,7 +123,7 @@ vi.mock('../useStudyConfig', () => ({
   useStudyConfig: () => ({
     globalVariables: mockGlobalStoreEnabled ? { budget: { initialValue: 100 } } : undefined,
     uiConfig: {
-      recordScreenFPS: undefined, recordAudio: false, recordWebcam: false, requireEntireScreen: mockRequireEntireScreen, allowUnverifiedEntireScreen: mockAllowUnverifiedEntireScreen,
+      recordScreenFPS: undefined, recordAudio: false, recordWebcam: false, requireEntireScreen: mockRequireEntireScreen,
     },
     sequence: {
       id: 'root', order: 'fixed', components: ['intro', 'end'], skip: [],
@@ -180,7 +179,6 @@ beforeEach(() => {
   mockIdentifier = 'intro_0';
   mockGlobalStoreEnabled = false;
   mockRequireEntireScreen = false;
-  mockAllowUnverifiedEntireScreen = false;
   mockAssetOwner.trialAssetEntry = undefined;
   mockCompleted = false;
   mockGlobalRevision = 0;
@@ -291,13 +289,11 @@ describe('useRecording', () => {
 
 describe('useRecording startScreenCapture', () => {
   test.each([
-    ['tab', 'browser', 'live', true, /tab or window/],
-    ['window', 'window', 'live', true, /tab or window/],
-    ['unverifiable', undefined, 'live', false, /cannot verify/],
-    ['ended', undefined, 'ended', true, /sharing has stopped/],
-  ])('rejects %s capture for a whole-monitor study', async (_kind, surface, readyState, allowUnverified, message) => {
+    ['tab', 'browser', 'live', /tab or window/],
+    ['window', 'window', 'live', /tab or window/],
+    ['ended', undefined, 'ended', /sharing has stopped/],
+  ])('rejects %s capture for a whole-monitor study', async (_kind, surface, readyState, message) => {
     mockRequireEntireScreen = true;
-    mockAllowUnverifiedEntireScreen = allowUnverified;
     mockRecordingConfig.studyHasScreenRecording = true;
     mockRecordingConfig.currentComponentHasScreenRecording = true;
     const track = { ...mockTrackFactory(), readyState, getSettings: () => ({ displaySurface: surface }) };
@@ -313,7 +309,6 @@ describe('useRecording startScreenCapture', () => {
 
   test('records an unreported surface only after confirmation of each share', async () => {
     mockRequireEntireScreen = true;
-    mockAllowUnverifiedEntireScreen = true;
     mockRecordingConfig.studyHasScreenRecording = true;
     mockRecordingConfig.currentComponentHasScreenRecording = true;
     mockAssetOwner.trialAssetEntry = { identifier: mockIdentifier, key: 'this-visit' };
@@ -324,7 +319,7 @@ describe('useRecording startScreenCapture', () => {
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockImplementation(async () => screenStream());
     const { result } = renderHook(() => useRecording());
 
-    expect(result.current.entireScreenCompatibilityMessage).toMatch(/confirm your entire monitor/);
+    expect(result.current.entireScreenCompatibilityMessage).toMatch(/cannot verify .* confirm it in the preview/);
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.entireScreenConfirmationPending).toBe(true));
     expect(result.current.hasActiveScreenCapture()).toBe(false);
@@ -345,7 +340,6 @@ describe('useRecording startScreenCapture', () => {
 
   test('verifies a live monitor and releases the gate in Development Mode', async () => {
     mockRequireEntireScreen = true;
-    mockAllowUnverifiedEntireScreen = true;
     mockRecordingConfig.studyHasScreenRecording = true;
     mockRecordingConfig.currentComponentHasScreenRecording = true;
     const track = { ...mockTrackFactory(), readyState: 'live', getSettings: () => ({ displaySurface: 'monitor' }) };

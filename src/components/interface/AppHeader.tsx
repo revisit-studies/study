@@ -14,6 +14,7 @@ import {
   Title,
   Tooltip,
   Text,
+  useComputedColorScheme,
 } from '@mantine/core';
 import {
   IconChartHistogram,
@@ -67,6 +68,7 @@ export function AppHeader({
   onExportPdf?: () => Promise<void> | void;
 }) {
   const studyConfig = useStoreSelector((state) => state.config);
+  const studyColorMode = useComputedColorScheme('light');
   const isAnalysis = useIsAnalysis();
 
   const answers = useStoreSelector((state) => state.answers);
@@ -235,7 +237,7 @@ export function AppHeader({
       <Grid align="center">
         <Grid.Col span={4}>
           <Flex align="center">
-            <Image w={40} src={getStudyLogoUrl(logoPath)} alt="Study Logo" className="logoImage" />
+            <Image w={40} src={getStudyLogoUrl(logoPath, studyColorMode)} alt="Study Logo" className="logoImage" />
             <Space w="md" />
             {showTitle ? (
               <Title

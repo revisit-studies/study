@@ -659,7 +659,7 @@ export function DownloadTidy({
                 ))}
               </Table.Tbody>
             </Table>
-          ) : tableDataStatus === 'error' && tableError ? <Alert variant="light">{tableError.message}</Alert> : null}
+          ) : tableDataStatus === 'error' && tableError ? <Alert variant="light" color="red">{tableError.message}</Alert> : null}
         <LoadingOverlay visible={tableDataStatus === 'pending' || tableDataStatus === 'idle'} />
       </Box>
 
