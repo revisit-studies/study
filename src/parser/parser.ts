@@ -40,7 +40,9 @@ import { responseValueKeys, visibilityControllerTypes } from '../utils/responseV
 import { getDropdownOptions } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
 import { hasResponseScorer } from '../utils/correctAnswer';
-import { hasStudyModule, preloadStudyConfigModules } from '../utils/studyModules';
+import {
+  collectStudyModulePaths, getStudyModuleStatus, hasStudyModule, preloadStudyModules,
+} from '../utils/studyModules';
 
 // Compiling the schemas takes 100-200 ms of main-thread time, several times
 // that on slow devices. Compile each on first use instead of while the app's
@@ -239,6 +241,26 @@ function isTemplatedPath(path: string) {
   } catch {
     return false;
   }
+}
+
+// The module paths named by responses anywhere in a config.
+function collectResponseModulePaths(value: unknown, paths = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectResponseModulePaths(item, paths));
+  } else if (value && typeof value === 'object') {
+    Object.entries(value).forEach(([key, item]) => {
+      if (key === 'response' && Array.isArray(item)) {
+        item.forEach((response) => collectStudyModulePaths((response as { path?: unknown })?.path, paths));
+      } else {
+        collectResponseModulePaths(item, paths);
+      }
+    });
+  }
+  return paths;
+}
+
+function isScorerModulePending(path: string | undefined) {
+  return !!path && hasStudyModule(path) && getStudyModuleStatus(path) !== 'loaded';
 }
 
 function verifyReactComponent(
@@ -708,7 +730,10 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
             }
           } else if (condition.comparison === 'isCorrect'
             && !visibilityComponent.correctAnswer?.some((answer) => answer.id === condition.responseId)
-            && !hasResponseScorer(controller)) {
+            && !hasResponseScorer(controller)
+            // Study code loads on demand, so a scorer module not loaded yet
+            // cannot be checked here; the check runs once it has loaded.
+            && !isScorerModulePending(controller.path)) {
             message = `visibleIf isCorrect requires a correctAnswer for response "${condition.responseId}"`;
             action = 'Define a correctAnswer or a response scorer for the controlling response in this component';
           }
@@ -906,10 +931,12 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
 
-    // Load the study code this config names (stimuli, custom responses,
-    // scorers), so checks that need a scorer, and the first trial, can use them
-    // synchronously. This runs while the storage engine connects.
-    await preloadStudyConfigModules(data);
+    // `visibleIf: isCorrect` checks need to know whether a response's module
+    // exports a scorer. Study code loads on demand, so load response modules,
+    // usually small scorers, for the few configs that use the comparison.
+    if (JSON.stringify(data).includes('"isCorrect"')) {
+      await preloadStudyModules(collectResponseModulePaths(data));
+    }
 
     const { errors: parserErrors, warnings: parserWarnings } = verifyStudyConfig(data, importedLibrariesData);
     errors = [...errors, ...parserErrors];

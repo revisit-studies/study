@@ -489,7 +489,8 @@ describe.each([
 
     await storageEngine.saveConfig(configSimple);
 
-    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config');
+    // The background check that the active config's object still exists.
+    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config', studyId);
     expect(assignmentsSpy).not.toHaveBeenCalled();
   });
 

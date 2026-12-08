@@ -7,7 +7,7 @@ import {
   deleteObject, getBlob, getDownloadURL, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
 } from 'firebase/storage';
 import {
-  CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
+  CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
 } from 'firebase/firestore';
 import { ReCaptchaV3Provider, ReCaptchaEnterpriseProvider, initializeAppCheck } from '@firebase/app-check';
 import {
@@ -260,9 +260,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
   protected override async confirmParticipantReservation(participant: ParticipantData, reservationToken?: string, fromCache = false) {
     if (fromCache) {
-      // Confirming a cached session never writes, so a plain read is enough and
+      // Confirming a cached session never writes, so a single read is enough and
       // saves the transaction's commit round trip.
-      const assignment = (await getDoc(this.assignmentReference(participant.participantId))).data() as SequenceAssignment | undefined;
+      // Read from the server: during a connection loss getDoc can answer from
+      // the local cache, which may not show a reservation that has changed.
+      const assignment = (await getDocFromServer(this.assignmentReference(participant.participantId))).data() as SequenceAssignment | undefined;
       if (!assignment?.initialization) return true;
       if (assignment.creationIndex === undefined || assignment.creationIndex + 1 !== participant.participantIndex) return false;
       // A cached first write does not prove that its upload succeeded.
@@ -377,10 +379,10 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     return storageObj;
   }
 
-  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>) {
+  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>, studyId?: string) {
     const storageRef = ref(
       this.storage,
-      `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
+      `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
     );
 
     if (objectToUpload instanceof Blob) {
@@ -632,9 +634,33 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   // this browser waits for its release instead of polling the held lock.
   private lockReleases = new Map<string, Promise<void>>();
 
-  /** Resolves once every lock release this engine started has finished. */
+  // Background writes of lock expiries for older clients, still in flight.
+  private lockExpiryWrites = new Set<Promise<void>>();
+
+  /** Resolves once every lock release and expiry write this engine started has finished. */
   protected async settleLockReleases() {
-    await Promise.all(this.lockReleases.values());
+    await Promise.all([...this.lockReleases.values(), ...this.lockExpiryWrites]);
+  }
+
+  /**
+   * Writes the lease's real expiry, derived from the committed acquiredAt, for
+   * clients from before acquiredAt existed. Without it, a lock whose release
+   * never arrives (a closed tab) would block those clients until a current
+   * client took it over. Runs in the background, so taking the lock still costs
+   * no extra round trips, and only touches the lease it was started for.
+   */
+  private publishLegacyLockExpiry(lockDocument: ReturnType<typeof doc>, token: string) {
+    const write = runTransaction(this.firestore, async (transaction) => {
+      const data = (await transaction.get(lockDocument)).data() as { token?: string; acquiredAt?: unknown } | undefined;
+      const holder = parseLockHolder(data);
+      if (!holder || data?.token !== token || data.acquiredAt === undefined) return;
+      transaction.update(lockDocument, { expiresAt: holder.expiresAt });
+    }).catch((error) => {
+      console.warn('Failed to publish the study lock expiry for older clients:', error);
+    }).finally(() => {
+      this.lockExpiryWrites.delete(write);
+    });
+    this.lockExpiryWrites.add(write);
   }
 
   protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
@@ -651,9 +677,9 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       // The backend stamps the lease start at commit, so taking or renewing a
       // lock needs no clock reads.
       acquiredAt: serverTimestamp(),
-      // Older clients only understand expiresAt. Without a clock read we cannot
-      // compute a real expiry, so give them one that never passes: they must
-      // not take over a live lock. New clients ignore it in favor of acquiredAt.
+      // Older clients only understand expiresAt. Until the real expiry is
+      // published below, give them one that never passes, so they cannot take
+      // over a live lock. New clients ignore it in favor of acquiredAt.
       expiresAt: Number.MAX_SAFE_INTEGER,
     });
     // Our lease starts before the transaction that commits acquiredAt, so it
@@ -694,6 +720,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
         setTimeout(resolve, 100);
       });
     }
+    this.publishLegacyLockExpiry(lockDocument, token);
 
     let lockRefreshError: unknown;
     let lockLost = false;
@@ -710,6 +737,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       });
       leaseStartedAt = refreshStartedAt;
       lockRefreshError = undefined;
+      this.publishLegacyLockExpiry(lockDocument, token);
     };
     const refreshTimer = setInterval(() => {
       refreshLock().catch((error) => {

@@ -154,8 +154,11 @@ export function useCurrentComponent(): string {
         }
       }
     }
+  // nextFunc is listed so a dynamic block whose function code arrives after the
+  // first render still generates its component. Its identity only changes when
+  // the block or its code changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, savePending, globalGraph, currentStep, funcIndex, participantSequence, studyConfig.sequence, savedComponentName, generatedScope, isAnalysis]);
+  }, [startupInteractionBlocked, savePending, globalGraph, currentStep, funcIndex, participantSequence, studyConfig.sequence, savedComponentName, generatedScope, isAnalysis, nextFunc]);
 
   if (typeof currentStep === 'number' && flatSequence[currentStep] === 'end') {
     return 'end';

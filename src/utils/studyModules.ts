@@ -47,8 +47,9 @@ export function hasStudyModule(path: string) {
 
 /**
  * Loads a study file, sharing one request between callers. Resolves to null
- * when no such file exists or it failed to load. A failed load is retried on
- * the next request, since the failure may have been a dropped connection.
+ * when no such file exists or it failed to load. An explicit load after a
+ * failure tries again, though a browser may keep the failed import until the
+ * page reloads; `getStudyModule` does not retry on its own.
  */
 export function loadStudyModule(path: string): Promise<StudyModule | null> {
   const key = moduleKey(path);
@@ -122,6 +123,27 @@ export function collectStudyModulePaths(value: unknown, paths = new Set<string>(
 /** Loads every study file a config references. */
 export function preloadStudyConfigModules(config: unknown) {
   return preloadStudyModules(collectStudyModulePaths(config));
+}
+
+/** Study code that a study needs could not be downloaded. */
+export class StudyModuleLoadError extends Error {
+  constructor(public readonly paths: string[]) {
+    super(`Some of this study's code could not be downloaded (${paths.join(', ')}). Check your connection and reload the page.`);
+    this.name = 'StudyModuleLoadError';
+  }
+}
+
+/**
+ * Loads every study file a config references and throws a
+ * `StudyModuleLoadError` if any could not be downloaded, so a study never
+ * starts without code it needs: its trials would render blank, and scoring
+ * or visibility rules would act as if the code did not exist.
+ */
+export async function ensureStudyConfigModules(config: unknown) {
+  const paths = [...collectStudyModulePaths(config)];
+  await preloadStudyModules(paths);
+  const failedPaths = paths.filter((path) => getStudyModuleStatus(path) === 'failed');
+  if (failedPaths.length > 0) throw new StudyModuleLoadError(failedPaths);
 }
 
 function subscribe(listener: () => void) {

@@ -9,6 +9,7 @@ import { isDynamicBlock, isFactorBlock } from '../utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { getStudyModuleStatus } from '../../utils/studyModules';
 
 global.fetch = vi.fn();
 
@@ -3584,6 +3585,25 @@ describe('conditional response config', () => {
 
     const result = await parseStudyConfig(JSON.stringify(config));
     expect(result.errors).toEqual([]);
+  });
+
+  test('parsing downloads no study code unless a response visibility rule needs a scorer', async () => {
+    const scorer = 'test-response-functions/assets/SelectionScore.response.ts';
+    const stimulus = 'tutorial/assets/replication/JNDDynamic.tsx';
+    const plain = configWithCondition({ responseId: 'attended', comparison: 'equals', value: 'yes' });
+    (plain.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(plain))).errors).toEqual([]);
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
+
+    const scored = configWithCondition(
+      { responseId: 'attended', comparison: 'isCorrect', value: true },
+      { type: 'numerical', path: scorer },
+    );
+    (scored.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(scored))).errors).toEqual([]);
+    // Only response modules load, so the scorer check can run; stimuli wait for the study shell.
+    expect(getStudyModuleStatus(scorer)).toBe('loaded');
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
   });
 
   test('isCorrect rejects a validation-only controller without a correctAnswer', async () => {

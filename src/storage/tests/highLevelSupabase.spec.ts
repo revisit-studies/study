@@ -1150,8 +1150,6 @@ describe.each([
 
   test('participant completion lookup propagates provider failures', async () => {
     const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-    // Startup's first check after admitting a new participant skips the read.
-    await expect(storageEngine.getParticipantCompletionStatus(participant.participantId)).resolves.toBe(false);
     nextSupabaseSelectError = { message: 'permission denied', code: '42501' };
 
     await expect(

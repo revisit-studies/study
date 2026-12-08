@@ -158,13 +158,13 @@ describe('fetchConfig', () => {
       expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps a successful config for the page in production', async () => {
+    it('fetches again after settling in production, so a fixed config loads without a reload', async () => {
       vi.stubEnv('DEV', false);
       const shared = makeGlobalConfig(globalConfig);
       await getStudyConfig('plain-study', shared);
       await getStudyConfig('plain-study', shared);
 
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
     it('never keeps a failed load in production', async () => {

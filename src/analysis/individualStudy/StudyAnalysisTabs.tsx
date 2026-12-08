@@ -376,7 +376,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
       const messageListener = (event: MessageEvent) => {
         if (event.data.type === 'revisitWidget/CONFIG' && storageEngine) {
           parseStudyConfig(event.data.payload)
-            .then((cf) => {
+            .then(async (cf) => {
+              // Scoring answers needs the scorers this config names.
+              await preloadStudyConfigModules(cf);
               if (!cancelled) {
                 setStudyConfig(cf);
               }
@@ -399,7 +401,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
     }
 
     getStudyConfig(routeStudyId, globalConfig)
-      .then((cf) => {
+      .then(async (cf) => {
+        // Scoring answers needs the scorers this config names.
+        if (cf) await preloadStudyConfigModules(cf);
         if (!cancelled && cf) {
           setStudyConfig(cf);
         }

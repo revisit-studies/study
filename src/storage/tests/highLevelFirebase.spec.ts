@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { signInAnonymously, signOut } from '@firebase/auth';
 import {
-  enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocsFromServer, setDoc,
+  enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
@@ -371,6 +371,7 @@ vi.mock('firebase/firestore', () => {
     doc: vi.fn(mockDoc),
     setDoc: vi.fn(mockSetDoc),
     getDoc: vi.fn(mockGetDoc),
+    getDocFromServer: vi.fn(mockGetDoc),
     getDocs: vi.fn(mockGetDocs),
     getCountFromServer: vi.fn(async (reference) => { const snapshot = await mockGetDocs(reference); return { data: () => ({ count: snapshot.docs.length }) }; }),
     getDocsFromServer: vi.fn(mockGetDocs),
@@ -1986,16 +1987,17 @@ describe.each([
     expect(plainRecordReads).toHaveLength(2);
   });
 
-  test('confirming a cached session uses a plain read, not a transaction', async () => {
+  test('confirming a cached session uses a server read, not a transaction', async () => {
     const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
     vi.mocked(runTransaction).mockClear();
-    vi.mocked(getDoc).mockClear();
+    vi.mocked(getDocFromServer).mockClear();
     // @ts-expect-error Exercise the cached-session confirmation directly.
     await expect(storageEngine.confirmParticipantReservation(participant, undefined, true)).resolves.toBe(true);
     // @ts-expect-error A cache from a different reservation is not confirmed.
     await expect(storageEngine.confirmParticipantReservation({ ...participant, participantIndex: 99 }, undefined, true)).resolves.toBe(false);
     expect(runTransaction).not.toHaveBeenCalled();
-    expect(getDoc).toHaveBeenCalledTimes(2);
+    // A server read: during a connection loss getDoc could answer from a stale cache.
+    expect(getDocFromServer).toHaveBeenCalledTimes(2);
   });
 
   test('the reservation transaction issues its reads together', async () => {
@@ -2024,6 +2026,138 @@ describe.each([
     }
   });
 
+  // ── regressions found in review of the startup changes ──────────────────────
+  type ReviewEngine = {
+    setCurrentStage: (studyId: string, stage: string) => Promise<void>;
+    setMode: (studyId: string, mode: string, value: boolean) => Promise<void>;
+    _getFromStorage: (...args: unknown[]) => Promise<unknown>;
+    _getCurrentConfigHash: () => Promise<string | null>;
+    configRepair: Promise<void>;
+    settleLockReleases: () => Promise<void>;
+    _runWithLock: <T>(key: string, operation: () => Promise<T>) => Promise<T>;
+  };
+  const review = (engine: StorageEngine) => engine as unknown as ReviewEngine;
+
+  test('enabling data collection after startup read settings still reserves a slot', async () => {
+    await review(storageEngine).setCurrentStage(studyId, 'ACTIVE');
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', false);
+    const modesDocument = await storageEngine.getModes(studyId);
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', true);
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
+    expect(await storageEngine.getSequenceAssignment(studyId, 'joining')).toBeTruthy();
+  });
+
+  test('a stage set after startup read settings is not overwritten by admission', async () => {
+    const modesDocument = await storageEngine.getModes(studyId);
+    expect(modesDocument.stage).toBeUndefined();
+    await review(storageEngine).setCurrentStage(studyId, 'LIVE');
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
+    expect((await storageEngine.getModes(studyId)).stage?.currentStage.stageName).toBe('LIVE');
+  });
+
+  test('the first completion check sees a completion committed by another tab', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    await other.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    expect(await other.finalizeParticipant()).toMatchObject({ status: 'complete' });
+    expect(await storageEngine.getParticipantCompletionStatus('shared')).toBe(true);
+  });
+
+  test('confirming a cached session never trusts a stale cached assignment', async () => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    const path = Object.keys(firestoreData).find((key) => key.endsWith('/sequenceAssignment/shared'))!;
+    const cached = structuredClone(firestoreData[path]);
+    (firestoreData[path] as { creationIndex: number }).creationIndex = participant.participantIndex;
+    vi.mocked(getDoc).mockImplementationOnce(async () => ({
+      exists: () => true,
+      data: () => cached,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    }) as unknown as Awaited<ReturnType<typeof getDoc>>);
+    // @ts-expect-error Exercise cached confirmation against a stale cached snapshot.
+    expect(await storageEngine.confirmParticipantReservation(participant, undefined, true)).toBe(false);
+  });
+
+  function gateNextStorageRead(engine: StorageEngine) {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const read = review(engine)._getFromStorage.bind(engine);
+    vi.spyOn(review(engine), '_getFromStorage').mockImplementationOnce(async (...args: unknown[]) => {
+      const result = await read(...args);
+      entered();
+      await gate;
+      return result;
+    });
+    return { started, release };
+  }
+
+  test('repairing a missing config object never undoes a newer activation', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const originalHash = await hash(JSON.stringify(configSimple));
+    delete storageObjects[Object.keys(storageObjects).find((path) => path.endsWith(`${originalHash}_config`))!];
+    const { started, release } = gateNextStorageRead(storageEngine);
+    expect(await storageEngine.saveConfig(configSimple)).toBe(false);
+    await started;
+    await storageEngine.saveConfig(configSimple2);
+    release();
+    await review(storageEngine).configRepair;
+    expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(configSimple2)));
+    // The missing object itself is restored.
+    expect(Object.keys(storageObjects).some((path) => path.endsWith(`${originalHash}_config`))).toBe(true);
+  });
+
+  test('a config repair stays in the study it started in', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const hashA = await hash(JSON.stringify(configSimple));
+    const hashB = await hash(JSON.stringify(configSimple2));
+    const objectA = Object.keys(storageObjects).find((path) => path.endsWith(`${hashA}_config`))!;
+    delete storageObjects[objectA];
+    const otherStudy = `${studyId}-second`;
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(otherStudy);
+    await other.saveConfig(configSimple2);
+
+    const { started, release } = gateNextStorageRead(storageEngine);
+    await storageEngine.saveConfig(configSimple);
+    await started;
+    await storageEngine.initializeStudyDb(otherStudy);
+    release();
+    await review(storageEngine).configRepair;
+    expect(await other.getCurrentConfigHash(otherStudy)).toBe(hashB);
+    expect(storageObjects[objectA]).toBeDefined();
+    expect(Object.keys(storageObjects).some((path) => path.includes(otherStudy) && path.endsWith(`${hashA}_config`))).toBe(false);
+  });
+
+  test('a save that waited for a concurrent activation reports that settings may have changed', async () => {
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    const unchanged = review(other)._getCurrentConfigHash.bind(other);
+    // Both sessions start before either activates the config.
+    vi.spyOn(review(other), '_getCurrentConfigHash').mockImplementationOnce(async () => null).mockImplementation(unchanged);
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(true);
+    await expect(other.saveConfig(configSimple)).resolves.toBe(true);
+  });
+
+  test('a lock whose release is lost still expires for clients from before acquiredAt', async () => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('participant-assignment')}`;
+    await review(storageEngine)._runWithLock('participant-assignment', async () => {
+      // The expiry write started when the lock was taken; fail only the release.
+      vi.mocked(runTransaction).mockImplementationOnce(async () => {
+        throw new Error('network dropped during release');
+      });
+    });
+    await review(storageEngine).settleLockReleases();
+    const stored = firestoreData[lockPath] as Record<string, unknown> | undefined;
+    expect(stored).toBeDefined();
+    // dev's acquire treats a lock as held while expiresAt > its server time.
+    expect(stored!.expiresAt).toBe((stored!.acquiredAt as number) + 60_000);
+  });
+
   test('fresh participant startup does not scan all sequence assignments', async () => {
     const scanSpy = vi.spyOn(storageEngine, 'getAllSequenceAssignments');
     const countMock = vi.mocked(getCountFromServer);
@@ -2037,18 +2171,18 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).toHaveBeenCalledTimes(4);
     expect(getDocsMock).toHaveBeenCalledTimes(2);
-    // Includes creating the study's default settings once.
-    expect(transactionMock).toHaveBeenCalledTimes(9);
+    // Includes creating the study's default settings once, and the background
+    // expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(11);
 
     const getDocMock = vi.mocked(getDoc);
     getDocMock.mockClear();
     countMock.mockClear();
     getDocsMock.mockClear();
     transactionMock.mockClear();
-    // A participant admitted moments ago cannot have completed, so startup's check needs no read.
-    await expect(storageEngine.getParticipantCompletionStatus(participant.participantId)).resolves.toBe(false);
+    await storageEngine.getParticipantCompletionStatus(participant.participantId);
     expect(scanSpy).not.toHaveBeenCalled();
-    expect(getDocMock).not.toHaveBeenCalled();
+    expect(getDocMock).toHaveBeenCalledTimes(1);
     expect(countMock).not.toHaveBeenCalled();
     expect(getDocsMock).not.toHaveBeenCalled();
     expect(transactionMock).not.toHaveBeenCalled();
@@ -2071,7 +2205,8 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).not.toHaveBeenCalled();
     expect(getDocsMock).toHaveBeenCalledTimes(2);
-    expect(transactionMock).toHaveBeenCalledTimes(6);
+    // Includes the background expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(8);
   });
 
   test('returning legacy assignment derives its indexes without an assignment scan', async () => {
@@ -2116,8 +2251,9 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).toHaveBeenCalledTimes(3);
     expect(getDocsMock).not.toHaveBeenCalled();
-    // Includes creating the study's default settings once.
-    expect(transactionMock).toHaveBeenCalledTimes(7);
+    // Includes creating the study's default settings once, and the background
+    // expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(9);
   });
 
   test.each([false, true])('legacy mixed timestamps preserve the sequence slot (returning: %s)', async (returning) => {

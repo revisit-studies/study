@@ -31,10 +31,8 @@ async function fetchStudyConfigText(configLocation: string): Promise<ConfigTextR
 }
 
 // Participant startup asks for the same config from the storage route and the
-// study shell at nearly the same time. Share one download. Production keeps a
-// successful download for the page's lifetime, since a redeploy needs a reload
-// anyway. Development only shares in-flight requests, so edited configs show up
-// without a reload. Failed downloads are never kept, so a retry fetches again.
+// study shell at nearly the same time. Share a download while it is in flight;
+// later calls fetch again, so an edited or fixed config is never served stale.
 const studyConfigRequests = new WeakMap<GlobalConfig, Map<string, Promise<ConfigTextResult>>>();
 
 function fetchStudyConfigTextOnce(configLocation: string, globalConfig: GlobalConfig) {
@@ -48,8 +46,8 @@ function fetchStudyConfigTextOnce(configLocation: string, globalConfig: GlobalCo
 
   const request = fetchStudyConfigText(configLocation);
   requests.set(configLocation, request);
-  request.then((result) => {
-    if ((import.meta.env.DEV || 'error' in result) && requests.get(configLocation) === request) requests.delete(configLocation);
+  request.finally(() => {
+    if (requests.get(configLocation) === request) requests.delete(configLocation);
   });
   return request;
 }

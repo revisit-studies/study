@@ -35,7 +35,7 @@ import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
-import { preloadStudyConfigModules } from '../utils/studyModules';
+import { ensureStudyConfigModules, preloadStudyConfigModules } from '../utils/studyModules';
 import type { AlertModalState, ParticipantMetadata } from '../store/types';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
@@ -492,6 +492,9 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       const initialColorMode = activeConfig.uiConfig.colorMode === 'userPreference'
         ? initialSystemColorMode : activeConfig.uiConfig.colorMode ?? 'light';
       try {
+        // Download the study's code while the storage engine starts up. It is
+        // awaited, and checked, only before the study state is built below.
+        const activeModulesReady = preloadStudyConfigModules(activeConfig);
         // Make sure that we have a study database and that the study database has a sequence array
         await storageEngine.initializeStudyDb(canonicalStudyId);
         if (!isCurrentStartup()) return;
@@ -554,9 +557,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
             [participantSession.participantConfigHash],
             canonicalStudyId,
           ))[participantSession.participantConfigHash] as ParsedConfig<StudyConfig>;
-          // The parser preloaded the current config's study code, not this older one's.
-          await preloadStudyConfigModules(participantConfig);
-          if (!isCurrentStartup()) return;
         }
 
         const resolvedCondition = resolveParticipantConditions({
@@ -572,6 +572,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           participantConfig,
           filteredParticipantSequence.parameters || {},
         );
+        // Templated paths in this participant's config are only resolved now, and
+        // an older participant config may name other files. Scoring, visibility
+        // rules and the first trial read study code synchronously, so wait for it.
+        await activeModulesReady;
+        await ensureStudyConfigModules(runtimeConfig);
+        if (!isCurrentStartup()) return;
         const globalProvenance = participantSession.globalStoreHead
           ? await storageEngine.getProvenance(GLOBAL_STORE_TASK, participantSession.participantId, true) : null;
         let globalGraph = globalProvenance?.globalStore;

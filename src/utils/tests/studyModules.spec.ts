@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import {
-  collectStudyModulePaths, getStudyModule, getStudyModuleStatus, hasStudyModule, loadStudyModule, preloadStudyConfigModules, useStudyModules,
+  collectStudyModulePaths, ensureStudyConfigModules, getStudyModule, getStudyModuleStatus, hasStudyModule, loadStudyModule, preloadStudyConfigModules, useStudyModules,
 } from '../studyModules';
+import { materializeParticipantConfig } from '../../parser/libraryParser';
+import { makeStudyConfig } from '../../tests/utils';
 
 // Each test uses its own file: loaded modules stay loaded for the whole run.
 describe('studyModules', () => {
@@ -60,6 +62,25 @@ describe('studyModules', () => {
   test('preloading a config makes its files available synchronously', async () => {
     await preloadStudyConfigModules({ response: [{ path: 'test-response-functions/assets/SliderScore.ts' }] });
     expect(getStudyModuleStatus('test-response-functions/assets/SliderScore.ts')).toBe('loaded');
+  });
+
+  test('a templated scorer path is loaded once a participant\'s parameters fill it in', async () => {
+    const config = makeStudyConfig({
+      components: {
+        trial: {
+          type: 'questionnaire',
+          response: [{
+            id: 'controller', type: 'numerical', prompt: 'Score', path: 'test-response-functions/assets/{{scorer}}.response.ts',
+          }],
+        },
+      },
+      sequence: { order: 'fixed', components: ['trial'] },
+    });
+    const scorer = 'test-response-functions/assets/ContextAwareScore.response.ts';
+    // The canonical config names no loadable file; the participant's does.
+    expect(collectStudyModulePaths(config).size).toBe(0);
+    await ensureStudyConfigModules(materializeParticipantConfig(config, { scorer: 'ContextAwareScore' }));
+    expect(getStudyModuleStatus(scorer)).toBe('loaded');
   });
 
   test('components re-render when a study file finishes loading', async () => {
