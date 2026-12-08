@@ -37,3 +37,8 @@ supabase/volumes/
 /supabase-migration-backup/
 
 coverage/
+
+# Local outputs: performance builds, pre-generated sequences, and agent worktrees
+/dist-perf/
+/generated-sequences/
+/.claude/worktrees/
