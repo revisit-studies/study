@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import {
-  collectStudyModulePaths, ensureStudyConfigModules, getStudyModule, getStudyModuleStatus, hasStudyModule, loadStudyModule, preloadStudyConfigModules, useStudyModules,
+  collectStudyModulePaths, ensureStudyConfigModules, getStudyModule, getStudyModuleStatus, hasStudyModule, loadStudyModule, preloadStudyConfigModules, StudyModuleLoadError, useStudyModules,
 } from '../studyModules';
 import { materializeParticipantConfig } from '../../parser/libraryParser';
 import { makeStudyConfig } from '../../tests/utils';
@@ -81,6 +81,19 @@ describe('studyModules', () => {
     expect(collectStudyModulePaths(config).size).toBe(0);
     await ensureStudyConfigModules(materializeParticipantConfig(config, { scorer: 'ContextAwareScore' }));
     expect(getStudyModuleStatus(scorer)).toBe('loaded');
+  });
+
+  test('a dynamic block whose function file is missing stops startup instead of loading forever', async () => {
+    const config = makeStudyConfig({
+      sequence: {
+        order: 'fixed',
+        components: [{
+          id: 'funcBlock', order: 'dynamic', functionPath: 'test-step-logic/removed.ts', parameters: {},
+        }],
+      },
+    } as never);
+    await expect(ensureStudyConfigModules(config)).rejects.toThrow(StudyModuleLoadError);
+    await expect(ensureStudyConfigModules(config)).rejects.toMatchObject({ paths: ['test-step-logic/removed.ts'] });
   });
 
   test('components re-render when a study file finishes loading', async () => {

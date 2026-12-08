@@ -1379,7 +1379,8 @@ export abstract class StorageEngine {
    * condition keys, so callers must re-read modes afterwards.
    */
   async saveConfig(config: StudyConfig): Promise<boolean> {
-    if (!this.studyId) throw new Error('Study ID is not set');
+    const { studyId } = this;
+    if (!studyId) throw new Error('Study ID is not set');
     const configHash = await hash(JSON.stringify(config));
     // Fast path, taken on every participant load after the first one per
     // deploy. The active hash is written only after its config upload succeeds
@@ -1387,7 +1388,9 @@ export abstract class StorageEngine {
     // the study-wide lock, which would queue every arriving participant, is not
     // needed.
     if (await this._getCurrentConfigHash() === configHash) {
-      this.repairMissingConfig(config, configHash);
+      // The engine may have switched studies while the hash was read, so the
+      // repair targets the study this call started for.
+      this.repairMissingConfig(config, configHash, studyId);
       return false;
     }
     return this.saveConfigLocked(config, configHash);
@@ -1420,9 +1423,7 @@ export abstract class StorageEngine {
   // only restores the content-addressed object, for the study it was started
   // for: it never activates a config or changes stage settings, so a later
   // activation or a switch to another study cannot be undone by it.
-  private repairMissingConfig(config: StudyConfig, configHash: string) {
-    const { studyId } = this;
-    if (!studyId) return;
+  private repairMissingConfig(config: StudyConfig, configHash: string, studyId: string) {
     this.configRepair = this._getFromStorage(`configs/${configHash}`, 'config', studyId)
       .then(async (storedConfig) => {
         if (storedConfig && Object.keys(storedConfig).length > 0) return;
@@ -1771,7 +1772,9 @@ export abstract class StorageEngine {
       }
     }
     if (cachedParticipant && (cachedParticipant.globalStoreRevision !== undefined || config.globalVariables !== undefined)
-      && (bootstrapData?.modesDocument ?? await this.getModes(this.studyId!)).dataCollectionEnabled) {
+      // A startup snapshot that says collection is off may predate a Study
+      // Designer enabling it, so only an enabled snapshot skips the fresh read.
+      && (bootstrapData?.modesDocument?.dataCollectionEnabled || (await this.getModes(this.studyId!)).dataCollectionEnabled)) {
       const remote = await this.getParticipantSessionSnapshot(this.currentParticipantId);
       if (isParticipantData(remote) && (remote.finalized || isStaleGlobalStoreSnapshot(cachedParticipant, remote))) {
         // Trial assets have logical keys, so an older local copy must not shadow the new history.

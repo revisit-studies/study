@@ -5,11 +5,11 @@ import { useSyncExternalStore } from 'react';
  * dynamic block functions), loaded on demand.
  *
  * Bundling every study's code eagerly made each participant download all of
- * it, about 1 MB gzipped. Instead, each file becomes its own chunk. The parser
- * loads the files a study config references while the storage engine connects,
- * so by the first trial they are available synchronously through
- * `getStudyModule`. Paths only known at runtime (templated paths) load when
- * first requested, and `useStudyModules` re-renders their components once they arrive.
+ * it, about 1 MB gzipped. Instead, each file becomes its own chunk. Shell
+ * loads the files a study config references while the storage engine connects
+ * and waits for those of the participant's config before the study starts, so
+ * by the first trial they are available synchronously through
+ * `getStudyModule`. Other paths only known at runtime load when first requested, and `useStudyModules` re-renders their components once they arrive.
  */
 
 export type StudyModule = Record<string, unknown>;
@@ -125,10 +125,26 @@ export function preloadStudyConfigModules(config: unknown) {
   return preloadStudyModules(collectStudyModulePaths(config));
 }
 
-/** Study code that a study needs could not be downloaded. */
+/**
+ * Dynamic block function paths in a config. The general walk skips strings that
+ * name no study file, but a missing function would leave its block loading
+ * forever, so these are checked by field instead.
+ */
+function collectDynamicFunctionPaths(value: unknown, paths = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectDynamicFunctionPaths(item, paths));
+  } else if (value && typeof value === 'object') {
+    const block = value as { order?: unknown; functionPath?: unknown };
+    if (block.order === 'dynamic' && typeof block.functionPath === 'string') paths.add(block.functionPath);
+    Object.values(value).forEach((item) => collectDynamicFunctionPaths(item, paths));
+  }
+  return paths;
+}
+
+/** Study code that a study needs is missing or could not be downloaded. */
 export class StudyModuleLoadError extends Error {
   constructor(public readonly paths: string[]) {
-    super(`Some of this study's code could not be downloaded (${paths.join(', ')}). Check your connection and reload the page.`);
+    super(`Some of this study's code could not be loaded (${paths.join(', ')}). Check your connection and reload the page.`);
     this.name = 'StudyModuleLoadError';
   }
 }
@@ -141,9 +157,10 @@ export class StudyModuleLoadError extends Error {
  */
 export async function ensureStudyConfigModules(config: unknown) {
   const paths = [...collectStudyModulePaths(config)];
+  const missingPaths = [...collectDynamicFunctionPaths(config)].filter((path) => !hasStudyModule(path));
   await preloadStudyModules(paths);
   const failedPaths = paths.filter((path) => getStudyModuleStatus(path) === 'failed');
-  if (failedPaths.length > 0) throw new StudyModuleLoadError(failedPaths);
+  if (missingPaths.length > 0 || failedPaths.length > 0) throw new StudyModuleLoadError([...missingPaths, ...failedPaths]);
 }
 
 function subscribe(listener: () => void) {

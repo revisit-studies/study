@@ -114,6 +114,7 @@ vi.mock('localforage', () => ({
         delete localStore[key];
         return Promise.resolve();
       }),
+      keys: vi.fn(() => Promise.resolve(Object.keys(localStore))),
       clear: vi.fn(() => {
         Object.keys(localStore).forEach((k) => delete localStore[k]);
         return Promise.resolve();
@@ -460,9 +461,10 @@ beforeAll(() => {
   // Mock fetch so _getFromStorage can retrieve data stored via uploadBytes mock.
   const realFetch = globalThis.fetch.bind(globalThis);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    const urlStr = url.toString();
+    const urlStr = url instanceof Request ? url.url : url.toString();
     if (urlStr.startsWith('mock-storage://')) {
-      const path = urlStr.slice('mock-storage://'.length);
+      // Fresh reads add a cache-busting query parameter.
+      const path = urlStr.slice('mock-storage://'.length).split('?')[0];
       const data = storageObjects[path] ?? '';
       return new Response(data, { status: 200 });
     }
@@ -2130,6 +2132,46 @@ describe.each([
     expect(await other.getCurrentConfigHash(otherStudy)).toBe(hashB);
     expect(storageObjects[objectA]).toBeDefined();
     expect(Object.keys(storageObjects).some((path) => path.includes(otherStudy) && path.endsWith(`${hashA}_config`))).toBe(false);
+  });
+
+  test('a config repair targets the study saveConfig started in, even if the switch happens during the hash read', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const hashA = await hash(JSON.stringify(configSimple));
+    const objectA = Object.keys(storageObjects).find((path) => path.endsWith(`${hashA}_config`))!;
+    delete storageObjects[objectA];
+    const otherStudy = `${studyId}-second`;
+
+    const readHash = review(storageEngine)._getCurrentConfigHash.bind(storageEngine);
+    vi.spyOn(review(storageEngine), '_getCurrentConfigHash').mockImplementationOnce(async () => {
+      const result = await readHash();
+      await storageEngine.initializeStudyDb(otherStudy);
+      return result;
+    });
+    expect(await storageEngine.saveConfig(configSimple)).toBe(false);
+    await review(storageEngine).configRepair;
+    expect(storageObjects[objectA]).toBeDefined();
+    expect(Object.keys(storageObjects).some((path) => path.includes(otherStudy))).toBe(false);
+  });
+
+  test('a cached session is refreshed when collection was enabled and the session finished after startup read settings', async () => {
+    const config = { ...configSimple, globalVariables: { budget: 0 } } as StudyConfig;
+    await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'shared');
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', false);
+    const modesDocument = await storageEngine.getModes(studyId);
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', true);
+    // The mocks share one local store, so keep this tab's cache as it was
+    // while another tab finishes the session.
+    const thisTabCache = structuredClone(localStore);
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    await other.initializeParticipantSession({}, config, participantMetadata, 'shared');
+    expect(await other.finalizeParticipant()).toMatchObject({ status: 'complete' });
+    Object.keys(localStore).forEach((key) => delete localStore[key]);
+    Object.assign(localStore, thisTabCache);
+
+    const resumed = await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'shared', { modesDocument, sequenceArray });
+    expect(resumed.finalized).toBeTruthy();
   });
 
   test('a save that waited for a concurrent activation reports that settings may have changed', async () => {
