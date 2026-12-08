@@ -29,7 +29,8 @@ test('the default study card wordmark follows the in-app color toggle, not the s
     json: { $schema: '', configsList: ['demo-calvi-study'], configs: { 'demo-calvi-study': { path: 'demo-calvi-study/config.json' } } },
   }));
   await page.goto('/');
-  const wordmark = page.locator('img[src*="revisitAssets/revisitLogoSquare.svg"]').first();
+  // The header also shows the wordmark, so look only inside the study list.
+  const wordmark = page.getByRole('main').locator('img[src*="revisitAssets/revisitLogoSquare.svg"]');
   await expect(wordmark).toBeVisible();
   // Chromium already passes the page theme into SVG images; Safari does not, so the URL must pin it.
   await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#light$/);
