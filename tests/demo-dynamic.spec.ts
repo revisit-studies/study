@@ -140,3 +140,27 @@ test('nextOnEnter shows feedback once in the correct response location', async (
   await page.keyboard.press('Enter');
   await expect.poll(() => page.url()).not.toBe(trialUrl);
 });
+
+test('sidebar feedback uses the assigned dynamic answer', async ({ page }) => {
+  await page.route('**/demo-dynamic/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    const trial = config.components.HSLColorCodes;
+    trial.withSidebar = true;
+    trial.nextButtonLocation = 'sidebar';
+    trial.response[0].location = 'sidebar';
+    trial.correctAnswer = [{ id: 'buttonResponse', answer: 'Left' }];
+    await route.fulfill({ response, json: config });
+  });
+
+  await page.goto('/demo-dynamic');
+  await expect(page.getByText(/sample study.*dynamic blocks/i)).toBeVisible();
+  const sidebar = page.locator('.sidebar').filter({ hasText: 'Choose the square with the higher saturation.' });
+  const correctChoice = sidebar.getByRole('radio', { name: 'Right', exact: true });
+  await advanceStudyStep(page);
+  await expect(correctChoice).toBeVisible();
+  await correctChoice.click();
+  await sidebar.getByRole('button', { name: 'Check Answer', exact: true }).click();
+
+  await expect(sidebar.getByText('Correct Answer', { exact: true })).toBeVisible();
+});

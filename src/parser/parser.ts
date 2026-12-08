@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import Handlebars from 'handlebars';
 import { parseDocument } from 'yaml';
+import { validateFactorCorrectAnswers } from './factorCorrectAnswers';
 import { verifyGlobalStoreConfig } from './globalStore';
 import configSchema from './StudyConfigSchema.json';
 import globalSchema from './GlobalConfigSchema.json';
@@ -826,6 +827,7 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     category: 'invalid-config',
   }));
   let warnings: ParserErrorWarning[] = [];
+  const gradingWarnings: ParserErrorWarning[] = [];
 
   // We can only run our custom validator if the schema validation passes
   if (validatedData && data) {
@@ -847,8 +849,11 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
 
     // Expand the imported sequences to use the correct component names
     data.sequence = expandLibrarySequences(data.sequence, importedLibrariesData, errors);
-    validateBetweenSubjects(data, warnings, errors);
-    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings);
+    const participantParameterNames = validateBetweenSubjects(data, warnings, errors);
+    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings, (component, base, block) => {
+      // Keep historical sessions loadable. The route guard blocks affected live trials.
+      validateFactorCorrectAnswers(component, base, block, participantParameterNames, gradingWarnings);
+    });
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
 
@@ -864,5 +869,8 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     }];
   }
 
-  return { ...data as StudyConfig, errors, warnings };
+  const config: ParsedConfig<StudyConfig> = { ...data as StudyConfig, errors, warnings };
+  // Diagnostics from this check must not change the stored config or its hash.
+  if (gradingWarnings.length) Object.defineProperty(config, 'gradingWarnings', { value: gradingWarnings });
+  return config;
 }

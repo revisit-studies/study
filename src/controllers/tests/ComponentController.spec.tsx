@@ -6,9 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
-import { useSearchParams, useNavigate } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { View } from 'react-vega';
-import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import type {
   ImageComponent,
   MarkdownComponent,
@@ -32,7 +31,7 @@ import { useStoreDispatch, useStoreSelector } from '../../store/store';
 import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { useRecordingConfig } from '../../store/hooks/useRecordingConfig';
-import { makeStoredAnswer, makeStorageEngine } from '../../tests/utils';
+import { makeStorageEngine } from '../../tests/utils';
 import * as templateHelpers from '../../utils/handlebars';
 
 // ── mutable state ────────────────────────────────────────────────────────────
@@ -860,19 +859,6 @@ describe('ComponentController — effect coverage (render-based)', () => {
     vi.mocked(useCurrentIdentifier).mockReturnValue('block_0_second_1');
     view.rerender(<ComponentController />);
     await waitFor(() => expect(setAnalysisCanPlaySpy).toHaveBeenCalledTimes(2));
-  });
-
-  test('auto-forward navigates when last answer step > currentStep', async () => {
-    const mockNavigate = vi.fn();
-    vi.mocked(useNavigate).mockReturnValue(mockNavigate);
-    vi.mocked(useCurrentComponent).mockReturnValue('testTrial');
-    vi.mocked(useStoredAnswer).mockReturnValue(makeStoredAnswer({ endTime: 1, startTime: 0, trialOrder: '0' }));
-    const stableStateWithAnswer = makeStableState({ answers: { trial_0: makeStoredAnswer({ endTime: 1, startTime: 0, trialOrder: '2' }) } });
-    vi.mocked(useStoreSelector).mockImplementation(
-      (selector) => selector(stableStateWithAnswer),
-    );
-    render(<ComponentController />);
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
   });
 
   test('ScreenRecordingReplay rendered when studyHasScreenRecording+isAnalysis+canPlay', async () => {

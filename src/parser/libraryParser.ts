@@ -1,6 +1,7 @@
 import Ajv from 'ajv';
 import isEqual from 'lodash.isequal';
 import merge from 'lodash.merge';
+import { PARAMETER_TOKENS } from './answerTemplates';
 import librarySchema from './LibraryConfigSchema.json';
 import studySchema from './StudyConfigSchema.json';
 import {
@@ -107,20 +108,22 @@ function namespaceLibrarySequenceComponents(sequence: StudyConfig['sequence'], l
   };
 }
 
+const EXACT_PARAMETER_TOKEN = /^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/;
+
 // Replace {{parameter}} tokens in a single string.
 export function fillTemplate(str: string, vars: Record<string, unknown>): string {
   const fillToken = (match: string, key: string) => (vars[key] !== undefined && vars[key] !== null
     ? String(vars[key])
     : match);
 
-  return str.replace(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g, fillToken);
+  return str.replace(PARAMETER_TOKENS, fillToken);
 }
 
 // Recursively replace templates in any TS value.
 export function deepFillTemplate<T>(value: T, vars: Record<string, unknown>): T {
   // Strings: apply template replacement
   if (typeof value === 'string') {
-    const exactToken = value.match(/^\{\{\s*([A-Za-z_][\w-]*)\s*\}\}$/);
+    const exactToken = value.match(EXACT_PARAMETER_TOKEN);
     if (exactToken && vars[exactToken[1]] !== undefined && vars[exactToken[1]] !== null) {
       return vars[exactToken[1]] as T;
     }
@@ -255,16 +258,17 @@ function addFactorError(
   }
 }
 
-function addFactorWarning(
+export function addFactorWarning(
   warnings: ParserErrorWarning[],
   message: string,
   instancePath = '/factors/',
+  action = 'Check the factor definition and its references',
 ) {
   if (!warnings.some((warning) => warning.instancePath === instancePath && warning.message === message)) {
     warnings.push({
       message,
       instancePath,
-      params: { action: 'Check the factor definition and its references' },
+      params: { action },
       category: 'sequence-validation',
     });
   }
@@ -1455,11 +1459,14 @@ export function createFactorConditionId(
   return conditionId ? `${encodeURIComponent(blockId)}__${conditionId}` : encodeURIComponent(blockId);
 }
 
+type ValidateGeneratedComponent = (component: IndividualComponent, baseComponent: string, blockId: string) => void;
+
 function compileFactorBlock(
   block: FactorBlock,
   config: StudyConfig,
   errors: ParserErrorWarning[],
   warnings: ParserErrorWarning[],
+  validateComponent?: ValidateGeneratedComponent,
 ): FactorCompileResult {
   const components: Record<string, IndividualComponent> = {};
   const baseComponents = typeof block.components === 'string'
@@ -1509,6 +1516,8 @@ function compileFactorBlock(
         );
         return [];
       }
+
+      validateComponent?.(component, baseComponent, block.id);
 
       if (
         config.components[componentId]
@@ -1607,12 +1616,13 @@ export function compileFactorBlocks(
   config: StudyConfig,
   errors: ParserErrorWarning[] = [],
   warnings: ParserErrorWarning[] = [],
+  validateComponent?: ValidateGeneratedComponent,
 ): FactorCompileResult {
   if (isDynamicBlock(sequence)) {
     return { sequence, components: {} };
   }
   if (isFactorBlock(sequence)) {
-    return compileFactorBlock(sequence, config, errors, warnings);
+    return compileFactorBlock(sequence, config, errors, warnings, validateComponent);
   }
 
   const components: Record<string, IndividualComponent> = {};
@@ -1623,7 +1633,7 @@ export function compileFactorBlocks(
         return component;
       }
 
-      const compiled = compileFactorBlocks(component, config, errors, warnings);
+      const compiled = compileFactorBlocks(component, config, errors, warnings, validateComponent);
       Object.entries(compiled.components).forEach(([componentId, compiledComponent]) => {
         if (components[componentId] && !isEqual(components[componentId], compiledComponent)) {
           addFactorError(
@@ -1663,6 +1673,7 @@ export function materializeParticipantConfig(
         componentId,
         {
           ...materializedComponent,
+          response: materializedComponent.response ?? [],
           parameters: deepFillTemplate(parameters, parameters),
         },
       ];
@@ -1814,6 +1825,8 @@ export function validateBetweenSubjects(
       });
     });
   });
+
+  return new Set(namespaceOwners.keys());
 }
 
 // Recursively iterate through sequences (sequence.components) and replace any library sequence references with the actual library sequence

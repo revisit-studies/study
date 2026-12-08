@@ -4,15 +4,31 @@ import { useStartupInteractionBlocked } from '../components/StartupContext';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useFlatSequence, useStoreSelector } from '../store/store';
-import { parseStepIndex } from '../utils/encryptDecryptIndex';
-import { findFuncBlock } from '../utils/getSequenceFlatMap';
+import { encryptIndex, parseStepIndex } from '../utils/encryptDecryptIndex';
+import { NavigateWithParams } from '../utils/NavigateWithParams';
+import { parseTrialOrder } from '../utils/parseTrialOrder';
+import { getNextTrialOrder, getStoredAnswersForSkipEvaluation } from '../utils/skipConditions';
+import { NumericalAnswerError } from '../components/NumericalAnswerError';
+import { unresolvedNumericalAnswers } from '../parser/factorCorrectAnswers';
+import { getActiveGlobalStoreSubmissions, getGlobalStoreEntryValues } from '../store/globalStoreProvenance';
+import { canResponseBecomeVisible } from '../utils/responseVisibility';
+import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
+import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
+import { findBlockForStep, findFuncBlock } from '../utils/getSequenceFlatMap';
 
 export function StudyRouteGuard({ children }: { children: ReactNode }) {
-  const { index, funcIndex } = useParams();
+  const { studyId, index, funcIndex } = useParams();
   const startupInteractionBlocked = useStartupInteractionBlocked();
   const studyConfig = useStudyConfig();
   const flatSequence = useFlatSequence();
   const answers = useStoreSelector((state) => state.answers);
+
+  const sequence = useStoreSelector((state) => state.sequence);
+  const globalStoreGraph = useStoreSelector((state) => state.globalStoreGraph);
+  const completed = useStoreSelector((state) => state.completed);
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
+  const developmentMode = useStoreSelector((state) => state.modes.developmentModeEnabled);
+  const isAnalysis = useIsAnalysis();
 
   if (startupInteractionBlocked) {
     // Assignment-dependent bounds must wait, but descendants still need safe URL indices.
@@ -35,9 +51,10 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
     // Participant URLs must resolve to a step in their assigned sequence.
     const step = parseStepIndex(index);
     isValid = step !== null && step < flatSequence.length;
+    let dynamicIdentifier: string | undefined;
+    const iteration = funcIndex === undefined ? null : parseStepIndex(funcIndex);
     if (isValid && step !== null && funcIndex !== undefined) {
       // Only dynamic blocks accept an additional iteration index.
-      const iteration = parseStepIndex(funcIndex);
       isValid = iteration !== null
         && Boolean(findFuncBlock(flatSequence[step], studyConfig.sequence));
       if (isValid && iteration !== null) {
@@ -50,6 +67,7 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
             && Object.hasOwn(studyConfig.components, answer.componentName)
             && identifier === `${flatSequence[step]}_${step}_${answer.componentName}_${ordinal}`) {
             existingIterations.add(ordinal);
+            if (ordinal === iteration) dynamicIdentifier ??= identifier;
           }
         });
 
@@ -60,6 +78,61 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
         }
         // Allow revisiting an existing iteration or creating the next one, without skipping ahead.
         isValid = existingIterations.has(iteration) || iteration === nextIteration;
+      }
+    }
+    if (isValid && step !== null && !isAnalysis && !completed) {
+      const identifier = funcIndex === undefined ? `${flatSequence[step]}_${step}` : dynamicIdentifier;
+      const saved = identifier === undefined ? undefined : answers[identifier];
+      const name = funcIndex === undefined ? flatSequence[step] : saved?.componentName;
+      const trial = name === undefined ? undefined : studyConfig.components[name];
+      // Restore progress from a submitted trial before checking the grading rule at the destination.
+      const canResumeSubmittedTrial = trial && saved && saved.endTime > 0
+        && !studyConfig.globalVariables && !developmentMode && name !== 'end' && !name?.startsWith('__');
+      if (canResumeSubmittedTrial) {
+        const lastAnswer = Object.values(answers).reverse().find((answer) => answer.endTime > 0);
+        const last = parseTrialOrder(lastAnswer?.trialOrder);
+        if (last.step !== null && last.step < flatSequence.length
+          && (last.step > step || (last.step === step && iteration !== null && last.funcIndex !== null && last.funcIndex > iteration))) {
+          const destination = `/${studyId}/${encryptIndex(last.step)}${last.funcIndex === null ? '' : `/${encryptIndex(last.funcIndex)}`}`;
+          return <NavigateWithParams to={destination} />;
+        }
+      }
+      if (trial && identifier !== undefined) {
+        const component = studyComponentToIndividualComponent(trial, studyConfig);
+        const issues = unresolvedNumericalAnswers({ ...component, correctAnswer: saved?.correctAnswer ?? component.correctAnswer });
+        const entryStore = issues.length
+          ? getGlobalStoreEntryValues(globalStoreGraph, studyConfig.globalVariables ?? {}, identifier)
+          : {};
+        const visibleIssues = issues.filter(({ id }) => canResponseBecomeVisible(id, component.response, entryStore));
+        if (visibleIssues.length) {
+          const acceptedHistory = !clickedPrevious && !developmentMode && studyConfig.globalVariables
+            ? getActiveGlobalStoreSubmissions(globalStoreGraph) : [];
+          const accepted = acceptedHistory.find(({ submission }) => submission.answer.identifier === identifier);
+          if ((canResumeSubmittedTrial && !clickedPrevious) || accepted) {
+            const submittedAnswers = accepted
+              ? Object.fromEntries(acceptedHistory.map(({ submission }) => [submission.answer.identifier, submission.answer]))
+              : answers;
+            const next = getNextTrialOrder({
+              currentStep: step,
+              funcIndex: iteration,
+              sequence,
+              flatSequence,
+              studyConfig,
+              answers: getStoredAnswersForSkipEvaluation(submittedAnswers, { step, funcIndex: iteration }),
+              store: accepted?.values ?? entryStore,
+            });
+            const nextIteration = next.funcIndex === null ? '' : `/${encryptIndex(next.funcIndex)}`;
+            return <NavigateWithParams to={`/${studyId}/${encryptIndex(next.step)}${nextIteration}`} replace />;
+          }
+          const block = findBlockForStep(sequence, step)?.find(({ currentBlock }) => currentBlock.id)?.currentBlock.id;
+          return (
+            <NumericalAnswerError
+              config={studyConfig}
+              blockId={block}
+              issues={visibleIssues}
+            />
+          );
+        }
       }
     }
   }

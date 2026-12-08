@@ -330,6 +330,40 @@ describe('StepsPanel skipped trial detection', () => {
     expect(participantAnswers).toEqual(originalAnswers);
   });
 
+  test('includes submitted dynamic answers in block skips and marks only rows before the next target', () => {
+    const sequence: Sequence = {
+      order: 'fixed',
+      orderPath: 'root',
+      components: [
+        'target',
+        {
+          id: 'adaptive', order: 'dynamic', orderPath: 'root-1', components: [], skip: [],
+        },
+        'decision',
+        'omitted',
+        'target',
+      ],
+      skip: [{
+        check: 'block', condition: 'numCorrect', value: 2, to: 'target',
+      }],
+    };
+    const config = buildStudyConfig(sequence);
+    config.components.estimate = {
+      type: 'questionnaire',
+      response: [{ id: 'choice', type: 'shortText', prompt: 'Choice' }],
+      correctAnswer: [{ id: 'choice', answer: 'ok' }],
+    };
+    config.components.decision = config.components.estimate;
+    const estimate = {
+      ...buildStoredAnswer('estimate', 1, { choice: 'ok' }),
+      identifier: 'adaptive_1_estimate_0',
+      trialOrder: '1_0',
+    };
+    const decision = buildStoredAnswer('decision', 2, { choice: 'ok' });
+
+    expect([...getSkippedTrialOrders(sequence, { [estimate.identifier]: estimate, [decision.identifier]: decision }, config)]).toEqual([3]);
+  });
+
   test('marks only rows omitted by a triggered skip as skipped', () => {
     const sequence: Sequence = {
       order: 'fixed',

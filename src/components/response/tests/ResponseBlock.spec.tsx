@@ -8,6 +8,7 @@ import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import * as FeedbackAlertModule from '../FeedbackAlert';
+import type * as CustomResponseModules from '../customResponseModules';
 import type { IndividualComponent, StudyConfig } from '../../../parser/types';
 import type { CheckAnswerState, Sequence, StoredAnswer } from '../../../store/types';
 import type { REVISIT_MODE } from '../../../storage/engines/types';
@@ -174,11 +175,15 @@ vi.mock('../utils', () => ({
   usesStandaloneDontKnowField: vi.fn(() => false),
 }));
 
-vi.mock('../customResponseModules', async (importOriginal) => ({
-  ...await importOriginal(),
-  getCustomResponseModule: vi.fn(() => mockCustomResponseModule.value),
-  getCustomResponseModuleLoadError: vi.fn(() => null),
-}));
+vi.mock('../customResponseModules', async (importOriginal) => {
+  const original = await importOriginal<typeof CustomResponseModules>();
+  return {
+    ...original,
+    getCustomResponseModule: vi.fn(() => mockCustomResponseModule.value),
+    getCustomResponseModuleLoadError: vi.fn(() => null),
+    getResponseCodeModule: (path: string) => (path === 'fallback.response.ts' ? mockCustomResponseModule.value : original.getResponseCodeModule(path)),
+  };
+});
 
 vi.mock('../ResponseSwitcher', () => ({
   ResponseSwitcher: ({
@@ -1109,9 +1114,33 @@ describe('ResponseBlock onCheckAnswer', () => {
     expect(capturedNextButtonProps.onCheckAnswer).toBeDefined();
     await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
 
-    expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: true, scores: { customScore: 1 } });
+    expect(store.getState().checkAnswer.trial1_0).toMatchObject({
+      correct: true, scores: { customScore: 1 }, numericalFallbackChecked: true,
+    });
     expect(findButton(container, 'Next')).toHaveProperty('disabled', false);
     mockCustomResponseModule.value = null;
+  });
+
+  test('does not use a training attempt when a numerical scorer falls back to an unresolved rule', async () => {
+    mockAnswerField.values = { q1: 20 };
+    mockCustomResponseModule.value = {
+      default: () => null,
+      score: () => null,
+    };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Estimate', path: 'fallback.response.ts',
+      }],
+      correctAnswer: [{ id: 'q1', answer: '{{trainProp}}' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(mockSaveAnswers).not.toHaveBeenCalled();
   });
 
   test('does not pass Check Answer when a required scorer returns no grade', async () => {
@@ -1760,6 +1789,112 @@ describe('ResponseBlock check-answer state persistence', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('enables a new check when a restored numerical fallback gave an invalid training grade', async () => {
+    vi.useFakeTimers();
+    try {
+      mockStoredAnswerData.checkAnswer = {
+        attemptsUsed: 2, correct: false, responses: { q1: false }, scores: { q1: 0 }, answerSnapshot: { q1: 20 },
+      };
+      mockAnswerField.values = { q1: 20 };
+      const config: IndividualComponent = {
+        ...feedbackConfig,
+        allowFailedTraining: false,
+        response: [{
+          id: 'q1', type: 'numerical', prompt: 'Estimate', path: 'test-response-functions/assets/PartialScore.response.ts',
+        }],
+        correctAnswer: [{ id: 'q1', acceptableAnswers: ['{{trainProp}}'] }],
+      };
+      const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+      await act(async () => { vi.advanceTimersByTime(5000); });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockSaveAnswers).not.toHaveBeenCalled();
+      expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+      expect(capturedNextButtonProps.onCheckAnswer).toBeDefined();
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+      expect(mockSaveAnswers).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('persists a valid retry even when its attempt count equals the discarded legacy count', async () => {
+    vi.mocked(isEqual).mockImplementation((left, right) => JSON.stringify(left) === JSON.stringify(right));
+    const legacy: CheckAnswerState = {
+      attemptsUsed: 1, correct: false, responses: { q1: false }, scores: { q1: 0 }, answerSnapshot: { q1: 20 },
+    };
+    mockStoredAnswerData.checkAnswer = legacy;
+    mockAnswerField.values = { q1: 21 };
+    mockCustomResponseModule.value = {
+      default: () => null,
+      score: (value) => (value === 20 ? null : 1),
+    };
+    const config: IndividualComponent = {
+      ...feedbackConfig,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Estimate', path: 'fallback.response.ts',
+      }],
+      correctAnswer: [{ id: 'q1', acceptableAnswers: ['{{trainProp}}'] }],
+    };
+    const studyStore = await makeStudyStore({}, { trial1_0: makeStoredAnswer({ identifier: 'trial1_0', checkAnswer: legacy }) });
+    render(withStore(studyStore, <ResponseBlock config={config} location="belowStimulus" />));
+    expect(mockSaveAnswers).not.toHaveBeenCalled();
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(mockSaveAnswers).toHaveBeenCalledWith(expect.objectContaining({
+      trial1_0: expect.objectContaining({
+        checkAnswer: expect.objectContaining({
+          attemptsUsed: 1, correct: true, scores: { q1: 1 }, numericalFallbackChecked: true,
+        }),
+      }),
+    }));
+  });
+
+  test('persists a valid retry with no custom scores when the attempt count matches legacy data', async () => {
+    vi.mocked(isEqual).mockImplementation((left, right) => JSON.stringify(left) === JSON.stringify(right));
+    const legacy: CheckAnswerState = {
+      attemptsUsed: 1, correct: false, responses: { q1: false, q2: true }, scores: { q1: 0 }, answerSnapshot: { q1: 20, q2: 'ok' },
+    };
+    mockStoredAnswerData.checkAnswer = legacy;
+    mockStoredAnswerData.formOrder = { response: ['q1', 'q2'] };
+    mockAnswerField.values = { q2: 'ok' };
+    const config: IndividualComponent = {
+      ...feedbackConfig,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Optional estimate', path: 'test-response-functions/assets/PartialScore.response.ts', required: false,
+      }, { id: 'q2', type: 'shortText', prompt: 'Text' }],
+      correctAnswer: [{ id: 'q1', acceptableAnswers: ['{{trainProp}}'] }, { id: 'q2', answer: 'ok' }],
+    };
+    const studyStore = await makeStudyStore({}, { trial1_0: makeStoredAnswer({ identifier: 'trial1_0', checkAnswer: legacy }) });
+    render(withStore(studyStore, <ResponseBlock config={config} location="belowStimulus" />));
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(studyStore.store.getState().answers.trial1_0.checkAnswer).toEqual({
+      attemptsUsed: 1, correct: true, responses: { q2: true }, checkedAnswers: { q2: 'ok' },
+    });
+    expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps a fractional legacy custom grade when the scorer now delegates to built-in grading', async () => {
+    const legacy: CheckAnswerState = {
+      attemptsUsed: 1, correct: false, responses: { q1: false }, scores: { q1: 0.5 }, answerSnapshot: { q1: 5 },
+    };
+    mockStoredAnswerData.checkAnswer = legacy;
+    const config: IndividualComponent = {
+      ...feedbackConfig,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Estimate', path: 'test-response-functions/assets/PartialScore.response.ts',
+      }],
+      correctAnswer: [{ id: 'q1', acceptableAnswers: ['{{scorerOwned}}'] }],
+    };
+    const studyStore = await makeStudyStore({}, { trial1_0: makeStoredAnswer({ identifier: 'trial1_0', checkAnswer: legacy }) });
+    render(withStore(studyStore, <ResponseBlock config={config} location="belowStimulus" />));
+
+    expect(studyStore.store.getState().checkAnswer.trial1_0).toEqual(legacy);
+    expect(mockSaveAnswers).not.toHaveBeenCalled();
   });
 
   test('does not redirect a restored failure when allowFailedTraining is true', async () => {

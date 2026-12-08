@@ -42,8 +42,13 @@ export function AppNavBar({
   );
 
   const runtimeConfig = useMemo(
-    () => (currentConfig ? { ...currentConfig, parameters: instructionParameters, response: resolveGlobalStoreResponses(currentConfig.response ?? [], globalStore) } : null),
-    [currentConfig, instructionParameters, globalStore],
+    () => (currentConfig ? {
+      ...currentConfig,
+      parameters: instructionParameters,
+      response: resolveGlobalStoreResponses(currentConfig.response ?? [], globalStore),
+      correctAnswer: status?.correctAnswer ?? currentConfig.correctAnswer,
+    } : null),
+    [currentConfig, instructionParameters, globalStore, status?.correctAnswer],
   );
 
   const instruction = useMemo(

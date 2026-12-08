@@ -15,7 +15,7 @@ import { ReactComponentController } from './ReactComponentController';
 import { MarkdownController } from './MarkdownController';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import {
-  useCurrentComponent, useCurrentIdentifier, useCurrentStep, useStudyId,
+  useCurrentComponent, useCurrentIdentifier, useCurrentStep,
 } from '../routes/utils';
 import { useStoredAnswer } from '../store/hooks/useStoredAnswer';
 import { ReactMarkdownWrapper } from '../components/ReactMarkdownWrapper';
@@ -36,7 +36,7 @@ import { VideoController } from './VideoController';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { ScreenRecordingReplay } from '../components/screenRecording/ScreenRecordingReplay';
-import { decryptIndex, encryptIndex } from '../utils/encryptDecryptIndex';
+import { decryptIndex } from '../utils/encryptDecryptIndex';
 import { useRecordingConfig } from '../store/hooks/useRecordingConfig';
 import { getComponentContainerStyle } from '../utils/componentStyle';
 import { compileTemplate } from '../utils/handlebars';
@@ -55,7 +55,6 @@ export function ComponentController() {
   const currentStep = useCurrentStep();
   const currentComponent = useCurrentComponent();
   const currentIdentifier = useCurrentIdentifier();
-  const studyId = useStudyId();
 
   const stepConfig = studyConfig.components[currentComponent];
   const { storageEngine, configuredStorageEngine } = useStorageEngine();
@@ -79,7 +78,6 @@ export function ComponentController() {
   const status = useStoredAnswer();
   const currentStimulusSubmitAttempted = useStoreSelector((state) => state.stimulusSubmitAttempted[currentIdentifier]);
   const sequence = useStoreSelector((state) => state.sequence);
-  const modes = useStoreSelector((state) => state.modes);
   const startupInteractionBlocked = useStartupInteractionBlocked();
 
   const [searchParams] = useSearchParams();
@@ -225,25 +223,6 @@ export function ComponentController() {
   useFetchStylesheet(currentConfig?.stylesheetPath);
 
   const { funcIndex } = useParams();
-
-  // Automatically forward a user to their last completed trial if they are returning to the study
-  useEffect(() => {
-    if (!startupInteractionBlocked && !studyConfig.globalVariables && status && status.endTime > 0 && !isAnalysis && !modes.developmentModeEnabled && currentComponent !== 'end' && !currentComponent.startsWith('__') && typeof currentStep === 'number') {
-      let lastAnsweredTrialOrder = '0';
-      Object.values(answers).forEach((a) => {
-        if (a.endTime > 0) {
-          lastAnsweredTrialOrder = a.trialOrder;
-        }
-      });
-      const [trialOrderIndex, trialOrderFuncIndex] = lastAnsweredTrialOrder.split('_');
-      const indexNumber = Number(trialOrderIndex);
-      const funcIndexNumber = trialOrderFuncIndex ? Number(trialOrderFuncIndex) : undefined;
-
-      if (indexNumber > currentStep || (indexNumber === currentStep && funcIndexNumber !== undefined && funcIndex !== undefined && funcIndexNumber > Number(decryptIndex(funcIndex)))) {
-        navigate(`/${studyId}/${encryptIndex(indexNumber)}${funcIndexNumber !== undefined ? `/${encryptIndex(funcIndexNumber)}` : ''}${window.location.search}`);
-      }
-    }
-  }, [startupInteractionBlocked, studyConfig.globalVariables, answers, currentComponent, currentStep, funcIndex, isAnalysis, modes.developmentModeEnabled, navigate, status, studyId]);
 
   const templateData = useMemo(
     () => ({

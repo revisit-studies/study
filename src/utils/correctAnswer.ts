@@ -4,6 +4,7 @@ import { parseStringOptionValue } from './stringOptions';
 import {
   Answer, JsonValue, MatrixCheckboxResponse, Response, StoredAnswer,
 } from '../parser/types';
+import { hasUnresolvedNumericalAnswer } from '../parser/answerTemplates';
 import type { CheckAnswerState } from '../store/types';
 import { getCustomResponseModule, getResponseCodeModule } from '../components/response/customResponseModules';
 import { isResponseAnswered, isResponseDontKnowSelected } from './responseValue';
@@ -61,6 +62,36 @@ export function hasResponseScorer(response?: Response): boolean {
     ? getCustomResponseModule(response)
     : getResponseFunctionModule(response.path);
   return typeof module?.score === 'function';
+}
+
+function getUnverifiedNumericalRules(
+  checkAnswer: CheckAnswerState | undefined,
+  responses: Response[],
+  rules: Answer[],
+) {
+  if (!checkAnswer?.scores || checkAnswer.numericalFallbackChecked) return [];
+  const { scores } = checkAnswer;
+  return rules.flatMap((rule) => {
+    // Built-in matching can only yield 0 or 1. A fractional grade already came from the scorer.
+    const score = scores[rule.id];
+    if (score !== 0 && score !== 1) return [];
+    const response = responses.find(({ id }) => id === rule.id);
+    return response?.type === 'numerical' && hasResponseScorer(response) && hasUnresolvedNumericalAnswer(rule)
+      ? [{ rule, response }] : [];
+  });
+}
+
+export function getCheckAnswerForLiveGrading(
+  checkAnswer: CheckAnswerState | undefined,
+  responses: Response[],
+  rules: Answer[],
+): CheckAnswerState | undefined {
+  const unverified = getUnverifiedNumericalRules(checkAnswer, responses, rules);
+  if (!checkAnswer || !unverified.length) return checkAnswer;
+  // Older attempts did not distinguish a custom grade from built-in fallback.
+  const scores = { ...checkAnswer.scores };
+  unverified.forEach(({ rule }) => { delete scores[rule.id]; });
+  return { ...checkAnswer, scores };
 }
 
 export function isResponseScorerUnavailable(response?: Response): boolean {
@@ -292,7 +323,7 @@ export function responseAnswerIsCorrect(
   return compareResponseValues(responseUserAnswer, responseCorrectAnswer, 'equals');
 }
 
-export type ResponseAnswerScoreResult = { score: number | null; error: boolean };
+export type ResponseAnswerScoreResult = { score: number | null; error: boolean; unresolvedNumericalFallback?: true };
 
 /** Return a score and distinguish a valid ungraded result from a failed scoring configuration. */
 export function scoreResponseAnswerWithStatus(
@@ -370,6 +401,9 @@ export function scoreResponseAnswerWithStatus(
   if (!correctAnswer) {
     return { score: null, error: false };
   }
+  if (scoreFunction && response?.type === 'numerical' && hasUnresolvedNumericalAnswer(correctAnswer)) {
+    return { score: null, error: true, unresolvedNumericalFallback: true };
+  }
 
   return {
     score: Number(responseAnswerIsCorrect(
@@ -386,6 +420,20 @@ export function scoreResponseAnswerWithStatus(
     )),
     error: false,
   };
+}
+
+export function canRestoreCheckAnswer(
+  checkAnswer: CheckAnswerState,
+  responses: Response[],
+  rules: Answer[],
+  revalidateLegacyScores: boolean,
+): boolean {
+  const { answerSnapshot, scores } = checkAnswer;
+  return getUnverifiedNumericalRules(checkAnswer, responses, rules).every(({ rule, response }) => {
+    if (!revalidateLegacyScores || !answerSnapshot || !isResponseAnsweredForScoring(response, answerSnapshot[rule.id], answerSnapshot)) return false;
+    const restored = scoreResponseAnswerWithStatus(answerSnapshot[rule.id], rule, response, answerSnapshot);
+    return !restored.error && restored.score === scores?.[rule.id];
+  });
 }
 
 /** Return fractional correctness, or null when the response has no grade. */

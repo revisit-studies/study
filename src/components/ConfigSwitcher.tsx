@@ -148,6 +148,8 @@ function ValidStudyCard({
     [selectedStudyConditions, url],
   );
 
+  const warnings = [...config.warnings, ...(config.gradingWarnings ?? [])];
+
   return (
     <Card key={configName} shadow="sm" radius="md" my="sm" withBorder>
       <Flex direction="row" justify="space-between">
@@ -176,8 +178,8 @@ function ValidStudyCard({
         </Anchor>
       </Text>
 
-      {canViewAnalytics && config.warnings.length > 0 && (
-      <ErrorLoadingConfig issues={config.warnings} type="warning" />
+      {canViewAnalytics && warnings.length > 0 && (
+      <ErrorLoadingConfig issues={warnings} type="warning" />
       )}
 
       <Divider my="md" />
@@ -350,12 +352,13 @@ function StudyCard({
   const canViewAnalytics = !!modes?.dataSharingEnabled;
 
   if (config.errors.length > 0) {
+    const warnings = [...config.warnings, ...(config.gradingWarnings ?? [])];
     return (
       <Card key={configName} shadow="sm" radius="md" my="sm" withBorder>
         <Text size="md" fw="bold">{configName}</Text>
         {canViewAnalytics && <ErrorLoadingConfig issues={config.errors} type="error" />}
-        {canViewAnalytics && config.warnings.length > 0 && (
-          <ErrorLoadingConfig issues={config.warnings} type="warning" />
+        {canViewAnalytics && warnings.length > 0 && (
+          <ErrorLoadingConfig issues={warnings} type="warning" />
         )}
       </Card>
     );
