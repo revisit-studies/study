@@ -4,7 +4,7 @@ import {
   Badge,
   Button,
   Flex,
-  Grid,
+  Box,
   Group,
   Image,
   Menu,
@@ -77,7 +77,9 @@ const MEDIA_LABELS = {
     error: (message: string | null) => `Webcam recording error: ${message}`,
   },
   microphone: {
+    recording: () => 'Your audio is being recorded',
     off: () => 'Audio is not being recorded on this page',
+    waiting: () => 'Waiting for microphone permission',
     error: (message: string | null) => `Microphone error: ${message}`,
   },
 };
@@ -93,12 +95,12 @@ function MediaStatusIcon({ status, label, icon }: { status: MediaStatus; label: 
     <Tooltip label={label} multiline maw={320} events={TOOLTIP_EVENTS}>
       <ThemeIcon
         key={status === 'error' ? label : status}
-        color={status === 'off' ? 'gray' : 'red'}
+        color={status === 'off' ? 'gray' : status === 'error' ? 'red.9' : 'red'}
         variant={status === 'error' ? 'filled' : 'light'}
         size="md"
         role="img"
         aria-label={label}
-        tabIndex={status === 'error' ? 0 : undefined}
+        tabIndex={0}
         className={status === 'error' ? classes.errorPulse : undefined}
       >
         {icon}
@@ -175,12 +177,13 @@ export function AppHeader({
     isSpeakingWhileMuted,
     showMutedWarning,
     screenRecordingError,
+    captureErrorMedium,
     audioRecordingError,
     currentComponentHasAudioRecording,
     audioStatus,
+    isAudioRequestPending,
+    isScreenShareBlocked,
     studyHasAudioRecording,
-    studyHasScreenRecording,
-    studyHasWebcamRecording,
     isScreenCapturing,
     isWebcamCapturing,
     isMicrophonePermissionGranted,
@@ -199,9 +202,10 @@ export function AppHeader({
   const showLocalStorageWarning = shouldWarnForLocalStorage({ storageEngine: storageEngine?.getEngine() });
   const isRecordingPermissionPage = currentComponent === '$screen-recording.components.screenRecordingPermission'
     || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
+  // Permission pages and the screen-share blocker request the microphone for later pages, so show its result there too.
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
-    || (isRecordingPermissionPage && audioStatus !== 'idle');
+    || ((isRecordingPermissionPage || isScreenShareBlocked) && audioStatus !== 'idle');
   // Microphone access is granted up front, so make it explicit when this page is not recording audio.
   // A dynamic block reports idle audio while its next trial loads, so wait for the trial.
   const showAudioNotRecorded = studyHasAudioRecording
@@ -209,9 +213,11 @@ export function AppHeader({
     && audioStatus === 'idle'
     && currentComponent !== '__dynamicLoading';
   const microphoneError = showAudioStatus && audioStatus === 'denied' ? audioRecordingError : null;
-  // Capture errors come from the screen share in screen studies, and from the webcam otherwise.
-  const screenError = studyHasScreenRecording ? screenRecordingError : null;
-  const webcamError = studyHasWebcamRecording && !studyHasScreenRecording ? screenRecordingError : null;
+  const screenError = captureErrorMedium === 'screen' ? screenRecordingError : null;
+  const webcamError = captureErrorMedium === 'webcam' ? screenRecordingError : null;
+  // Click-to-record pages wait visibly; elsewhere only the first prompt is slow enough to show.
+  const isWaitingForMicrophone = showAudioStatus && audioStatus === 'pending'
+    && (clickToRecord || (isAudioRequestPending && !isMicrophonePermissionGranted));
   const recordingErrors = [screenError, webcamError, microphoneError].filter((error): error is string => !!error);
   const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
   const isAnythingRecording = isScreenRecording || isWebcamRecording || isAudioActivelyRecording;
@@ -287,183 +293,182 @@ export function AppHeader({
 
   return (
     <AppShell.Header className="header" p="md">
-      <Grid align="center">
-        <Grid.Col span={4}>
-          <Flex align="center">
-            <Image w={40} src={getStudyLogoUrl(logoPath, studyColorMode)} alt="Study Logo" className="logoImage" />
-            <Space w="md" />
-            {showTitle ? (
-              <Title
-                ref={titleRef}
-                order={4}
-                style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                title={isTruncated ? studyConfig?.studyMetadata.title : undefined}
-                className="studyTitle"
-              >
-                {studyConfig?.studyMetadata.title}
-              </Title>
-            ) : null}
-          </Flex>
-        </Grid.Col>
-
-        <Grid.Col span={4}>
-          {withProgressBar && (
-            <Progress radius="md" size="lg" value={progressPercent} className="progressBar" />
-          )}
-        </Grid.Col>
-
-        <Grid.Col span={4}>
-          <Group wrap="nowrap" justify="right">
-            {showRecordingStatus && (
-
-              <Group ml="xl" gap="xs" wrap="nowrap">
-                {recordingErrors.length > 0 ? (
-                  <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
-                    <Badge key={recordingErrors.join()} color="red" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
-                      Recording error
-                    </Badge>
-                  </Tooltip>
-                ) : isAnythingRecording && <Text c="red" size="sm" fw={500}>Recording</Text>}
-                {screenStatus && (
-                  <MediaStatusIcon
-                    status={screenStatus}
-                    label={MEDIA_LABELS.screen[screenStatus](screenError)}
-                    icon={screenStatus === 'recording' ? <IconScreenShare {...ICON_PROPS} /> : <IconScreenShareOff {...ICON_PROPS} />}
-                  />
-                )}
-                {webcamStatus && (
-                  <MediaStatusIcon
-                    status={webcamStatus}
-                    label={MEDIA_LABELS.webcam[webcamStatus](webcamError)}
-                    icon={webcamStatus === 'recording' ? <IconVideo {...ICON_PROPS} /> : <IconVideoOff {...ICON_PROPS} />}
-                  />
-                )}
-                {/* The microphone stays last so its waveform sits at the end of the row. */}
-                {microphoneError ? (
-                  <MediaStatusIcon status="error" label={MEDIA_LABELS.microphone.error(microphoneError)} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
-                ) : clickToRecord && showAudioStatus && (audioStatus === 'pending' ? (
-                  <Tooltip label="Microphone not enabled yet">
-                    <ActionIcon color="gray" variant="light" size="md" aria-label="Microphone pending" data-disabled aria-disabled tabIndex={-1}>
-                      <IconMicrophoneOff {...ICON_PROPS} />
-                    </ActionIcon>
-                  </Tooltip>
-                ) : (
-                  <Tooltip label={showMutedWarning ? 'You are still muted. Press and hold to unmute.' : 'Press and hold to unmute.'} opened={showMutedWarning || undefined}>
-                    <ActionIcon
-                      className={showMutedWarning ? classes.micBlink : undefined}
-                      color="blue"
-                      variant="light"
-                      size="md"
-                      aria-label="Click and hold to unmute microphone"
-                      onPointerDown={(event) => {
-                        event.currentTarget.setPointerCapture(event.pointerId);
-                        setIsMuted(false);
-                      }}
-                      onPointerUp={() => setIsMuted(true)}
-                      onPointerCancel={() => setIsMuted(true)}
-                      onLostPointerCapture={() => setIsMuted(true)}
-                    >
-                      {isMuted ? <IconMicrophoneOff {...ICON_PROPS} /> : <IconMicrophone {...ICON_PROPS} />}
-                    </ActionIcon>
-                  </Tooltip>
-                ))}
-                {!microphoneError && isAudioActivelyRecording && <RecordingAudioWaveform />}
-                {!microphoneError && showAudioNotRecorded && (
-                  <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.off()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
-                )}
-              </Group>
-            )}
-            {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
-            {showDefaultFirebaseWarning && (
-              <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange.6" autoContrast>Default Firebase</Badge>
-              </Tooltip>
-            )}
-            {showLocalStorageWarning && (
-              <Tooltip multiline withArrow arrowSize={6} w={360} label={LOCAL_STORAGE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange.6" autoContrast>Local Storage</Badge>
-              </Tooltip>
-            )}
-            {showDefaultSupabaseWarning && (
-              <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_SUPABASE_WARNING_MESSAGE}>
-                <Badge size="lg" color="orange.6" autoContrast>Default Supabase</Badge>
-              </Tooltip>
-            )}
-            {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange.6" autoContrast>Demo Mode</Badge></Tooltip>}
-            {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red.9" autoContrast>Device Requirement Not Met</Badge></Tooltip>}
-            {getHelpTextPath(componentConfig, studyConfig) !== undefined && (
-              <Button
-                variant="outline"
-                onClick={() => { storeDispatch(toggleShowHelpText()); storeDispatch(incrementHelpCounter({ identifier: `${currentComponent}_${currentStep}` })); }}
-              >
-                Help
-              </Button>
-            )}
-
-            <Menu
-              shadow="md"
-              width={200}
-              withinPortal
-              opened={menuOpened}
-              onChange={setMenuOpened}
+      {/* Recording status keeps its full width; the title truncates and the progress bar gives way first. */}
+      <Flex align="center" gap="md" wrap="nowrap">
+        <Flex align="center" miw={0} style={{ flex: '1 1 0' }}>
+          <Image w={40} src={getStudyLogoUrl(logoPath, studyColorMode)} alt="Study Logo" className="logoImage" />
+          <Space w="md" />
+          {showTitle ? (
+            <Title
+              ref={titleRef}
+              order={4}
+              style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+              title={isTruncated ? studyConfig?.studyMetadata.title : undefined}
+              className="studyTitle"
             >
-              <Menu.Target>
-                <ActionIcon aria-label="Study actions" size="lg" className="studyBrowserMenuDropdown" variant="subtle" color="gray">
-                  <IconDotsVertical />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {onExportPdf && (
-                  <PdfExportMenuItem
-                    isExportingPdf={isExportingPdf}
-                    onExportPdf={() => {
-                      setMenuOpened(false);
-                      onExportPdf();
-                    }}
-                  />
-                )}
-                {developmentModeEnabled && (
-                  <Menu.Item
-                    leftSection={<IconSchema size={14} />}
-                    onClick={() => storeDispatch(toggleStudyBrowser())}
-                  >
-                    Study Browser
-                  </Menu.Item>
-                )}
-                <Menu.Item
-                  component="a"
-                  href={
+              {studyConfig?.studyMetadata.title}
+            </Title>
+          ) : null}
+        </Flex>
+
+        {withProgressBar && (
+          <Box visibleFrom="sm" miw={0} style={{ flex: '1 1 0' }}>
+            <Progress radius="md" size="lg" value={progressPercent} className="progressBar" />
+          </Box>
+        )}
+
+        <Group wrap="nowrap" justify="right" style={{ flex: '1 1 0', minWidth: 'max-content' }}>
+          {showRecordingStatus && (
+
+          <Group ml="xl" gap="xs" wrap="nowrap">
+            {recordingErrors.length > 0 ? (
+              <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
+                <Badge key={recordingErrors.join()} color="red.9" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
+                  Recording error
+                </Badge>
+              </Tooltip>
+            ) : isAnythingRecording && <Text c="red" size="sm" fw={500}>Recording</Text>}
+            {screenStatus && (
+            <MediaStatusIcon
+              status={screenStatus}
+              label={MEDIA_LABELS.screen[screenStatus](screenError)}
+              icon={screenStatus === 'recording' ? <IconScreenShare {...ICON_PROPS} /> : <IconScreenShareOff {...ICON_PROPS} />}
+            />
+            )}
+            {webcamStatus && (
+            <MediaStatusIcon
+              status={webcamStatus}
+              label={MEDIA_LABELS.webcam[webcamStatus](webcamError)}
+              icon={webcamStatus === 'recording' ? <IconVideo {...ICON_PROPS} /> : <IconVideoOff {...ICON_PROPS} />}
+            />
+            )}
+            {/* The microphone stays last so its waveform sits at the end of the row. */}
+            {microphoneError ? (
+              <MediaStatusIcon status="error" label={MEDIA_LABELS.microphone.error(microphoneError)} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
+            ) : isWaitingForMicrophone ? (
+              <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.waiting()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
+            ) : clickToRecord && showAudioStatus && (
+            <Tooltip label={showMutedWarning ? 'You are still muted. Press and hold to unmute.' : 'Press and hold to unmute.'} opened={showMutedWarning || undefined}>
+              <ActionIcon
+                className={showMutedWarning ? classes.micBlink : undefined}
+                color="blue"
+                variant="light"
+                size="md"
+                aria-label="Click and hold to unmute microphone"
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setIsMuted(false);
+                }}
+                onPointerUp={() => setIsMuted(true)}
+                onPointerCancel={() => setIsMuted(true)}
+                onLostPointerCapture={() => setIsMuted(true)}
+              >
+                {isMuted ? <IconMicrophoneOff {...ICON_PROPS} /> : <IconMicrophone {...ICON_PROPS} />}
+              </ActionIcon>
+            </Tooltip>
+            )}
+            {!microphoneError && isAudioActivelyRecording && (
+            <Tooltip label={MEDIA_LABELS.microphone.recording()} events={TOOLTIP_EVENTS}>
+              <Box role="img" aria-label={MEDIA_LABELS.microphone.recording()} tabIndex={0}>
+                <RecordingAudioWaveform />
+              </Box>
+            </Tooltip>
+            )}
+            {!microphoneError && showAudioNotRecorded && (
+            <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.off()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
+            )}
+          </Group>
+          )}
+          {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
+          {showDefaultFirebaseWarning && (
+          <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>
+            <Badge size="lg" color="orange.6" autoContrast>Default Firebase</Badge>
+          </Tooltip>
+          )}
+          {showLocalStorageWarning && (
+          <Tooltip multiline withArrow arrowSize={6} w={360} label={LOCAL_STORAGE_WARNING_MESSAGE}>
+            <Badge size="lg" color="orange.6" autoContrast>Local Storage</Badge>
+          </Tooltip>
+          )}
+          {showDefaultSupabaseWarning && (
+          <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_SUPABASE_WARNING_MESSAGE}>
+            <Badge size="lg" color="orange.6" autoContrast>Default Supabase</Badge>
+          </Tooltip>
+          )}
+          {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange.6" autoContrast>Demo Mode</Badge></Tooltip>}
+          {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red.9" autoContrast>Device Requirement Not Met</Badge></Tooltip>}
+          {getHelpTextPath(componentConfig, studyConfig) !== undefined && (
+          <Button
+            variant="outline"
+            onClick={() => { storeDispatch(toggleShowHelpText()); storeDispatch(incrementHelpCounter({ identifier: `${currentComponent}_${currentStep}` })); }}
+          >
+            Help
+          </Button>
+          )}
+
+          <Menu
+            shadow="md"
+            width={200}
+            withinPortal
+            opened={menuOpened}
+            onChange={setMenuOpened}
+          >
+            <Menu.Target>
+              <ActionIcon aria-label="Study actions" size="lg" className="studyBrowserMenuDropdown" variant="subtle" color="gray">
+                <IconDotsVertical />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {onExportPdf && (
+              <PdfExportMenuItem
+                isExportingPdf={isExportingPdf}
+                onExportPdf={() => {
+                  setMenuOpened(false);
+                  onExportPdf();
+                }}
+              />
+              )}
+              {developmentModeEnabled && (
+              <Menu.Item
+                leftSection={<IconSchema size={14} />}
+                onClick={() => storeDispatch(toggleStudyBrowser())}
+              >
+                Study Browser
+              </Menu.Item>
+              )}
+              <Menu.Item
+                component="a"
+                href={
                     studyConfig !== null
                       ? `mailto:${studyConfig.uiConfig.contactEmail}`
                       : undefined
                   }
-                  leftSection={<IconMail size={14} />}
-                >
-                  Contact
-                </Menu.Item>
-                {developmentModeEnabled && (
-                  <Menu.Item
-                    leftSection={<IconUserPlus size={14} />}
-                    disabled={isAnalysis}
-                    onClick={() => getNewParticipant(storageEngine, studyHref)}
-                  >
-                    Next Participant
-                  </Menu.Item>
-                )}
-                {developmentModeEnabled && (
-                  <Menu.Item
-                    leftSection={<IconChartHistogram size={14} />}
-                    component="a"
-                    href={`${PREFIX}analysis/stats/${studyId}`}
-                  >
-                    Analyze & Manage
-                  </Menu.Item>
-                )}
-              </Menu.Dropdown>
-            </Menu>
-          </Group>
-        </Grid.Col>
-      </Grid>
+                leftSection={<IconMail size={14} />}
+              >
+                Contact
+              </Menu.Item>
+              {developmentModeEnabled && (
+              <Menu.Item
+                leftSection={<IconUserPlus size={14} />}
+                disabled={isAnalysis}
+                onClick={() => getNewParticipant(storageEngine, studyHref)}
+              >
+                Next Participant
+              </Menu.Item>
+              )}
+              {developmentModeEnabled && (
+              <Menu.Item
+                leftSection={<IconChartHistogram size={14} />}
+                component="a"
+                href={`${PREFIX}analysis/stats/${studyId}`}
+              >
+                Analyze & Manage
+              </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        </Group>
+      </Flex>
     </AppShell.Header>
   );
 }

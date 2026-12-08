@@ -210,6 +210,11 @@ vi.mock('../../storage/storageEngineHooks', () => ({
   }),
 }));
 
+const mockUseParticipantSessionGuards = vi.hoisted(() => vi.fn());
+vi.mock('../../utils/useParticipantSessionGuards', () => ({
+  useParticipantSessionGuards: mockUseParticipantSessionGuards,
+}));
+
 vi.mock('../../routes/utils', () => ({
   useCurrentComponent: () => 'intro',
 }));
@@ -267,7 +272,7 @@ vi.mock('@mantine/core', () => ({
       Footer: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
     },
   ),
-  Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+  Button: ({ children, onClick, loading }: { children: ReactNode; onClick?: () => void; loading?: boolean }) => <button type="button" onClick={onClick} data-loading={loading || undefined}>{children}</button>,
   Flex: forwardRef<HTMLDivElement, { children: ReactNode }>(function Flex({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <div ref={ref} data-pdf-export-root>{children}</div>;
   }),
@@ -316,6 +321,7 @@ describe('StepRenderer', () => {
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
     recordingMocks.value = { isRejected: false };
+    mockUseParticipantSessionGuards.mockClear();
     mockStorageEngine = {
       subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
     };
@@ -459,9 +465,7 @@ describe('StepRenderer', () => {
   test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      requiresScreenCapture: true,
-      isScreenPermission: false,
-      hasActiveScreenCapture: () => false,
+      isScreenShareBlocked: true,
       screenRecordingError,
       audioRecordingError,
     });
@@ -492,22 +496,37 @@ describe('StepRenderer', () => {
 
   test('blocks an audio trial until the participant allows the microphone', async () => {
     const retryAudioRecording = vi.fn();
-    recordingMocks.value = {
+    const blockedMicrophone = (isAudioRequestPending: boolean) => ({
       isRejected: false,
-      requiresScreenCapture: false,
-      hasActiveScreenCapture: () => false,
+      isScreenShareBlocked: false,
       isMicrophoneBlocked: true,
+      isAudioRequestPending,
       retryAudioRecording,
-      audioRecordingError: 'Microphone permission denied',
-    };
+      audioRecordingError: 'No microphone was found. Connect a microphone, then click Try again.',
+    });
+    recordingMocks.value = blockedMicrophone(false);
 
-    const { getByRole, getByText, queryByTestId } = await act(async () => render(<StepRenderer />));
+    const {
+      getByRole, getByText, queryByTestId, rerender,
+    } = await act(async () => render(<StepRenderer />));
 
     expect(queryByTestId('outlet')).toBeNull();
-    expect(getByText('Allow your microphone to continue this task.')).toBeDefined();
-    expect(getByRole('alert').textContent).toBe('Microphone permission denied');
+    expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
+    expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
+    // The trial's session guards are unmounted with it, so the blocker keeps them running.
+    expect(mockUseParticipantSessionGuards).toHaveBeenCalled();
     getByRole('button', { name: 'Try again' }).click();
     expect(retryAudioRecording).toHaveBeenCalledTimes(1);
+
+    // Each retry changes the alert, so every result is announced.
+    recordingMocks.value = blockedMicrophone(true);
+    await act(async () => rerender(<StepRenderer />));
+    expect(getByRole('alert').textContent).toBe('Checking your microphone…');
+  });
+
+  test('does not run extra session guards while the trial is shown', async () => {
+    await act(async () => render(<StepRenderer />));
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
   });
 
   test('exports the current study content', async () => {

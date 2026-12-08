@@ -30,6 +30,7 @@ import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
+import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
 import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
@@ -43,6 +44,12 @@ import { PdfExportMenuItem } from './interface/PdfExportMenuItem';
 import { getStudyLogoUrl } from '../utils/studyLogo';
 
 const STUDY_BROWSER_WIDTH = 360;
+
+/** The trial is unmounted while recording is blocked, so keep its session guards running here. */
+function RecordingBlockGuards() {
+  useParticipantSessionGuards();
+  return null;
+}
 
 export function StepRenderer() {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
@@ -74,8 +81,7 @@ export function StepRenderer() {
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
-  const isScreenShareBlocked = screenRecording.requiresScreenCapture
-    && !screenRecording.isScreenPermission && !screenRecording.hasActiveScreenCapture();
+  const { isScreenShareBlocked } = screenRecording;
   const isRecordingBlocked = isScreenShareBlocked || screenRecording.isMicrophoneBlocked;
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
@@ -480,14 +486,16 @@ export function StepRenderer() {
                     )}
                     {!startupInteractionBlocked && screenRecording.isMicrophoneBlocked && (
                       <div>
-                        <p>Allow your microphone to continue this task.</p>
-                        <p>Your browser blocked the microphone. Click the icon next to the address bar, allow the microphone for this site, then click Try again.</p>
-                        <Button onClick={screenRecording.retryAudioRecording}>Try again</Button>
+                        <p>Your microphone is needed to continue this task.</p>
+                        <Button onClick={screenRecording.retryAudioRecording} loading={screenRecording.isAudioRequestPending}>Try again</Button>
                         <div role="alert">
-                          <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>
+                          <Text c={screenRecording.isAudioRequestPending ? undefined : 'red'} my="md">
+                            {screenRecording.isAudioRequestPending ? 'Checking your microphone…' : screenRecording.audioRecordingError}
+                          </Text>
                         </div>
                       </div>
                     )}
+                    {!startupInteractionBlocked && isRecordingBlocked && <RecordingBlockGuards />}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>

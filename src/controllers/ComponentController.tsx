@@ -20,7 +20,7 @@ import {
 import { useStoredAnswer } from '../store/hooks/useStoredAnswer';
 import { ReactMarkdownWrapper } from '../components/ReactMarkdownWrapper';
 import { IndividualComponent } from '../parser/types';
-import { useDisableBrowserBack } from '../utils/useDisableBrowserBack';
+import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import {
   useFlatSequence, useStoreActions, useStoreDispatch, useStoreSelector,
@@ -87,18 +87,8 @@ export function ComponentController() {
   const storePartId = useStoreSelector((state) => state.participantId);
   const participantId = useMemo(() => searchParams.get('participantId'), [searchParams]);
 
-  // Disable browser back button from all stimuli
-  useDisableBrowserBack();
-
-  useEffect(() => {
-    if (startupInteractionBlocked || !storageEngine) {
-      return undefined;
-    }
-
-    return storageEngine.subscribeToCurrentParticipantRejection(() => {
-      navigate(`./../__timedOut${window.location.search}`);
-    });
-  }, [navigate, startupInteractionBlocked, storageEngine]);
+  // Disable browser back button from all stimuli, and leave when an administrator rejects the participant.
+  useParticipantSessionGuards();
 
   // Check if we have issues connecting to the database, if so show alert modal
   const storeDispatch = useStoreDispatch();
