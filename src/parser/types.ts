@@ -2190,6 +2190,14 @@ export type FactorValue = FactorPrimitive | FactorObject;
  */
 export interface OrderedFactorValues {
   values: FactorValue[];
+  /**
+   * How the values are ordered for each participant: `fixed` (as listed), `random`, or `latinSquare`. A `latinSquare`
+   * factor rotates its values so every value appears at every position equally often across participants. Each named
+   * `latinSquare` factor is counterbalanced independently: zipping two of them balances each one on its own and
+   * rotates which values meet, so every pairing occurs across participants. The level labels and the order in which
+   * participants move through the square are randomized once per study, so a study that stops early still gets a
+   * random, balanced sample.
+   */
   order?: ComponentOrder;
   numSamples?: number;
 }

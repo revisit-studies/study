@@ -4,13 +4,13 @@ import {
 } from 'vitest';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
-import { satisfiesConstraints } from '../../utils/sequenceConstraints';
+import { satisfiesConstraints, seededRandom } from '../../utils/sequenceConstraints';
 import {
-  compileFactorBlocks, createFactorOrderContext, materializeParticipantConfig, resolveFactorConditions, resolveOrderedFactorConditions, validateBetweenSubjects,
+  compileFactorBlocks, createFactorOrderContext, createLatinSquarePlan, materializeParticipantConfig, resolveFactorConditions, resolveOrderedFactorConditions, validateBetweenSubjects, latinSquareFactorRow, latinSquareScheduleIndex,
 } from '../libraryParser';
 import { parseStudyConfig } from '../parser';
 import {
-  ComponentBlock, FactorOption, ParserErrorWarning, SequenceConstraint, StudyConfig,
+  ComponentBlock, Factor, FactorOption, ParserErrorWarning, SequenceConstraint, StudyConfig,
 } from '../types';
 
 function factorConfig(): StudyConfig {
@@ -161,7 +161,9 @@ describe('factor sequence actions', () => {
         type: 'factor', id: 'orderedPrefixes', factor: 'selected', components: 'trial',
       };
       const parsed = await parseStudyConfig(JSON.stringify(config));
-      if (numSamples === 1) {
+      // Named latinSquare factors are independent draws (latinSquareFactorRow), so `c` and `d` are different row
+      // layouts around the shared `p`, as with random orders.
+      if (numSamples === 1 || order === 'latinSquare') {
         expect(parsed.errors.some((error) => error.message.includes('unsupported shared-draw zip'))).toBe(true);
       } else {
         expect(parsed.errors).toEqual([]);
@@ -518,7 +520,8 @@ describe('factor sequence actions', () => {
     } finally { random.mockRestore(); }
   });
 
-  test.each(['fixed', 'latinSquare'] as const)('preserves aligned %s ordering without treating it as ownership', (order) => {
+  // Named latinSquare factors get independent rows (latinSquareFactorRow), so only fixed orders stay aligned.
+  test.each(['fixed'] as const)('preserves aligned %s ordering without treating it as ownership', (order) => {
     const factors: NonNullable<StudyConfig['factors']> = {
       a: { values: [1, 2], order },
       b: { values: [3, 4], order },
@@ -1067,24 +1070,23 @@ describe('factor sequence actions', () => {
   test.each(['sharedRandom', 'latinSquare'] as const)('materializes only survivors of a correlated %s zip', async (kind) => {
     const config = factorConfig();
     config.factors = {
+      // Two different named latinSquare factors are independent draws, so both kinds correlate through one factor.
       a: { values: [1, 2], order: kind === 'sharedRandom' ? 'random' : 'latinSquare' },
-      b: { values: [1, 2], order: 'latinSquare' },
-      source: { action: 'cross', factors: kind === 'sharedRandom' ? ['a', 'a'] : ['a', 'b'] },
-      selected: { action: 'remove', factor: 'source', items: { action: 'zip', factors: kind === 'sharedRandom' ? ['a', 'a'] : ['a', 'b'] } },
+      source: { action: 'cross', factors: ['a', 'a'] },
+      selected: { action: 'remove', factor: 'source', items: { action: 'zip', factors: ['a', 'a'] } },
     };
     config.baseComponents = {
       trial12: { type: 'questionnaire', response: [] }, trial21: { type: 'questionnaire', response: [] },
     };
     config.sequence = {
-      type: 'factor', id: 'correlatedZip', factor: 'selected', components: kind === 'sharedRandom' ? 'trial{{a_0}}{{a_1}}' : 'trial{{a}}{{b}}',
+      type: 'factor', id: 'correlatedZip', factor: 'selected', components: 'trial{{a_0}}{{a_1}}',
     };
     const parsed = await parseStudyConfig(JSON.stringify(config));
     expect(parsed.errors).toEqual([]);
     generateSequenceArray(parsed).forEach((sequence) => {
       const rows = getSequenceFlatMap(sequence).filter((id) => id !== 'end').map((id) => parsed.components[id].parameters);
       expect(rows).toHaveLength(2);
-      expect(rows).toEqual(expect.arrayContaining(kind === 'sharedRandom'
-        ? [{ a_0: 1, a_1: 2 }, { a_0: 2, a_1: 1 }] : [{ a: 1, b: 2 }, { a: 2, b: 1 }]));
+      expect(rows).toEqual(expect.arrayContaining([{ a_0: 1, a_1: 2 }, { a_0: 2, a_1: 1 }]));
     });
   });
 
@@ -1239,8 +1241,11 @@ describe('factor sequence actions', () => {
     expect(parsed.errors).toEqual([]);
     generateSequenceArray(parsed).forEach((sequence) => {
       const rows = getSequenceFlatMap(sequence).filter((id) => id !== 'end').map((id) => parsed.components[id].parameters);
-      expect(rows).toEqual(expect.arrayContaining([{ a: 1, b: 'y' }, { a: 2, b: 'x' }]));
+      // The two named latinSquare factors are paired independently, so the zip removes either matching of the 2×2
+      // cross; what survives is always the other one.
       expect(rows).toHaveLength(2);
+      expect(new Set(rows.map((row) => row!.a))).toEqual(new Set([1, 2]));
+      expect(new Set(rows.map((row) => row!.b))).toEqual(new Set(['x', 'y']));
     });
   });
 
@@ -1559,7 +1564,8 @@ describe('factor sequence actions', () => {
       selected: { action: 'cross', factors: ['x', 'joined'] },
     };
     const errors: ParserErrorWarning[] = [];
-    expect(resolveOrderedFactorConditions('selected', factors, createFactorOrderContext(0), errors, 'selected', {
+    const plan = createLatinSquarePlan(() => 0);
+    expect(resolveOrderedFactorConditions('selected', factors, createFactorOrderContext(0, undefined, plan), errors, 'selected', {
       x: 1, y: 3,
     })).toEqual([
       { x_0: 1, x_1: 1 },
@@ -2529,10 +2535,12 @@ describe('factor sequence actions', () => {
     expect(resolveOrderedFactorConditions('tasks', factors, createFactorOrderContext(0))).toEqual([
       { tasks: 1 }, { tasks: 2 },
     ]);
-    expect(resolveOrderedFactorConditions('interfaces', factors, createFactorOrderContext(0))).toEqual([
+    // A plan whose draws are all 0 keeps the defined level order and takes the schedule's blocks in order.
+    const plan = createLatinSquarePlan(() => 0);
+    expect(resolveOrderedFactorConditions('interfaces', factors, createFactorOrderContext(0, undefined, plan))).toEqual([
       { interfaces: 'FFL' }, { interfaces: 'LaTeX' },
     ]);
-    expect(resolveOrderedFactorConditions('interfaces', factors, createFactorOrderContext(1))).toEqual([
+    expect(resolveOrderedFactorConditions('interfaces', factors, createFactorOrderContext(1, undefined, plan))).toEqual([
       { interfaces: 'LaTeX' }, { interfaces: 'FFL' },
     ]);
   });
@@ -3215,4 +3223,89 @@ test('followup: sampled aliases retain trials for every between-subject assignme
   const sequences = generateSequenceArray(parsed);
   expect(sequences).toHaveLength(4);
   sequences.forEach((sequence) => expect(getSequenceFlatMap(sequence).filter((id) => id !== 'end')).toHaveLength(1));
+});
+
+describe('latinSquareFactorRow', () => {
+  const squares = (sizes: number[]): Record<string, Factor> => Object.fromEntries(sizes.map((size, index) => [
+    `f${index}`, { values: Array.from({ length: size }, (_, value) => value), order: 'latinSquare' as const },
+  ]));
+  const rows = (factors: Record<string, Factor>, participants: number) => Array.from({ length: participants }, (_, p) => (
+    Object.entries(factors).map(([name, factor]) => latinSquareFactorRow(name, factors, p, (factor as { values: unknown[] }).values.length))
+  ));
+
+  test('keeps the participant row for the first latinSquare factor and for unknown factors', () => {
+    const factors: Record<string, Factor> = { fixed: [1, 2], ...squares([3, 3]) };
+    [0, 1, 2, 3, 4, 7].forEach((p) => {
+      expect(latinSquareFactorRow('f0', factors, p, 3)).toBe(p % 3);
+      expect(latinSquareFactorRow('inline', factors, p, 3)).toBe(p % 3);
+    });
+  });
+
+  test.each([[[5, 5]], [[2, 2]], [[2, 3]], [[3, 2, 4]], [[2, 2, 2]]])('balances each factor over its own cycle (%j)', (sizes) => {
+    const factors = squares(sizes);
+    const assigned = rows(factors, sizes.reduce((total, size) => total * size, 1) * 2);
+    sizes.forEach((size, k) => {
+      for (let start = 0; start + size <= assigned.length; start += size) {
+        expect(new Set(assigned.slice(start, start + size).map((row) => row[k])).size).toBe(size);
+      }
+    });
+  });
+
+  test.each([[[5, 5]], [[2, 2]], [[2, 3]], [[2, 2, 2]]])('meets every combination of rows (%j)', (sizes) => {
+    const total = sizes.reduce((product, size) => product * size, 1);
+    const combinations = new Set(rows(squares(sizes), total).map((row) => row.join()));
+    expect(combinations.size).toBe(total);
+  });
+});
+
+describe('latinSquareScheduleIndex', () => {
+  const squares = (sizes: number[]): Record<string, Factor> => Object.fromEntries(sizes.map((size, index) => [
+    `f${index}`, { values: Array.from({ length: size }, (_, value) => value), order: 'latinSquare' as const },
+  ]));
+
+  test('takes blocks in order when every draw is 0, and passes participants through without latinSquare factors', () => {
+    const plan = createLatinSquarePlan(() => 0);
+    expect(Array.from({ length: 30 }, (_, p) => latinSquareScheduleIndex(plan, squares([5, 5]), p)))
+      .toEqual(Array.from({ length: 30 }, (_, p) => p % 25));
+    expect(latinSquareScheduleIndex(plan, { fixed: [1, 2] }, 7)).toBe(7);
+  });
+
+  test('draws whole blocks in a random order, each once per pass', () => {
+    const factors = squares([5, 5]);
+    const plan = createLatinSquarePlan(seededRandom('blocks'));
+    const indices = Array.from({ length: 50 }, (_, p) => latinSquareScheduleIndex(plan, factors, p));
+    // Each run of 5 participants is one whole block of the schedule, kept in order.
+    for (let start = 0; start < 50; start += 5) {
+      const block = indices.slice(start, start + 5);
+      expect(block[0] % 5).toBe(0);
+      expect(block).toEqual(block.map((_, offset) => block[0] + offset));
+    }
+    // Each pass of 25 participants uses all 5 blocks once, and the order is not the schedule's own.
+    [0, 25].forEach((start) => expect(new Set(indices.slice(start, start + 25))).toEqual(new Set(Array.from({ length: 25 }, (_, t) => t))));
+    expect(indices.slice(0, 25)).not.toEqual(Array.from({ length: 25 }, (_, t) => t));
+  });
+
+  test('samples blocks from a large design without drawing all of them', () => {
+    const factors = squares([20, 40]);
+    const plan = createLatinSquarePlan(seededRandom('large'));
+    const blocks = Array.from({ length: 200 }, (_, p) => Math.floor(latinSquareScheduleIndex(plan, factors, p) / 40));
+    const distinct = [...new Set(blocks)];
+    expect(distinct).toHaveLength(5);
+    // The 1,600-position schedule has 40 blocks; a study of 200 gets a random 5 of them, not the first 5.
+    expect(distinct).not.toEqual([0, 1, 2, 3, 4]);
+    expect(Math.max(...distinct)).toBeLessThan(40);
+  });
+
+  test('keeps both factors balanced in every group of 5 participants under a random plan', () => {
+    const factors = squares([5, 5]);
+    const plan = createLatinSquarePlan(seededRandom('balance'));
+    const assigned = Array.from({ length: 25 }, (_, p) => {
+      const t = latinSquareScheduleIndex(plan, factors, p);
+      return ['f0', 'f1'].map((name) => latinSquareFactorRow(name, factors, t, 5));
+    });
+    for (let start = 0; start < 25; start += 5) {
+      [0, 1].forEach((k) => expect(new Set(assigned.slice(start, start + 5).map((row) => row[k])).size).toBe(5));
+    }
+    expect(new Set(assigned.map((row) => row.join())).size).toBe(25);
+  });
 });

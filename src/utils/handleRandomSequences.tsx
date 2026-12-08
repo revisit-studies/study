@@ -11,7 +11,7 @@ import {
   StudyConfig,
 } from '../parser/types';
 import {
-  createFactorOrderContext, createFactorConditionId, FactorOrderContext, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
+  createFactorOrderContext, createFactorConditionId, createLatinSquarePlan, FactorOrderContext, LatinSquarePlan, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
 } from '../parser/libraryParser';
 import { Sequence } from '../store/types';
 import {
@@ -548,13 +548,14 @@ function componentBlockToSequence(
   assignmentParameters?: Record<string, unknown>,
   warnings: ParserErrorWarning[] = [],
   definitions?: FactorOrderContext['definitions'],
+  latinSquarePlan?: LatinSquarePlan,
 ): Sequence {
   return _componentBlockToSequence(
     order,
     latinSquareObject,
     latinSquareRowIndex,
     'root',
-    createFactorOrderContext(latinSquareRowIndex, definitions),
+    createFactorOrderContext(latinSquareRowIndex, definitions, latinSquarePlan),
     assignmentParameters,
     warnings,
   );
@@ -689,6 +690,8 @@ export function generateSequenceArray(
   // Static unassigned definitions belong to this generation; participant draws
   // and ordering caches are still created afresh for every sequence.
   const factorDefinitions: FactorOrderContext['definitions'] = new WeakMap();
+  // Latin-square factor rows come from one randomized schedule shared by every participant in this generation.
+  const latinSquarePlan = createLatinSquarePlan();
   Array.from({ length: numSequences }).forEach((_, sequenceIndex) => {
     const assignmentIndex = sequenceIndex % assignmentCount;
     const betweenSubjectsAssignment = betweenSubjectsAssignments[assignmentIndex] || {};
@@ -705,6 +708,7 @@ export function generateSequenceArray(
       getBetweenSubjectsRuntimeParameters(betweenSubjectsAssignment),
       warnings,
       factorDefinitions,
+      latinSquarePlan,
     );
     if (Object.keys(betweenSubjectsAssignment).length > 0) {
       sequence = filterSequenceByBetweenSubjectsAssignment(

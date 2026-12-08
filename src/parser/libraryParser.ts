@@ -179,19 +179,37 @@ type FactorDefinition = {
   warnings: ParserErrorWarning[];
 };
 
+/**
+ * The random choices behind a study's Latin-square factors. One plan is shared by every participant in a sequence
+ * generation, so their rows still come from one schedule; see latinSquareScheduleIndex.
+ */
+export type LatinSquarePlan = {
+  random: () => number;
+  /** For each schedule shape and pass through it, the blocks drawn so far and a sparse Fisher–Yates swap table. */
+  blockOrders: Map<string, { drawn: number[]; swaps: Map<number, number> }>;
+  /** A random rank for each level of each factor, which shuffles the level labels before they are rotated. */
+  levelRanks: Map<string, Map<string, number>>;
+};
+
+export function createLatinSquarePlan(random: () => number = Math.random): LatinSquarePlan {
+  return { random, blockOrders: new Map(), levelRanks: new Map() };
+}
+
 export type FactorOrderContext = {
   sequenceIndex: number;
   sampledConditions: Map<string, ResolvedFactorCondition[]>;
   orderedValues: Map<string, FactorValue[]>;
   definitions: WeakMap<Record<string, Factor>, Map<string, FactorDefinition>>;
+  latinSquarePlan: LatinSquarePlan;
 };
 
 export function createFactorOrderContext(
   sequenceIndex: number,
   definitions: FactorOrderContext['definitions'] = new WeakMap(),
+  latinSquarePlan: LatinSquarePlan = createLatinSquarePlan(),
 ): FactorOrderContext {
   return {
-    sequenceIndex, sampledConditions: new Map(), orderedValues: new Map(), definitions,
+    sequenceIndex, sampledConditions: new Map(), orderedValues: new Map(), definitions, latinSquarePlan,
   };
 }
 
@@ -286,12 +304,112 @@ function deepFillTemplateStrings<T>(value: T, vars: Record<string, unknown>): T 
   return value;
 }
 
+function greatestCommonDivisor(a: number, b: number): number {
+  return b === 0 ? a : greatestCommonDivisor(b, a % b);
+}
+
+function leastCommonMultiple(a: number, b: number): number {
+  return (a / greatestCommonDivisor(a, b)) * b;
+}
+
+/** The level counts of the study's named `latinSquare` factors, in the order they are defined. */
+function latinSquareSizes(factors: Record<string, Factor> | undefined): [string, number][] {
+  return Object.entries(factors ?? {})
+    .filter(([, factor]) => isOrderedFactorValues(factor) && factor.order === 'latinSquare')
+    .map(([name, factor]) => [name, Math.max(1, (factor as OrderedFactorValues).values.length)]);
+}
+
+/**
+ * The Latin-square row a schedule position gets for one factor, so that several `latinSquare` factors are
+ * counterbalanced independently instead of all following one row index.
+ *
+ * The study's `latinSquare` factors are numbered in the order they are defined. The first one uses row `t % n`. Each
+ * later factor `k` uses row `(t + floor(t / B_k)) % n_k`, where `B_k = lcm(Q_{k-1}, n_k)` and `Q_{k-1}` is the period
+ * of the factors defined before it, so its rows shift by one after each of their full cycles. Within every `n_k`
+ * consecutive positions a factor still visits each of its rows once, so each factor stays balanced on its own; the
+ * shift rotates which rows of different factors meet. For two factors of 5 levels, every 5 positions balance both
+ * factors and every 25 meet all 25 row pairings.
+ */
+export function latinSquareFactorRow(
+  factorName: string,
+  factors: Record<string, Factor> | undefined,
+  scheduleIndex: number,
+  levelCount: number,
+): number {
+  const sizes = latinSquareSizes(factors);
+  const rank = sizes.findIndex(([name]) => name === factorName);
+  if (rank <= 0) return scheduleIndex % levelCount;
+
+  let period = sizes[0][1];
+  let blockLength = period;
+  for (let index = 1; index <= rank; index += 1) {
+    const size = sizes[index][1];
+    blockLength = leastCommonMultiple(period, size);
+    period = blockLength * size;
+  }
+  return (scheduleIndex + Math.floor(scheduleIndex / blockLength)) % levelCount;
+}
+
+/**
+ * The schedule position (see latinSquareFactorRow) a participant's Latin-square rows come from.
+ *
+ * The schedule repeats every `Q` positions, the period of all the study's `latinSquare` factors together, and splits
+ * into blocks of `W = lcm` of their level counts. Every block is balanced for every factor, so participants take whole
+ * blocks, drawn in a random order without replacement for each pass through the schedule. Every `W` participants are
+ * still balanced and every `Q` still meet every row pairing, but a study that stops partway through the schedule gets
+ * a random sample of blocks rather than its first ones.
+ */
+export function latinSquareScheduleIndex(
+  plan: LatinSquarePlan,
+  factors: Record<string, Factor> | undefined,
+  participantIndex: number,
+): number {
+  const sizes = latinSquareSizes(factors).map(([, size]) => size);
+  if (sizes.length === 0) return participantIndex;
+  const blockLength = sizes.reduce(leastCommonMultiple, 1);
+  const period = sizes.slice(1).reduce((current, size) => leastCommonMultiple(current, size) * size, sizes[0]);
+  const blockCount = period / blockLength;
+  const block = Math.floor(participantIndex / blockLength);
+  const pass = Math.floor(block / blockCount);
+
+  const key = `${sizes.join(',')}:${pass}`;
+  let order = plan.blockOrders.get(key);
+  if (!order) {
+    order = { drawn: [], swaps: new Map() };
+    plan.blockOrders.set(key, order);
+  }
+  // Draw lazily, since a large design may have far more blocks than the study has participants.
+  while (order.drawn.length <= block % blockCount) {
+    const position = order.drawn.length;
+    const pick = position + Math.floor(plan.random() * (blockCount - position));
+    order.drawn.push(order.swaps.get(pick) ?? pick);
+    order.swaps.set(pick, order.swaps.get(position) ?? position);
+  }
+  return order.drawn[block % blockCount] * blockLength + (participantIndex % blockLength);
+}
+
+/** Puts a factor's levels in the plan's random order, the same for every participant, before they are rotated. */
+function shuffleLatinSquareLevels(plan: LatinSquarePlan, factorName: string, values: FactorValue[]): FactorValue[] {
+  let ranks = plan.levelRanks.get(factorName);
+  if (!ranks) {
+    ranks = new Map();
+    plan.levelRanks.set(factorName, ranks);
+  }
+  const keyed = values.map((value) => {
+    const key = JSON.stringify(value);
+    if (!ranks!.has(key)) ranks!.set(key, plan.random());
+    return { value, rank: ranks!.get(key)! };
+  });
+  return keyed.sort((left, right) => left.rank - right.rank).map(({ value }) => value);
+}
+
 function orderFactorValues(
   factorName: string,
   factor: OrderedFactorValues,
   errors: ParserErrorWarning[],
   context?: FactorOrderContext,
   warnings: ParserErrorWarning[] = [],
+  factors?: Record<string, Factor>,
 ): FactorValue[] {
   const order: ComponentOrder = factor.order || 'fixed';
   if (factor.numSamples !== undefined && (!Number.isInteger(factor.numSamples) || factor.numSamples < 1)) {
@@ -309,7 +427,10 @@ function orderFactorValues(
   if (order === 'random') {
     values = shuffleValues(values);
   } else if (order === 'latinSquare') {
-    const offset = context.sequenceIndex % values.length;
+    const { latinSquarePlan } = context;
+    values = shuffleLatinSquareLevels(latinSquarePlan, factorName, values);
+    const scheduleIndex = latinSquareScheduleIndex(latinSquarePlan, factors, context.sequenceIndex);
+    const offset = latinSquareFactorRow(factorName, factors, scheduleIndex, values.length);
     values = [...values.slice(offset), ...values.slice(0, offset)];
   }
   if (factor.numSamples !== undefined && factor.numSamples > values.length) {
@@ -635,7 +756,9 @@ function getFactorDrawIdentity(
   if (!factor) return undefined;
   if (Array.isArray(factor)) return { action: 'fixed', length: factor.length };
   if (isOrderedFactorValues(factor)) {
-    if (factor.order === 'random') return named;
+    // Each named Latin-square factor gets its own row (see latinSquareFactorRow), so, like a random order, its rows
+    // only line up with other references to the same factor. Inline ones all use the participant's row index.
+    if (factor.order === 'random' || (factor.order === 'latinSquare' && named)) return named;
     // Eligibility filtering precedes slicing, so a truncated fixed list is
     // not equivalent to a shorter array even when their initial lengths match.
     const length = Math.min(factor.values.length, factor.numSamples ?? factor.values.length);
@@ -874,6 +997,7 @@ function resolveFactor(
       errors,
       mode === 'runtime' ? orderContext : undefined,
       mode === 'runtime' ? warnings : [],
+      typeof factorSource === 'string' ? factors : undefined,
     );
     return {
       conditions: values.map((value) => ({
