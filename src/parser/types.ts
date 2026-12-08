@@ -2161,6 +2161,13 @@ export interface ComponentBlock {
   components: (string | ComponentBlock | DynamicBlock | FactorBlock)[];
   /** The number of samples to use for the random assignments. This means you can randomize across 3 components while only showing a participant 2 at a time. */
   numSamples?: number;
+  /**
+   * Rules on the randomized order of the block's components. Requires `"order": "random"`. Each component is one trial
+   * whose values are its `parameters` (including inherited ones) plus `component`, the component's name; a nested
+   * block's `component` is its `id`. For example, `{ "type": "noRepeatWithin", "parameter": "component", "value":
+   * "attentionCheck", "trials": 3 }` keeps attention checks at least three trials apart.
+   */
+  constraints?: SequenceConstraint[];
   /** The interruptions property specifies an array of interruptions. These can be used for breaks or attention checks.  */
   interruptions?: InterruptionBlock[];
   /** The skip conditions for the block. */

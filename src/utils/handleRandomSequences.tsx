@@ -406,16 +406,22 @@ function _componentBlockToSequence(
   let constrainedIndices: Map<string | SequenceBlock, number> | undefined;
 
   if (isConstrainedComponentBlock(order)) {
+    // Order item positions, not items: a component block may list the same component name more than once.
+    const { constraintValues } = order;
     const result = generateConstrainedOrder(
-      order.components,
-      (component) => (isFactorPlanBlock(component) ? component.condition : undefined),
+      order.components.map((_, index) => index),
+      (index) => {
+        if (constraintValues) return constraintValues[index];
+        const component = order.components[index];
+        return isFactorPlanBlock(component) ? component.condition : undefined;
+      },
       order.factorConstraints,
       order.numSamples ?? order.components.length,
     );
     if (result.status !== 'found') {
-      throw new Error(`Could not generate a trial order for factor block \`${order.id}\` that satisfies its constraints.`);
+      throw new Error(`Could not generate a trial order for block \`${order.id}\` that satisfies its constraints.`);
     }
-    computedComponents = result.order;
+    computedComponents = result.order.map((index) => order.components[index]);
     constraintSampling = result.method;
     constrainedIndices = new Map(order.components.map((component, index) => [component, index]));
   } else if (order.order === 'random') {

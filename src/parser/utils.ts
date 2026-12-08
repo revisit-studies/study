@@ -10,9 +10,11 @@ export type FactorPlanBlock = ComponentBlock & {
   condition?: Record<string, FactorObjectValue>;
 };
 
-/** Compiler-only random block whose order must satisfy factor block constraints. */
+/** Compiler-only random block whose order must satisfy factor block or component block constraints. */
 export type ConstrainedComponentBlock = ComponentBlock & {
   factorConstraints: SequenceConstraint[];
+  /** A component block's per-item values (component name and parameters), parallel to `components`. */
+  constraintValues?: Record<string, FactorObjectValue>[];
 };
 
 /** Compiler-only factor block whose ordered inputs are resolved per generated sequence. */

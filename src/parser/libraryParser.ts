@@ -1766,6 +1766,63 @@ function compileFactorBlock(
   };
 }
 
+/** The parameter that holds a component block item's name for constraints. */
+export const COMPONENT_CONSTRAINT_PARAMETER = 'component';
+
+/**
+ * Validates a component block's constraints and returns the values each item is constrained by: `component` (the
+ * component's name, or a nested block's `id`) and the component's parameters, including inherited ones. Returns
+ * undefined when the block has no usable constraints; problems are reported to `errors`.
+ */
+function compileComponentBlockConstraints(
+  block: ComponentBlock,
+  config: StudyConfig,
+  errors: ParserErrorWarning[],
+  warnings: ParserErrorWarning[],
+): Record<string, FactorObjectValue>[] | undefined {
+  const constraints = block.constraints ?? [];
+  if (constraints.length === 0) return undefined;
+  const blockId = block.id ?? 'unnamed';
+  if (block.order !== 'random') {
+    addFactorError(
+      errors,
+      `Block \`${blockId}\` has constraints but its order is \`${block.order}\`; constraints require \`"order": "random"\``,
+      '/sequence/',
+    );
+    return undefined;
+  }
+
+  let valid = true;
+  const values = block.components.map((item): Record<string, FactorObjectValue> => {
+    if (typeof item !== 'string') {
+      return item.id !== undefined ? { [COMPONENT_CONSTRAINT_PARAMETER]: item.id } : {};
+    }
+    const component = config.components[item];
+    const inherited = component ? studyComponentToIndividualComponent(component, config) : undefined;
+    const parameters = (inherited && 'parameters' in inherited ? inherited.parameters : undefined) ?? {};
+    if (Object.hasOwn(parameters, COMPONENT_CONSTRAINT_PARAMETER)) {
+      valid = false;
+      addFactorError(
+        errors,
+        `Component \`${item}\` in constrained block \`${blockId}\` has a parameter named \`${COMPONENT_CONSTRAINT_PARAMETER}\`, which constraints use for the component's name`,
+        '/sequence/',
+      );
+    }
+    return { ...parameters as Record<string, FactorObjectValue>, [COMPONENT_CONSTRAINT_PARAMETER]: item };
+  });
+  if (!valid) return undefined;
+
+  return validateFactorBlockConstraints(
+    blockId,
+    constraints,
+    values,
+    block.numSamples ?? block.components.length,
+    errors,
+    warnings,
+    { blockKind: 'block' },
+  ) ? values : undefined;
+}
+
 export function compileFactorBlocks(
   sequence: StudyConfig['sequence'],
   config: StudyConfig,
@@ -1802,6 +1859,10 @@ export function compileFactorBlocks(
       return compiled.sequence;
     }),
   };
+  const constraintValues = compileComponentBlockConstraints(sequence, config, errors, warnings);
+  if (constraintValues) {
+    Object.assign(compiledSequence, { factorConstraints: sequence.constraints, constraintValues });
+  }
 
   return { sequence: compiledSequence, components };
 }
