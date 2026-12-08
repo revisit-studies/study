@@ -21,6 +21,7 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "nextOnEnter": true,
     "windowEventDebounceTime": 200
   },
   "factors": {
