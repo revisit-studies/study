@@ -76,6 +76,7 @@ export function StepRenderer() {
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
   const isScreenShareBlocked = screenRecording.requiresScreenCapture
     && !screenRecording.isScreenPermission && !screenRecording.hasActiveScreenCapture();
+  const isRecordingBlocked = isScreenShareBlocked || screenRecording.isMicrophoneBlocked;
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -421,7 +422,7 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && !isScreenShareBlocked && (
+                {!startupInteractionBlocked && !isRecordingBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
@@ -460,7 +461,7 @@ export function StepRenderer() {
                     }}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && !isScreenShareBlocked && <Outlet />}
+                    {!startupInteractionBlocked && !isRecordingBlocked && <Outlet />}
                     {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
                       <div>
                         <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
@@ -474,6 +475,16 @@ export function StepRenderer() {
                         <div role="alert">
                           {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
                           {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        </div>
+                      </div>
+                    )}
+                    {!startupInteractionBlocked && screenRecording.isMicrophoneBlocked && (
+                      <div>
+                        <p>Allow your microphone to continue this task.</p>
+                        <p>Your browser blocked the microphone. Click the icon next to the address bar, allow the microphone for this site, then click Try again.</p>
+                        <Button onClick={screenRecording.retryAudioRecording}>Try again</Button>
+                        <div role="alert">
+                          <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>
                         </div>
                       </div>
                     )}

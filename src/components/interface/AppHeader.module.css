@@ -7,3 +7,18 @@
 .micBlink {
   animation: blink 2s linear infinite;
 }
+
+@keyframes errorPulse {
+  50% { opacity: 0.35; }
+}
+
+/* Pulse when an error appears, then stay solid so it does not distract from the task. */
+.errorPulse {
+  animation: errorPulse 0.8s ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .errorPulse {
+    animation: none;
+  }
+}

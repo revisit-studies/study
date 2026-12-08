@@ -564,6 +564,8 @@ describe('useRecording startScreenCapture', () => {
 
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.audioRecordingError).toBe('Microphone permission denied'));
+    // The microphone message alone explains the failure.
+    expect(result.current.screenRecordingError).toBeNull();
     expect(result.current.isMediaCapturing).toBe(false);
     expect(screenStream.getTracks()[0].stop).toHaveBeenCalled();
     expect(webcamStream.getTracks()[0].stop).toHaveBeenCalled();
@@ -854,6 +856,54 @@ describe('useRecording audio recording effect', () => {
     await act(async () => { rerender(); });
     expect(result.current.audioStatus).toBe('denied');
     expect(result.current.isMicrophonePermissionGranted).toBe(false);
+  });
+
+  describe('blocked microphone in audio-only studies', () => {
+    beforeEach(() => {
+      mockStorageEngine = { saveAudioRecording: vi.fn(async () => {}) };
+      mockRecordingConfig = {
+        ...mockRecordingConfig,
+        studyHasAudioRecording: true,
+        currentComponentHasAudioRecording: true,
+      };
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    test('blocks the trial until a retry gets the microphone', async () => {
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('denied'));
+      const { result } = renderHook(() => useRecording());
+      await act(async () => { /* let effects settle */ });
+      expect(result.current.isMicrophoneBlocked).toBe(true);
+      expect(result.current.audioRecordingError).toBe('Microphone permission denied');
+
+      await act(async () => { result.current.retryAudioRecording(); });
+
+      expect(result.current.isMicrophoneBlocked).toBe(false);
+      expect(result.current.isAudioRecording).toBe(true);
+      expect(result.current.audioRecordingError).toBeNull();
+    });
+
+    test('says the microphone is still blocked when a retry fails', async () => {
+      vi.mocked(navigator.mediaDevices.getUserMedia)
+        .mockRejectedValueOnce(new Error('denied'))
+        .mockRejectedValueOnce(new Error('denied'));
+      const { result } = renderHook(() => useRecording());
+      await act(async () => { /* let effects settle */ });
+
+      await act(async () => { result.current.retryAudioRecording(); });
+
+      expect(result.current.isMicrophoneBlocked).toBe(true);
+      expect(result.current.audioRecordingError).toBe('Your microphone is still blocked. Allow it for this site, then try again.');
+    });
+
+    test('lets study designers continue in development mode', async () => {
+      mockModes.developmentModeEnabled = true;
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('denied'));
+      const { result } = renderHook(() => useRecording());
+      await act(async () => { /* let effects settle */ });
+      expect(result.current.audioRecordingError).toBe('Microphone permission denied');
+      expect(result.current.isMicrophoneBlocked).toBe(false);
+    });
   });
 });
 

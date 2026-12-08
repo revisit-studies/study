@@ -267,7 +267,7 @@ vi.mock('@mantine/core', () => ({
       Footer: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
     },
   ),
-  Button: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
+  Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
   Flex: forwardRef<HTMLDivElement, { children: ReactNode }>(function Flex({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <div ref={ref} data-pdf-export-root>{children}</div>;
   }),
@@ -488,6 +488,26 @@ describe('StepRenderer', () => {
 
     await update(null, null);
     expect(alert.textContent).toBe('');
+  });
+
+  test('blocks an audio trial until the participant allows the microphone', async () => {
+    const retryAudioRecording = vi.fn();
+    recordingMocks.value = {
+      isRejected: false,
+      requiresScreenCapture: false,
+      hasActiveScreenCapture: () => false,
+      isMicrophoneBlocked: true,
+      retryAudioRecording,
+      audioRecordingError: 'Microphone permission denied',
+    };
+
+    const { getByRole, getByText, queryByTestId } = await act(async () => render(<StepRenderer />));
+
+    expect(queryByTestId('outlet')).toBeNull();
+    expect(getByText('Allow your microphone to continue this task.')).toBeDefined();
+    expect(getByRole('alert').textContent).toBe('Microphone permission denied');
+    getByRole('button', { name: 'Try again' }).click();
+    expect(retryAudioRecording).toHaveBeenCalledTimes(1);
   });
 
   test('exports the current study content', async () => {
