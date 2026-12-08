@@ -193,6 +193,8 @@ export interface CheckAnswerState {
   responses: Record<string, boolean>;
   /** Fractional score for each checked response, when custom scoring is configured. */
   scores?: Record<string, number>;
+  /** Whether cached scores were calculated with unresolved numerical fallback validation. */
+  numericalFallbackChecked?: true;
   /** Answers used to calculate responses and scores, so later edits cannot reuse stale results. */
   answerSnapshot?: StoredAnswer['answer'];
   /** Answer values captured at the last check, used to keep displayed feedback stable while responses are edited. */

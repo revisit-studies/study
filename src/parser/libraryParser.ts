@@ -1673,6 +1673,7 @@ export function materializeParticipantConfig(
         componentId,
         {
           ...materializedComponent,
+          response: materializedComponent.response ?? [],
           parameters: deepFillTemplate(parameters, parameters),
         },
       ];

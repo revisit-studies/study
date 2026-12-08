@@ -32,8 +32,7 @@ export function NumericalAnswerError({
           Please send the details below to the study team
           {email && (
           <>
-            {' '}
-            at
+            {' at '}
             <Anchor href={`mailto:${email}`}>{email}</Anchor>
           </>
           )}

@@ -10,6 +10,7 @@ import {
 import { StudyRouteGuard } from '../StudyRouteGuard';
 import { encryptIndex } from '../../utils/encryptDecryptIndex';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
+import { createGlobalStoreSubmission } from '../../store/globalStoreProvenance';
 import { StoreState } from '../../store/types';
 
 const studyConfig = makeStudyConfig({
@@ -43,7 +44,10 @@ const sequence: StoreState['sequence'] = {
 const renderStudy = vi.fn(() => <div>Study content</div>);
 let answers: StoreState['answers'] = {};
 let completed = false;
+let clickedPrevious = false;
+let skip: StoreState['sequence']['skip'] = [];
 let showEstimate: boolean | undefined = true;
+let globalStoreGraph: StoreState['globalStoreGraph'];
 
 vi.mock('../../store/hooks/useStudyConfig', () => ({
   useStudyConfig: () => ({ ...studyConfig, globalVariables: showEstimate === undefined ? undefined : { showEstimate } }),
@@ -51,8 +55,8 @@ vi.mock('../../store/hooks/useStudyConfig', () => ({
 
 vi.mock('../../store/store', () => ({
   useFlatSequence: () => ['intro', 'adaptive', 'end'],
-  useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'completed' | 'modes' | 'sequence'>) => unknown) => selector({
-    answers, completed, sequence, modes: { developmentModeEnabled: false, dataCollectionEnabled: true, dataSharingEnabled: false },
+  useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'clickedPrevious' | 'completed' | 'globalStoreGraph' | 'modes' | 'sequence'>) => unknown) => selector({
+    answers, clickedPrevious, completed, globalStoreGraph, sequence: { ...sequence, skip }, modes: { developmentModeEnabled: false, dataCollectionEnabled: true, dataSharingEnabled: false },
   }),
 }));
 
@@ -75,12 +79,36 @@ function renderPath(path: string) {
   );
 }
 
+function expectParticipantLocation(initialStep: string, destination: string) {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+
+  function CurrentLocation() {
+    const { pathname, search } = useLocation();
+    return <div>{pathname + search}</div>;
+  }
+
+  const view = render(
+    <MantineProvider>
+      <MemoryRouter initialEntries={[`/study/${initialStep}?condition=training`]}>
+        <Routes>
+          <Route path="/:studyId/:index/:funcIndex?" element={<StudyRouteGuard><CurrentLocation /></StudyRouteGuard>} />
+        </Routes>
+      </MemoryRouter>
+    </MantineProvider>,
+  );
+  expect(view.getByText(`/study/${destination}?condition=training`)).toBeDefined();
+  view.unmount();
+}
+
 describe('StudyRouteGuard', () => {
   beforeEach(() => {
     renderStudy.mockClear();
     answers = {};
     completed = false;
+    clickedPrevious = false;
+    skip = [];
     showEstimate = true;
+    globalStoreGraph = undefined;
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -119,6 +147,18 @@ describe('StudyRouteGuard', () => {
     expect(renderPath(`${encryptIndex(1)}/${encryptIndex(iteration)}`)).toContain('Study content');
   });
 
+  test('separates the support email from the preceding word', () => {
+    const identifier = 'adaptive_1_estimate_0';
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'estimate',
+      trialOrder: '1_0',
+      correctAnswer: [{ id: 'amount', answer: '{{missing}}' }],
+    });
+
+    expect(renderPath(`${encryptIndex(1)}/${encryptIndex(0)}`)).toMatch(/to the study team at <a/);
+  });
+
   test('blocks a dynamic trial once its invalid grading rule is generated', () => {
     const path = `${encryptIndex(1)}/${encryptIndex(0)}`;
     expect(renderPath(path)).toContain('Study content');
@@ -155,7 +195,6 @@ describe('StudyRouteGuard', () => {
     ['adaptive_1_intro_0', '1_0', `${encryptIndex(1)}/${encryptIndex(0)}`],
   ])('resumes past submitted trial %s with an unresolved grading rule', (earlier, trialOrder, initialStep) => {
     showEstimate = undefined;
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const later = 'adaptive_1_intro_1';
     answers = {
       adaptive_1_intro_0: makeStoredAnswer({
@@ -172,24 +211,114 @@ describe('StudyRouteGuard', () => {
         identifier: later, componentName: 'intro', trialOrder: '1_1', endTime: 2,
       }),
     };
-    const laterPath = `/study/${encryptIndex(1)}/${encryptIndex(1)}`;
+    expectParticipantLocation(initialStep, `${encryptIndex(1)}/${encryptIndex(1)}`);
+  });
 
-    function CurrentLocation() {
-      const { pathname, search } = useLocation();
-      return <div>{pathname + search}</div>;
+  test.each([
+    ['intro_0', '0', encryptIndex(0), encryptIndex(1)],
+    ['adaptive_1_intro_0', '1_0', `${encryptIndex(1)}/${encryptIndex(0)}`, `${encryptIndex(1)}/${encryptIndex(1)}`],
+  ])('continues when %s is the latest submitted trial and has an unresolved grading rule', (identifier, trialOrder, initialStep, nextStep) => {
+    showEstimate = undefined;
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'intro',
+      trialOrder,
+      endTime: 1,
+      correctAnswer: [{ id: 'amount', answer: '{{oldRule}}' }],
+    });
+
+    expectParticipantLocation(initialStep, nextStep);
+  });
+
+  test('uses the saved answer to follow a configured skip when resuming', () => {
+    showEstimate = undefined;
+    skip = [{
+      check: 'response',
+      name: 'intro',
+      responseId: 'amount',
+      comparison: 'equal',
+      value: 20,
+      to: 'end',
+    }];
+    const identifier = 'intro_0';
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'intro',
+      trialOrder: '0',
+      endTime: 1,
+      answer: { amount: 20 },
+      correctAnswer: [{ id: 'amount', answer: '{{oldRule}}' }],
+    });
+
+    expectParticipantLocation(encryptIndex(0), encryptIndex(2));
+  });
+
+  test('resumes past an unresolved submission without counting later dynamic drafts in its skip rule', () => {
+    showEstimate = undefined;
+    skip = [{
+      check: 'block', condition: 'numCorrect', value: 1, to: 'end',
+    }];
+    const identifier = 'intro_0';
+    const draft = 'adaptive_1_estimate_0';
+    answers = {
+      [identifier]: makeStoredAnswer({
+        identifier,
+        componentName: 'intro',
+        trialOrder: '0',
+        endTime: 1,
+        answer: { amount: 20 },
+        correctAnswer: [{ id: 'amount', answer: '{{oldRule}}' }],
+      }),
+      [draft]: makeStoredAnswer({
+        identifier: draft,
+        componentName: 'estimate',
+        trialOrder: '1_0',
+        endTime: -1,
+        answer: { amount: 10 },
+        correctAnswer: [{ id: 'amount', answer: 10 }],
+      }),
+    };
+
+    expectParticipantLocation(encryptIndex(0), encryptIndex(1));
+  });
+
+  test('resumes a global-store study using the accepted submission and its resulting store', () => {
+    skip = [{
+      check: 'globalVariable', variable: 'showEstimate', comparison: 'equals', value: false, to: 'end',
+    }];
+    const identifier = 'intro_0';
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'intro',
+      trialOrder: '0',
+      endTime: 1,
+      answer: { amount: 20 },
+      correctAnswer: [{ id: 'amount', answer: '{{oldRule}}' }],
+    });
+    const accepted = createGlobalStoreSubmission(undefined, { showEstimate: true }, answers[identifier], { showEstimate: false }, [], {});
+    globalStoreGraph = accepted.graph;
+
+    expectParticipantLocation(encryptIndex(0), encryptIndex(2));
+  });
+
+  test.each([false, true])('blocks an unresolved rule when the participant has gone back to edit (global store: %s)', (usesGlobalStore) => {
+    showEstimate = usesGlobalStore ? true : undefined;
+    clickedPrevious = true;
+    const identifier = 'intro_0';
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'intro',
+      trialOrder: '0',
+      endTime: 1,
+      correctAnswer: [{ id: 'amount', answer: '{{oldRule}}' }],
+    });
+
+    if (usesGlobalStore) {
+      globalStoreGraph = createGlobalStoreSubmission(undefined, { showEstimate: true }, answers[identifier], { showEstimate: true }, [], {}).graph;
     }
 
-    const view = render(
-      <MantineProvider>
-        <MemoryRouter initialEntries={[`/study/${initialStep}?condition=training`]}>
-          <Routes>
-            <Route path="/:studyId/:index/:funcIndex?" element={<StudyRouteGuard><CurrentLocation /></StudyRouteGuard>} />
-          </Routes>
-        </MemoryRouter>
-      </MantineProvider>,
-    );
-    expect(view.getByText(`${laterPath}?condition=training`)).toBeDefined();
-    view.unmount();
+    expect(renderPath(encryptIndex(0))).toContain('This study can’t continue');
+    expect(renderStudy).not.toHaveBeenCalled();
   });
 
   test('does not allow jumping past a gap in saved iterations', () => {

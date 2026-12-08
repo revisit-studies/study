@@ -437,7 +437,7 @@ describe('useNextStep', () => {
     });
   });
 
-  test('blocks submission when a numerical scorer falls back to an unresolved rule', async () => {
+  test.each([false, true])('blocks submission when a numerical scorer falls back to an unresolved rule (legacy cached score: %s)', async (legacyScore) => {
     mockTrialValidation = {
       trial1_0: {
         aboveStimulus: { valid: true, values: {} },
@@ -449,11 +449,18 @@ describe('useNextStep', () => {
         },
       },
     };
-    // The selection scorer delegates to built-in matching for non-array values.
+    if (legacyScore) {
+      mockCheckAnswer = {
+        trial1_0: {
+          attemptsUsed: 2, correct: false, responses: { q1: false }, scores: { q1: 0 }, answerSnapshot: { q1: 20 },
+        },
+      };
+    }
+    // The scorer delegates to built-in matching when the rule has no preferred answer.
     const response: Response = {
-      id: 'q1', type: 'numerical', prompt: 'Answer', path: 'test-response-functions/assets/SelectionScore.response.ts',
+      id: 'q1', type: 'numerical', prompt: 'Answer', path: 'test-response-functions/assets/PartialScore.response.ts',
     };
-    const { result } = renderHook(() => useNextStep([response], [{ id: 'q1', answer: '{{trainProp}}' }]));
+    const { result } = renderHook(() => useNextStep([response], [{ id: 'q1', acceptableAnswers: ['{{trainProp}}'] }]));
     await act(async () => { await result.current.goToNextStep(); });
 
     expect(showNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Grade Answer' }));
@@ -992,7 +999,59 @@ describe('useNextStep', () => {
     expect(mockNavigate).toHaveBeenCalled();
   });
 
-  test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {
+  test('does not count a later dynamic answer when checking skips on an earlier iteration', async () => {
+    mockCurrentStep = 1;
+    mockFuncIndex = '0';
+    mockIdentifier = 'adaptive_1_trial1_0';
+    mockFlatSequence = ['attentionCheck', 'adaptive', 'end'];
+    mockStoredAnswer = {
+      ...defaultStoredAnswer, identifier: mockIdentifier, componentName: 'trial1', trialOrder: '1_0',
+    };
+    const laterIdentifier = 'adaptive_1_trial1_1';
+    mockAnswers = {
+      [laterIdentifier]: {
+        ...defaultStoredAnswer,
+        identifier: laterIdentifier,
+        componentName: 'trial1',
+        trialOrder: '1_1',
+        endTime: 20,
+        answer: { q1: 'Blue', q2: 'Cat' },
+      },
+    };
+    vi.mocked(findBlockForStep).mockReturnValue([{
+      currentBlock: {
+        id: 'root',
+        orderPath: 'root',
+        order: 'fixed',
+        components: ['attentionCheck', 'adaptive', 'end'],
+        skip: [{
+          check: 'block', condition: 'numCorrect', value: 2, to: 'end',
+        }],
+      },
+      firstIndex: 0,
+      lastIndex: 2,
+    }]);
+    mockTrialValidation = {
+      [mockIdentifier]: {
+        aboveStimulus: { valid: true, values: {} },
+        belowStimulus: { valid: true, values: { q1: 'Blue', q2: 'Cat' } },
+        sidebar: { valid: true, values: {} },
+        stimulus: { valid: true, values: {} },
+        provenanceGraph: {
+          aboveStimulus: undefined, belowStimulus: undefined, sidebar: undefined, stimulus: undefined,
+        },
+      },
+    };
+    const { result } = renderHook(() => useNextStep());
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockNavigate).toHaveBeenCalledWith('/test-study/1/1');
+  });
+
+  test.each([
+    ['end', 2],
+    ['filtered-out-block', 1],
+  ])('follows only the first matching skip rule when it targets %s', async (firstTarget, destination) => {
     vi.mocked(findBlockForStep).mockReturnValue([{
       currentBlock: {
         id: 'root',
@@ -1000,6 +1059,13 @@ describe('useNextStep', () => {
         order: 'fixed',
         components: ['trial1', 'attentionCheck', 'end'],
         skip: [{
+          name: 'trial1',
+          check: 'response',
+          responseId: 'q1',
+          value: 'Blue',
+          comparison: 'equal',
+          to: firstTarget,
+        }, {
           name: 'trial1',
           check: 'response',
           responseId: 'q1',
@@ -1027,7 +1093,7 @@ describe('useNextStep', () => {
 
     const { result } = renderHook(() => useNextStep());
     await act(async () => { await result.current.goToNextStep(); });
-    expect(mockNavigate).toHaveBeenCalledWith('/test-study/2');
+    expect(mockNavigate).toHaveBeenCalledWith(`/test-study/${destination}`);
   });
 });
 

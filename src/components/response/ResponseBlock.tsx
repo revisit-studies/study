@@ -44,7 +44,7 @@ import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
-  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
+  canRestoreCheckAnswer, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
   AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
 } from '../../utils/correctAnswer';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
@@ -780,7 +780,9 @@ export function ResponseBlock({
       attemptsUsed: newAttemptsUsed,
       correct: allCorrect,
       responses: responseCorrectness,
-      ...(Object.keys(scores).length > 0 ? { scores, answerSnapshot: structuredClone(allAnswers) } : {}),
+      ...(Object.keys(scores).length > 0 ? {
+        scores, answerSnapshot: structuredClone(allAnswers), numericalFallbackChecked: true,
+      } : {}),
       checkedAnswers: structuredClone(allAnswers),
     }));
   }, [globalStore, allResponsesWithDefaults, attemptsUsed, config, currentCheckAnswer, hasCorrectAnswerFeedback, hasResponseIssues, hasStimulusIssue, identifier, revealResponseErrors, revealStimulusErrors, saveIncorrectAnswer, setCheckAnswerResult, storeDispatch, trialValidation]);
@@ -796,19 +798,21 @@ export function ResponseBlock({
   }, [currentSubmitAttempt, identifier, isAnalysis, savedSubmitAttempt, setResponseSubmitAttempt, storeDispatch]);
 
   useEffect(() => {
-    // If in analysis or does not have a saved check answer, do not set the check answer result
-    if (isAnalysis || currentCheckAnswer !== undefined || savedCheckAnswer === undefined) {
-      return;
-    }
+    if (isAnalysis || currentCheckAnswer !== undefined || savedCheckAnswer === undefined) return;
+    const rules = config.correctAnswer ?? [];
+    // Only the Check Answer block should re-run scorers for an ambiguous saved attempt.
+    if (!canRestoreCheckAnswer(savedCheckAnswer, allResponsesWithDefaults, rules, showBtnsInLocation)) return;
 
     storeDispatch(setCheckAnswerResult({ identifier, ...savedCheckAnswer }));
-  }, [currentCheckAnswer, identifier, isAnalysis, savedCheckAnswer, setCheckAnswerResult, storeDispatch]);
+  }, [allResponsesWithDefaults, config.correctAnswer, currentCheckAnswer, identifier, isAnalysis, savedCheckAnswer, setCheckAnswerResult, showBtnsInLocation, storeDispatch]);
 
   useEffect(() => {
     const storedAnswerForIdentifier = storeAnswers[identifier];
+    const saved = storedAnswerForIdentifier?.checkAnswer;
     // Dynamic block navigation briefly uses a loading identifier. Never persist
     // against it, even if a malformed loading record was restored from storage.
-    if (isAnalysis || !showBtnsInLocation || identifier.includes('__dynamicLoading') || currentCheckAnswer === undefined || storedAnswerForIdentifier === undefined || currentCheckAnswer.attemptsUsed === storedAnswerForIdentifier.checkAnswer?.attemptsUsed) {
+    if (isAnalysis || !showBtnsInLocation || identifier.includes('__dynamicLoading') || currentCheckAnswer === undefined || storedAnswerForIdentifier === undefined
+      || (currentCheckAnswer.attemptsUsed === saved?.attemptsUsed && isEqual(currentCheckAnswer, saved))) {
       return;
     }
 

@@ -15,7 +15,7 @@ export function unresolvedNumericalAnswers(
   };
   return (component.correctAnswer ?? []).flatMap((rule, index) => {
     const { id } = rule;
-    const response = component.response.find((candidate) => candidate.id === id);
+    const response = component.response?.find((candidate) => candidate.id === id);
     if (response?.type !== 'numerical' || hasResponseScorer(response) || isResponseScorerUnavailable(response)) return [];
 
     return getNumericalAnswerFields(rule).flatMap(({ field, value }) => {

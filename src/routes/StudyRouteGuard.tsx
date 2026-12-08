@@ -7,9 +7,10 @@ import { useFlatSequence, useStoreSelector } from '../store/store';
 import { encryptIndex, parseStepIndex } from '../utils/encryptDecryptIndex';
 import { NavigateWithParams } from '../utils/NavigateWithParams';
 import { parseTrialOrder } from '../utils/parseTrialOrder';
+import { getNextTrialOrder, getStoredAnswersForSkipEvaluation } from '../utils/skipConditions';
 import { NumericalAnswerError } from '../components/NumericalAnswerError';
 import { unresolvedNumericalAnswers } from '../parser/factorCorrectAnswers';
-import { getGlobalStoreEntryValues } from '../store/globalStoreProvenance';
+import { getActiveGlobalStoreSubmissions, getGlobalStoreEntryValues } from '../store/globalStoreProvenance';
 import { canResponseBecomeVisible } from '../utils/responseVisibility';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
@@ -25,6 +26,7 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const sequence = useStoreSelector((state) => state.sequence);
   const globalStoreGraph = useStoreSelector((state) => state.globalStoreGraph);
   const completed = useStoreSelector((state) => state.completed);
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
   const developmentMode = useStoreSelector((state) => state.modes.developmentModeEnabled);
   const isAnalysis = useIsAnalysis();
 
@@ -84,7 +86,9 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
       const name = funcIndex === undefined ? flatSequence[step] : saved?.componentName;
       const trial = name === undefined ? undefined : studyConfig.components[name];
       // Restore progress from a submitted trial before checking the grading rule at the destination.
-      if (trial && saved && saved.endTime > 0 && !studyConfig.globalVariables && !developmentMode && name !== 'end' && !name?.startsWith('__')) {
+      const canResumeSubmittedTrial = trial && saved && saved.endTime > 0
+        && !studyConfig.globalVariables && !developmentMode && name !== 'end' && !name?.startsWith('__');
+      if (canResumeSubmittedTrial) {
         const lastAnswer = Object.values(answers).reverse().find((answer) => answer.endTime > 0);
         const last = parseTrialOrder(lastAnswer?.trialOrder);
         if (last.step !== null && last.step < flatSequence.length
@@ -101,6 +105,25 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
           : {};
         const visibleIssues = issues.filter(({ id }) => canResponseBecomeVisible(id, component.response, entryStore));
         if (visibleIssues.length) {
+          const acceptedHistory = !clickedPrevious && !developmentMode && studyConfig.globalVariables
+            ? getActiveGlobalStoreSubmissions(globalStoreGraph) : [];
+          const accepted = acceptedHistory.find(({ submission }) => submission.answer.identifier === identifier);
+          if ((canResumeSubmittedTrial && !clickedPrevious) || accepted) {
+            const submittedAnswers = accepted
+              ? Object.fromEntries(acceptedHistory.map(({ submission }) => [submission.answer.identifier, submission.answer]))
+              : answers;
+            const next = getNextTrialOrder({
+              currentStep: step,
+              funcIndex: iteration,
+              sequence,
+              flatSequence,
+              studyConfig,
+              answers: getStoredAnswersForSkipEvaluation(submittedAnswers, { step, funcIndex: iteration }),
+              store: accepted?.values ?? entryStore,
+            });
+            const nextIteration = next.funcIndex === null ? '' : `/${encryptIndex(next.funcIndex)}`;
+            return <NavigateWithParams to={`/${studyId}/${encryptIndex(next.step)}${nextIteration}`} replace />;
+          }
           const block = findBlockForStep(sequence, step)?.find(({ currentBlock }) => currentBlock.id)?.currentBlock.id;
           return (
             <NumericalAnswerError

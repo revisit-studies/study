@@ -11,6 +11,9 @@ import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { scoreResponseAnswer } from '../../utils/correctAnswer';
+import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
+import { makeStudyConfig as makeDefaultStudyConfig } from '../../tests/utils';
+import { studyStoreCreator } from '../../store/store';
 
 global.fetch = vi.fn();
 
@@ -3799,4 +3802,35 @@ describe('factor parameters in numerical correct answers', () => {
     expect(parsed.errors).toEqual([]);
     expect(Object.values(parsed.components)[0].correctAnswer?.[0].answer).toBe('{{literalText}}');
   });
+});
+
+test('a parsed inherited component with an omitted response list has no unresolved numerical grading rules', async () => {
+  const config = {
+    ...makeDefaultStudyConfig(),
+    baseComponents: { blank: { type: 'questionnaire', correctAnswer: [{ id: 'retired', answer: 20 }] } },
+    components: { intro: { baseComponent: 'blank' } },
+    sequence: { order: 'fixed', components: ['intro'] },
+  };
+  const parsed = await parseStudyConfig(JSON.stringify(config));
+  expect(parsed.errors).toEqual([]);
+  const participantConfig = materializeParticipantConfig(parsed, {});
+  const authored = studyComponentToIndividualComponent(parsed.components.intro, parsed);
+  expect(authored.response).toBeUndefined();
+  expect(unresolvedNumericalAnswers(authored)).toEqual([]);
+
+  const [sequence] = await generateSequenceArray(parsed);
+  const { store } = await studyStoreCreator(
+    'inherited-test',
+    participantConfig,
+    sequence,
+    {
+      userAgent: 'test-agent', resolution: { width: 1024, height: 768 }, language: 'en', ip: null,
+    },
+    {},
+    { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false },
+    'participant',
+    false,
+    false,
+  );
+  expect(store.getState().answers.intro_0.formOrder?.response).toEqual([]);
 });

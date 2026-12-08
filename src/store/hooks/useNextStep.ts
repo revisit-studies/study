@@ -25,19 +25,17 @@ import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromA
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
 import { useWindowEvents } from './useWindowEvents';
-import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { useIsAnalysis } from './useIsAnalysis';
 import { showNotification } from '../../utils/notifications';
 import {
-  answerSnapshotMatches, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
+  answerSnapshotMatches, getCheckAnswerForLiveGrading, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
 } from '../../utils/correctAnswer';
 import { getApplicableCorrectAnswers, resolveResponseVisibility } from '../../utils/responseVisibility';
 import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
 import {
-  conditionIsTriggered,
-  getConditionTargetIndex,
+  getNextTrialOrder,
   getStoredAnswersForSkipEvaluation,
 } from '../../utils/skipConditions';
 import { useStartupInteractionBlocked } from '../../components/StartupContext';
@@ -61,7 +59,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const { funcIndex } = useParams();
   const identifier = useCurrentIdentifier();
   const responseSubmitAttempted = useStoreSelector((state) => state.responseSubmitAttempted[identifier] ?? false);
-  const checkAnswerState = useStoreSelector((state) => state.checkAnswer[identifier]);
+  const storedCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
 
   const storeDispatch = useStoreDispatch();
   const {
@@ -92,6 +90,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     ?? resolvedComponentConfig?.correctAnswer
     ?? [], [correctAnswers, storedAnswer?.correctAnswer, resolvedComponentConfig]);
 
+  const checkAnswerState = useMemo(
+    () => getCheckAnswerForLiveGrading(storedCheckAnswer, responseConfig, correctAnswerConfig),
+    [storedCheckAnswer, responseConfig, correctAnswerConfig],
+  );
   const navigate = useNavigate();
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -261,7 +263,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
               correctAnswerConfig.find((candidate) => candidate.id === responseId)?.correctnessThreshold,
             ) === true),
           responses: checkAnswerState ? responseScores : {},
-          ...(hasSavedScores ? { scores, answerSnapshot: structuredClone(answer) } : {}),
+          ...(hasSavedScores ? {
+            scores, answerSnapshot: structuredClone(answer), numericalFallbackChecked: true,
+          } : {}),
         };
       }
       const provenanceGraph = validation?.provenanceGraph ? structuredClone(validation.provenanceGraph) : undefined;
@@ -372,54 +376,34 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       }
 
       windowEvents.current.splice(0, currentWindowEvents.length);
-      let nextStep = currentStep + 1;
-      let skipped = false;
-
-      // Traverse through the sequence to find the block the current component is in
-      const blocksForStep = findBlockForStep(sequence, currentStep);
-
-      // If the current component is in a block that has a skip block (or is nested in a block that has a skip block), we need to check if the skip block should be triggered
-      const hasSkipBlock = blocksForStep !== null && (blocksForStep.some((block) => block.currentBlock.skip && block.currentBlock.skip.length > 0));
-
       // Get the answers with the new answer added, since above is dispatching and async, but we need it synchronously
-      const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers);
+      const currentIteration = funcIndex ? decryptIndex(funcIndex) : null;
+      const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers, { step: currentStep, funcIndex: currentIteration });
 
       if (collectData) {
         answersForSkipEvaluation[identifier] = {
           answer: answerToPersist,
           timedOut: false,
+          componentName: storedAnswer.componentName,
+          trialOrder: storedAnswer.trialOrder,
           checkAnswer: submissionCheckAnswer,
           correctAnswer: correctAnswerConfig,
           store: entryStore,
         };
       }
 
-      // Check if the skip block should be triggered
-      if (hasSkipBlock) {
-        const skipConditions = [
-          ...blocksForStep.flatMap((block) => (block.currentBlock.skip ? block.currentBlock.skip.map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: currentStep })) : [])),
-        ];
-
-        // Loop over all conditions, use `.some()` to stop early if the condition is met
-        skipConditions.some((condition) => {
-          if (conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, committedValues)) {
-            const targetIndex = getConditionTargetIndex(condition, sequence, participantSequence);
-            if (targetIndex !== null) {
-              nextStep = targetIndex;
-              skipped = true;
-            }
-            return true;
-          }
-          return false;
-        });
-      }
-
+      const next = getNextTrialOrder({
+        currentStep,
+        funcIndex: currentIteration,
+        sequence,
+        flatSequence: participantSequence,
+        studyConfig,
+        answers: answersForSkipEvaluation,
+        store: committedValues,
+      });
       navigated = true;
-      if (funcIndex && !skipped) {
-        navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(decryptIndex(funcIndex) + 1)}${window.location.search}`);
-      } else {
-        navigate(`/${studyId}/${encryptIndex(nextStep)}${window.location.search}`);
-      }
+      const nextIteration = next.funcIndex === null ? '' : `/${encryptIndex(next.funcIndex)}`;
+      navigate(`/${studyId}/${encryptIndex(next.step)}${nextIteration}${window.location.search}`);
     } catch (error) {
       if (usesGlobalStore) {
         storeDispatch(setGlobalStoreError(error instanceof Error ? error.message : 'The response could not be saved. Please try again.'));

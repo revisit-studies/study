@@ -193,6 +193,8 @@ test('skip evaluation honors saved standalone scores when the scorer is unavaila
     components: { form: { type: 'questionnaire', response: responses } },
   });
   const storedAnswer = makeStoredAnswer({
+    identifier: 'form_0',
+    componentName: 'form',
     answer: { score: 5 },
     checkAnswer: {
       attemptsUsed: 1,
@@ -218,7 +220,7 @@ test('skip evaluation keeps an unresolved configured standalone scorer unknown',
     components: { form: { type: 'questionnaire', response: responses } },
   });
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const storedAnswer = makeStoredAnswer({ answer: { score: 5 } });
+  const storedAnswer = makeStoredAnswer({ identifier: 'form_0', componentName: 'form', answer: { score: 5 } });
 
   expect(getSkipConditionCorrectAnswers([['form_0', storedAnswer]], config)).toEqual([null]);
   expect(conditionIsTriggered({

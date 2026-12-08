@@ -11,3 +11,8 @@ export function getNumericalAnswerFields({
     ...(acceptableAnswers ?? []).map((value, alternative) => ({ field: `acceptableAnswers/${alternative}`, value })),
   ];
 }
+
+export function hasUnresolvedNumericalAnswer(rule: Answer): boolean {
+  return getNumericalAnswerFields(rule)
+    .some(({ value }) => typeof value === 'string' && value.search(PARAMETER_TOKENS) !== -1);
+}
