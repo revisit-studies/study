@@ -19,6 +19,7 @@
     "unittest": "vitest",
     "unittest-coverage": "vitest run --coverage --coverage.reporter=text",
     "find-revisit-users": "bash scripts/find-revisit-users.sh",
+    "generate-sequences": "node scripts/generate-sequences.mjs",
     "postinstall": "husky && node scripts/patch-mantine-react-table.cjs"
   },
   "lint-staged": {

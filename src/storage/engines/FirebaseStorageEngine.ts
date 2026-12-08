@@ -298,8 +298,10 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     );
     this.storage = getStorage();
 
-    // Check if we're in dev, if so use a debug token
-    if (import.meta.env.DEV) {
+    // Check if we're in dev, if so use a debug token. A token that is already set, such as a registered debug token
+    // supplied by scripts/generate-sequences.mjs, is kept.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (import.meta.env.DEV && !(window as any).FIREBASE_APPCHECK_DEBUG_TOKEN) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     }
