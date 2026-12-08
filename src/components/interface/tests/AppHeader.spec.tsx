@@ -446,12 +446,27 @@ describe('AppHeader', () => {
     test('shows nothing about audio for studies that never record audio', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
+        studyHasAudioRecording: false,
+        isMicrophonePermissionGranted: true,
         isScreenRecording: true,
       };
 
       const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(html).toContain('Recording screen');
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('hides the muted indicator while a dynamic block loads its next trial', () => {
+      mockedCurrentComponent = '__dynamicLoading';
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
       expect(html).not.toContain(audioOffLabel);
     });
 

@@ -832,18 +832,26 @@ describe('useRecording audio recording effect', () => {
     expect(result.current.isMicrophonePermissionGranted).toBe(true);
   });
 
-  test('audio-only microphone permission is not granted before or after a denied request', async () => {
+  test('audio-only microphone permission is cleared when a later request is denied', async () => {
     mockStorageEngine = { saveAudioRecording: vi.fn(async () => {}) };
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasAudioRecording: true,
       currentComponentHasAudioRecording: true,
     };
-    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('denied'));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { result } = renderHook(() => useRecording());
+    const { result, rerender } = renderHook(() => useRecording());
     expect(result.current.isMicrophonePermissionGranted).toBe(false);
     await act(async () => { /* let effects settle */ });
+    expect(result.current.isMicrophonePermissionGranted).toBe(true);
+
+    mockRecordingConfig = { ...mockRecordingConfig, currentComponentHasAudioRecording: false };
+    await act(async () => { rerender(); });
+    expect(result.current.isMicrophonePermissionGranted).toBe(true);
+
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockRecordingConfig = { ...mockRecordingConfig, currentComponentHasAudioRecording: true };
+    await act(async () => { rerender(); });
     expect(result.current.audioStatus).toBe('denied');
     expect(result.current.isMicrophonePermissionGranted).toBe(false);
   });

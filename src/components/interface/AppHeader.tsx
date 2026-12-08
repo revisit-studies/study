@@ -147,7 +147,11 @@ export function AppHeader({
     || isAudioRecording
     || (isScreenRecordingPermission && audioStatus !== 'idle');
   // Microphone access is granted up front, so make it explicit when this page is not recording audio.
-  const showAudioNotRecorded = studyHasAudioRecording && isMicrophonePermissionGranted && audioStatus === 'idle';
+  // A dynamic block reports idle audio while its next trial loads, so wait for the trial.
+  const showAudioNotRecorded = studyHasAudioRecording
+    && isMicrophonePermissionGranted
+    && audioStatus === 'idle'
+    && currentComponent !== '__dynamicLoading';
   const showRecordingStatus = showAudioStatus || showAudioNotRecorded || isScreenRecording || isWebcamRecording || !!screenRecordingError;
   const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
   let recordingLabel = '';
