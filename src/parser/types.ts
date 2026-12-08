@@ -2298,11 +2298,114 @@ export interface MaxConsecutiveConstraint {
 }
 
 /**
+ * Requires back-to-back trials that share a value of `parameter` to come in runs of at least `min` trials, within one
+ * participant's order. Use it for mini-blocks, such as showing the same task several times before switching.
+ * Each factor condition counts as one trial, even when it renders several components, and interruptions are ignored.
+ *
+ * ```json
+ * { "type": "minConsecutive", "parameter": "task", "min": 3 }
+ * ```
+ * With `value`, only runs of that value need the minimum length:
+ * ```json
+ * { "type": "minConsecutive", "parameter": "task", "value": "color", "min": 3 }
+ * ```
+ */
+export interface MinConsecutiveConstraint {
+  type: 'minConsecutive';
+  /** The factor parameter to compare between trials, such as `task`. */
+  parameter: string;
+  /**
+   * The smallest number of back-to-back trials that a run of a value may have.
+   * @asType integer
+   * @minimum 1
+   */
+  min: number;
+  /** When set, only runs of this value need the minimum length. */
+  value?: FactorObjectValue;
+}
+
+/**
+ * Requires back-to-back trials that share a value of `parameter` to come in runs of exactly `count` trials, within one
+ * participant's order. `count: 2` produces patterns such as `AABBAA`.
+ * Each factor condition counts as one trial, even when it renders several components, and interruptions are ignored.
+ *
+ * ```json
+ * { "type": "exactConsecutive", "parameter": "task", "count": 2 }
+ * ```
+ * With `value`, only runs of that value need the exact length:
+ * ```json
+ * { "type": "exactConsecutive", "parameter": "task", "value": "color", "count": 2 }
+ * ```
+ */
+export interface ExactConsecutiveConstraint {
+  type: 'exactConsecutive';
+  /** The factor parameter to compare between trials, such as `task`. */
+  parameter: string;
+  /**
+   * The number of back-to-back trials that every run of a value must have.
+   * @asType integer
+   * @minimum 1
+   */
+  count: number;
+  /** When set, only runs of this value need the exact length. */
+  value?: FactorObjectValue;
+}
+
+/**
+ * Requires a factor block to start with trials whose `parameter` is `value`, within one participant's order.
+ *
+ * ```json
+ * { "type": "startsWith", "parameter": "kind", "value": "standard", "trials": 3 }
+ * ```
+ * This starts every participant's order with three standard trials.
+ */
+export interface StartsWithConstraint {
+  type: 'startsWith';
+  /** The factor parameter to check, such as `kind`. */
+  parameter: string;
+  /** The value the first trials must have. */
+  value: FactorObjectValue;
+  /**
+   * How many trials at the start of the block must have `value`. Defaults to 1.
+   * @asType integer
+   * @minimum 1
+   */
+  trials?: number;
+}
+
+/**
+ * Prevents a factor block from starting with trials whose `parameter` is `value`, within one participant's order.
+ *
+ * ```json
+ * { "type": "notFirst", "parameter": "kind", "value": "rare", "trials": 2 }
+ * ```
+ * This keeps rare trials out of the first two positions.
+ */
+export interface NotFirstConstraint {
+  type: 'notFirst';
+  /** The factor parameter to check, such as `kind`. */
+  parameter: string;
+  /** The value the first trials must not have. */
+  value: FactorObjectValue;
+  /**
+   * How many trials at the start of the block may not have `value`. Defaults to 1.
+   * @asType integer
+   * @minimum 1
+   */
+  trials?: number;
+}
+
+/**
  * Prevents a value of `parameter` from reappearing within the next `trials` trials of a factor block, within one participant's order.
  * `trials: 1` forbids back-to-back repeats. Each factor condition counts as one trial, and interruptions are ignored.
  *
  * ```json
  * { "type": "noRepeatWithin", "parameter": "word", "trials": 1 }
+ * ```
+ * With `value`, only that value is spaced out, and other values may repeat freely. This keeps rare trials apart, as in
+ * an oddball design where at least two standard trials separate rare ones:
+ * ```json
+ * { "type": "noRepeatWithin", "parameter": "kind", "value": "rare", "trials": 2 }
  * ```
  */
 export interface NoRepeatWithinConstraint {
@@ -2315,6 +2418,8 @@ export interface NoRepeatWithinConstraint {
    * @minimum 1
    */
   trials: number;
+  /** When set, only this value is kept from reappearing; other values may repeat. */
+  value?: FactorObjectValue;
 }
 
 /**
@@ -2359,8 +2464,15 @@ export interface RuleConstraint {
   rule: string | string[];
 }
 
-/** A rule on the order of trials in a factor block with `"order": "random"`. Every participant's order satisfies all of the block's constraints. */
-export type SequenceConstraint = MaxConsecutiveConstraint | NoRepeatWithinConstraint | RuleConstraint;
+/** A rule on the order of trials in a factor block or component block with `"order": "random"`. Every participant's order satisfies all of the block's constraints. */
+export type SequenceConstraint =
+  | MaxConsecutiveConstraint
+  | MinConsecutiveConstraint
+  | ExactConsecutiveConstraint
+  | NoRepeatWithinConstraint
+  | StartsWithConstraint
+  | NotFirstConstraint
+  | RuleConstraint;
 
 /** Materialize components for each condition selected from a factor. */
 export interface FactorBlock {

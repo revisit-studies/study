@@ -1,11 +1,10 @@
-import {
-  afterEach, describe, expect, test, vi,
-} from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { satisfiesConstraints } from '../../utils/sequenceConstraints';
 import { validateFactorBlockConstraints } from '../factorConstraints';
 import { compileFactorBlocks } from '../libraryParser';
+import { parseStudyConfig } from '../parser';
 import {
   FactorBlock, ParserErrorWarning, SequenceConstraint, StudyConfig,
 } from '../types';
@@ -85,6 +84,36 @@ describe('validateFactorBlockConstraints', () => {
     }], conditions, 2, errors);
 
     expect(errors[0].message).toContain('refers to value `PURPLE`, which `word` never takes. Available values: `RED`, `BLUE`');
+  });
+
+  test.each<SequenceConstraint>([
+    {
+      type: 'minConsecutive', parameter: 'word', value: 'PURPLE', min: 2,
+    },
+    {
+      type: 'exactConsecutive', parameter: 'word', value: 'PURPLE', count: 2,
+    },
+    { type: 'startsWith', parameter: 'word', value: 'PURPLE' },
+    { type: 'notFirst', parameter: 'word', value: 'PURPLE' },
+    {
+      type: 'noRepeatWithin', parameter: 'word', value: 'PURPLE', trials: 1,
+    },
+  ])('rejects a $type value that the parameter never takes', (constraint) => {
+    const errors: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', [constraint], conditions, 2, errors)).toBe(false);
+    expect(errors[0].message).toContain('refers to value `PURPLE`, which `word` never takes.');
+  });
+
+  test('names a startsWith constraint that asks for more trials than the value has', () => {
+    const errors: ParserErrorWarning[] = [];
+
+    expect(validateFactorBlockConstraints('block', [{
+      type: 'startsWith', parameter: 'word', value: 'RED', trials: 2,
+    }], conditions, 2, errors)).toBe(false);
+    expect(errors.map((error) => error.message)).toEqual([
+      'No trial order for factor block `block` satisfies all of its constraints. Relaxing startsWith 2 on `word` = `RED` would make an order possible.',
+    ]);
   });
 
   test('names the constraint to relax when no order is possible', () => {
@@ -188,53 +217,28 @@ describe('validateFactorBlockConstraints test orders', () => {
   });
 });
 
-describe('validateFactorBlockConstraints time budget', () => {
+describe('validateFactorBlockConstraints search budget', () => {
   const words = ['RED', 'RED', 'BLUE', 'BLUE', 'GREEN', 'GREEN'].map((word) => ({ word }));
-  // Never violated, so every order is found on its first shuffle.
+  // Never violated, so backtracking places each of the 6 trials in one step: every order costs 6 steps.
   const alwaysHolds: SequenceConstraint[] = [{ type: 'maxConsecutive', parameter: 'word', max: 6 }];
   const countRule: SequenceConstraint[] = [{ type: 'rule', rule: 'violation :- #count { P : val(P, word, "RED") } > 2.' }];
+  const backtrackingOnly = { rejectionAttempts: 0, parseStepBudget: 20 };
 
-  /** Replaces the clock with one that advances `stepMs` every time it is read. */
-  function fakeClock(stepMs: number) {
-    let now = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => {
-      now += stepMs;
-      return now;
-    });
-  }
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  test('warns when only some test orders fit in the time budget', () => {
-    fakeClock(1);
+  test('warns when only some test orders fit in the step budget', () => {
     const errors: ParserErrorWarning[] = [];
     const warnings: ParserErrorWarning[] = [];
 
-    expect(validateFactorBlockConstraints('block', alwaysHolds, words, words.length, errors, warnings, { parseTimeBudgetMs: 5 })).toBe(true);
+    expect(validateFactorBlockConstraints('block', alwaysHolds, words, words.length, errors, warnings, backtrackingOnly)).toBe(true);
     expect(errors).toEqual([]);
-    expect(warnings.map((warning) => warning.message)).toEqual([
-      'Generating trial orders for factor block `block` is slow: only 5 of 50 test orders were built in 0.005 s, so some participants may wait or fail to get an order.',
-    ]);
-  });
-
-  test('rejects constraints when no test order fits in the time budget', () => {
-    fakeClock(10_000);
-    const errors: ParserErrorWarning[] = [];
-
-    expect(validateFactorBlockConstraints('block', alwaysHolds, words, words.length, errors)).toBe(false);
-    expect(errors.map((error) => error.message)).toEqual([
-      'The constraints on factor block `block` are too strict to generate participant orders reliably: the search did not find a single test order within 2 s.',
-    ]);
+    expect(warnings[0].message).toBe(
+      'Generating trial orders for factor block `block` is slow: only 3 of 50 test orders were built within the search budget, so building every participant\'s order may take a long time or fail.',
+    );
   });
 
   test('points to count rules when generation is slow', () => {
-    fakeClock(1);
     const warnings: ParserErrorWarning[] = [];
 
-    expect(validateFactorBlockConstraints('block', countRule, words, words.length, [], warnings, { parseTimeBudgetMs: 5 })).toBe(true);
-    expect(warnings).toHaveLength(1);
+    expect(validateFactorBlockConstraints('block', countRule, words, words.length, [], warnings, backtrackingOnly)).toBe(true);
     expect(warnings[0].message).toContain('Rules with `#count` constrain the whole order, which is hard to search over 6 trials.');
   });
 
@@ -248,6 +252,63 @@ describe('validateFactorBlockConstraints time budget', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toContain('the search gave up on a test order.');
     expect(errors[0].message).toContain('Rules with `#count` constrain the whole order');
+  });
+});
+
+describe('validateFactorBlockConstraints determinism', () => {
+  // About half of these orders need backtracking, so unseeded test orders would report a different count each time.
+  const lengths = [10, 20, 30, 40, 50, 60, 70, 80].map((length) => ({ length }));
+  const constraints: SequenceConstraint[] = [
+    {
+      type: 'startsWith', parameter: 'length', value: 40,
+    },
+    { type: 'rule', rule: 'violation :- val(P, length, A), val(P - 1, length, B), A - B < 20, B - A < 20.' },
+  ];
+
+  test('reports identical errors and warnings every time, because the config hash includes them', () => {
+    const runs = Array.from({ length: 5 }, () => {
+      const errors: ParserErrorWarning[] = [];
+      const warnings: ParserErrorWarning[] = [];
+      validateFactorBlockConstraints('lengthTrials', constraints, lengths, lengths.length, errors, warnings);
+      return JSON.stringify({ errors, warnings });
+    });
+
+    expect(new Set(runs).size).toBe(1);
+  });
+});
+
+describe('constraint schema', () => {
+  test('accepts every built-in constraint type in a study config', async () => {
+    const constraints: SequenceConstraint[] = [
+      { type: 'maxConsecutive', parameter: 'inkColor', max: 2 },
+      { type: 'minConsecutive', parameter: 'word', min: 1 },
+      { type: 'exactConsecutive', parameter: 'word', count: 1 },
+      { type: 'noRepeatWithin', parameter: 'word', trials: 1 },
+      {
+        type: 'noRepeatWithin', parameter: 'inkColor', value: 'GREEN', trials: 1,
+      },
+      { type: 'startsWith', parameter: 'word', value: 'RED' },
+      {
+        type: 'notFirst', parameter: 'inkColor', value: 'RED', trials: 1,
+      },
+      { type: 'rule', rule: 'violation :- val(P, word, V), val(P - 1, inkColor, V).' },
+    ];
+
+    const result = await parseStudyConfig(JSON.stringify(constraintConfig({ constraints })));
+
+    // The test config's component paths do not exist, so only schema and constraint errors are checked.
+    expect(result.errors.filter((error) => error.message !== 'Unresolved path')).toEqual([]);
+  });
+
+  test('rejects a constraint with a missing field', async () => {
+    const result = await parseStudyConfig(JSON.stringify(constraintConfig({
+      constraints: [{ type: 'minConsecutive', parameter: 'word' } as unknown as SequenceConstraint],
+    })));
+
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      category: 'invalid-config',
+      params: expect.objectContaining({ missingProperty: 'min' }),
+    }));
   });
 });
 

@@ -289,13 +289,13 @@ describe('rule constraints in the generator', () => {
   test('proves balance impossible with an odd number of transitions', () => {
     const result = generateConstrainedOrder(taskTrials(['color', 'word'], 4), (trial) => trial, [{ type: 'rule', rule: balanced }]);
 
-    expect(result).toEqual({ status: 'impossible' });
+    expect(result).toMatchObject({ status: 'impossible' });
   });
 
   test('proves impossible rule designs impossible', () => {
     const result = generateConstrainedOrder(stroop, (trial) => trial, [{ type: 'rule', rule: 'violation :- val(P, word, V), P > 2.' }]);
 
-    expect(result).toEqual({ status: 'impossible' });
+    expect(result).toMatchObject({ status: 'impossible' });
   });
 });
 
