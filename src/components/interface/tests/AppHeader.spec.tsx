@@ -1,7 +1,7 @@
 import { forwardRef, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  render, act, cleanup, fireEvent, screen,
+  render, act, cleanup, screen,
 } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
@@ -31,8 +31,6 @@ let mockedRecordingContext = {
   currentComponentHasAudioRecording: false,
   audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
   isRecordingPaused: false,
-  setIsRecordingPaused: vi.fn(),
-  allowPauseRecording: false,
 };
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
@@ -102,8 +100,6 @@ vi.mock('@tabler/icons-react', () => ({
   IconMail: () => null,
   IconMicrophone: () => null,
   IconMicrophoneOff: () => null,
-  IconPlayerPauseFilled: () => null,
-  IconPlayerRecordFilled: () => null,
   IconSchema: () => null,
   IconUserPlus: () => null,
 }));
@@ -183,6 +179,10 @@ vi.mock('../../../utils/notifications', () => ({
   showNotification: vi.fn(() => 'notification-id'),
 }));
 
+vi.mock('../RecordingControls', () => ({
+  RecordingControls: () => <div data-testid="recording-controls" />,
+}));
+
 vi.mock('../../../utils/recordingWarnings', () => ({
   getMutedInstruction: () => 'Muted warning',
 }));
@@ -238,8 +238,6 @@ describe('AppHeader', () => {
       currentComponentHasAudioRecording: false,
       audioStatus: 'idle',
       isRecordingPaused: false,
-      setIsRecordingPaused: vi.fn(),
-      allowPauseRecording: false,
     };
   });
 
@@ -407,57 +405,28 @@ describe('AppHeader', () => {
     expect(html).toContain('Recording permission denied');
   });
 
-  test('hides the pause recording button when pausing is not allowed', () => {
+  test('renders the recording controls in the header', () => {
     mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: true };
 
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-    expect(html).not.toContain('Pause recording');
+    expect(html).toContain('data-testid="recording-controls"');
   });
 
-  test('hides the pause recording button when nothing is recording', () => {
-    mockedRecordingContext = { ...mockedRecordingContext, allowPauseRecording: true };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    expect(html).not.toContain('Pause recording');
-  });
-
-  test('pauses all recordings from the header button', () => {
-    const setIsRecordingPaused = vi.fn();
+  test('disables the press-and-hold mic button while recording is paused', () => {
     mockedRecordingContext = {
       ...mockedRecordingContext,
-      isScreenRecording: true,
-      allowPauseRecording: true,
-      setIsRecordingPaused,
-    };
-
-    render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pause recording' }));
-
-    expect(setIsRecordingPaused).toHaveBeenCalledWith(true);
-  });
-
-  test('shows the paused state and resumes from the header button', () => {
-    const setIsRecordingPaused = vi.fn();
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      isScreenRecording: true,
       isAudioRecording: true,
       clickToRecord: true,
       currentComponentHasAudioRecording: true,
       audioStatus: 'recording',
-      allowPauseRecording: true,
       isRecordingPaused: true,
-      setIsRecordingPaused,
     };
 
     render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-    expect(screen.getByText('Recording paused')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Click and hold to unmute microphone' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Resume recording' }));
-    expect(setIsRecordingPaused).toHaveBeenCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Microphone pending' })).toBeTruthy();
   });
 
   test('shows default Firebase warning badge on direct study pages', () => {

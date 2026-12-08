@@ -824,6 +824,8 @@ export function useRecording() {
     isMediaCapturing,
     combinedMediaRecorder: currentMediaRecorder,
     audioMediaStream,
+    screenMediaStream,
+    webcamMediaStream,
     screenWithAudioRecording,
     clickToRecord: currentComponentHasClickToRecord,
     isRejected,

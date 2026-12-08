@@ -131,17 +131,52 @@ test('pauses and resumes the screen recording from the header without ending cap
   await expect(answer).toBeVisible();
   const header = page.getByRole('banner');
   const trackEnabled = () => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled);
-  await expect(header.getByText('Recording screen')).toBeVisible();
+  // The indicator's name changes with the recording state and whether the panel is open.
+  const indicator = header.getByRole('button', { name: /\. (Show|Hide) recording controls$/ });
+  await expect(indicator).toHaveAccessibleName('Recording screen. Show recording controls');
   await expect.poll(trackEnabled).toBe(true);
 
-  await header.getByRole('button', { name: 'Pause recording' }).click();
-  await expect(header.getByText('Recording paused')).toBeVisible();
+  // The panel opens right under the header indicator.
+  await indicator.click();
+  const panel = page.getByRole('dialog', { name: 'Recording controls' });
+  await expect(panel).toBeVisible();
+  const screenPreview = panel.getByLabel('Screen preview');
+  await expect(screenPreview).toBeVisible();
+  await expect.poll(() => screenPreview.evaluate((video: HTMLVideoElement) => video.srcObject !== null && video.videoWidth > 0)).toBe(true);
+  const indicatorBox = (await indicator.boundingBox())!;
+  await expect.poll(async () => {
+    const box = (await panel.boundingBox())!;
+    return [Math.round(box.x + box.width), Math.round(box.y)];
+  }).toEqual([Math.round(indicatorBox.x + indicatorBox.width), Math.round(indicatorBox.y + indicatorBox.height + 8)]);
+
+  // Drag the panel by its title bar.
+  const handle = panel.getByLabel('Move recording controls with the arrow keys');
+  const before = (await panel.boundingBox())!;
+  const grip = (await handle.boundingBox())!;
+  const grabX = grip.x + 20;
+  const grabY = grip.y + grip.height / 2;
+  await page.mouse.move(grabX, grabY);
+  await page.mouse.down();
+  await page.mouse.move(grabX - 200, grabY + 150, { steps: 5 });
+  await page.mouse.up();
+  // Browsers may round fractional pointer coordinates, so allow a pixel of difference.
+  await expect.poll(async () => {
+    const box = (await panel.boundingBox())!;
+    return Math.abs(box.x - before.x + 200) <= 1 && Math.abs(box.y - before.y - 150) <= 1;
+  }, { message: 'panel moved by the drag distance' }).toBe(true);
+
+  await panel.getByRole('button', { name: 'Pause all recordings' }).click();
+  await expect(panel.getByText('Recording paused')).toBeVisible();
+  await expect(indicator).toHaveAccessibleName('Recording paused. Hide recording controls');
   await expect.poll(trackEnabled).toBe(false);
   await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toHaveCount(0);
 
-  await header.getByRole('button', { name: 'Resume recording' }).click();
-  await expect(header.getByText('Recording screen')).toBeVisible();
+  await panel.getByRole('button', { name: 'Resume all recordings' }).click();
+  await expect(indicator).toHaveAccessibleName('Recording screen. Hide recording controls');
   await expect.poll(trackEnabled).toBe(true);
+
+  await panel.getByRole('button', { name: 'Hide recording controls' }).click();
+  await expect(panel).toHaveCount(0);
 
   await answer.fill('4');
   await advanceStudyStep(page);

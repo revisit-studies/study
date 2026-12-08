@@ -21,8 +21,6 @@ import {
   IconMail,
   IconMicrophone,
   IconMicrophoneOff,
-  IconPlayerPauseFilled,
-  IconPlayerRecordFilled,
   IconSchema,
   IconUserPlus,
 } from '@tabler/icons-react';
@@ -38,7 +36,7 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { calculateProgressData } from '../../storage/engines/utils/storageEngineHelpers';
 import { PREFIX } from '../../utils/Prefix';
 import { getNewParticipant } from '../../utils/nextParticipant';
-import { RecordingAudioWaveform } from './RecordingAudioWaveform';
+import { RecordingControls } from './RecordingControls';
 import { getHelpTextPath, studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { hideNotification, showNotification } from '../../utils/notifications';
@@ -129,8 +127,6 @@ export function AppHeader({
     currentComponentHasAudioRecording,
     audioStatus,
     isRecordingPaused,
-    setIsRecordingPaused,
-    allowPauseRecording,
   } = useRecordingContext();
   const {
     isBrowserAllowed,
@@ -149,27 +145,6 @@ export function AppHeader({
     || isAudioRecording
     || (isScreenRecordingPermission && audioStatus !== 'idle');
   const showRecordingStatus = showAudioStatus || isScreenRecording || isWebcamRecording || !!screenRecordingError;
-  const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
-  const hasActiveRecording = isScreenRecording || isWebcamRecording || isAudioRecording;
-  const showPauseRecordingButton = allowPauseRecording && hasActiveRecording;
-  let recordingLabel = '';
-  if (isRecordingPaused && hasActiveRecording) {
-    recordingLabel = 'Recording paused';
-  } else if (isScreenRecording && isWebcamRecording && isAudioActivelyRecording) {
-    recordingLabel = 'Recording screen, webcam, and audio';
-  } else if (isScreenRecording && isWebcamRecording) {
-    recordingLabel = 'Recording screen and webcam';
-  } else if (isScreenRecording && isAudioActivelyRecording) {
-    recordingLabel = 'Recording screen and audio';
-  } else if (isScreenRecording) {
-    recordingLabel = 'Recording screen';
-  } else if (isWebcamRecording && isAudioActivelyRecording) {
-    recordingLabel = 'Recording webcam and audio';
-  } else if (isWebcamRecording) {
-    recordingLabel = 'Recording webcam';
-  } else if (isAudioActivelyRecording) {
-    recordingLabel = 'Recording audio';
-  }
 
   useEffect(() => {
     if (!(isMuted && isSpeakingWhileMuted)) return undefined;
@@ -268,26 +243,9 @@ export function AppHeader({
             {showRecordingStatus && (
 
               <Group ml="xl" gap={20} wrap="nowrap">
-                {recordingLabel && <Text c={isRecordingPaused ? 'dimmed' : 'red'} size="sm">{recordingLabel}</Text>}
+                <RecordingControls />
                 {screenRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{screenRecordingError}</Text>}
                 {audioStatus === 'denied' && audioRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{audioRecordingError}</Text>}
-                {audioStatus === 'recording' && !isMuted && !isRecordingPaused && <RecordingAudioWaveform />}
-                {showPauseRecordingButton && (
-                  <Tooltip label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}>
-                    <ActionIcon
-                      color={isRecordingPaused ? 'gray' : 'red'}
-                      variant="light"
-                      size="md"
-                      aria-label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}
-                      aria-pressed={isRecordingPaused}
-                      onClick={() => setIsRecordingPaused(!isRecordingPaused)}
-                    >
-                      {isRecordingPaused
-                        ? <IconPlayerRecordFilled style={{ width: '70%', height: '70%' }} />
-                        : <IconPlayerPauseFilled style={{ width: '70%', height: '70%' }} />}
-                    </ActionIcon>
-                  </Tooltip>
-                )}
                 {clickToRecord && showAudioStatus && (audioStatus === 'denied' ? (
                   <ActionIcon color="red" variant="light" size="md" aria-label="Microphone error" data-disabled aria-disabled tabIndex={-1}>
                     <IconMicrophoneOff style={{ width: '70%', height: '70%' }} stroke={1.5} />

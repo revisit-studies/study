@@ -1,0 +1,344 @@
+import { MantineProvider } from '@mantine/core';
+import {
+  act, cleanup, fireEvent, render, screen, waitFor,
+} from '@testing-library/react';
+import {
+  afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi,
+} from 'vitest';
+import {
+  getRecordingLabel, PANEL_WIDTH, PAUSED_REMINDER, PAUSED_REMINDER_DELAY_MS, RecordingControls,
+} from '../RecordingControls';
+
+const webcamStream = { id: 'webcam' };
+const screenStream = { id: 'screen' };
+
+let mockedRecordingContext = {
+  isScreenRecording: false,
+  isWebcamRecording: false,
+  isAudioRecording: false,
+  isMuted: false,
+  clickToRecord: false,
+  isRecordingPaused: false,
+  setIsRecordingPaused: vi.fn(),
+  allowPauseRecording: false,
+  webcamMediaStream: { current: webcamStream as unknown as MediaStream | null },
+  isWebcamCapturing: false,
+  screenMediaStream: { current: screenStream as unknown as MediaStream | null },
+  isScreenCapturing: false,
+};
+
+vi.mock('../../../store/hooks/useRecording', () => ({
+  useRecordingContext: () => mockedRecordingContext,
+}));
+
+vi.mock('../RecordingAudioWaveform', () => ({
+  RecordingAudioWaveform: () => <div data-testid="audio-waveform" />,
+}));
+
+class ResizeObserverMock {
+  observe() {}
+
+  unobserve() {}
+
+  disconnect() {}
+}
+
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+  vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })));
+  Object.defineProperty(HTMLMediaElement.prototype, 'play', { configurable: true, value: vi.fn(() => Promise.resolve()) });
+});
+
+beforeEach(() => {
+  mockedRecordingContext = {
+    isScreenRecording: true,
+    isWebcamRecording: false,
+    isAudioRecording: false,
+    isMuted: false,
+    clickToRecord: false,
+    isRecordingPaused: false,
+    setIsRecordingPaused: vi.fn(),
+    allowPauseRecording: true,
+    webcamMediaStream: { current: webcamStream as unknown as MediaStream },
+    isWebcamCapturing: false,
+    screenMediaStream: { current: screenStream as unknown as MediaStream },
+    isScreenCapturing: true,
+  };
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderControls() {
+  return render(
+    <MantineProvider>
+      <RecordingControls />
+    </MantineProvider>,
+  );
+}
+
+const headerButton = () => screen.getByRole('button', { name: /\. (Show|Hide) recording controls$/ });
+
+async function openPanel() {
+  const button = headerButton();
+  button.getBoundingClientRect = () => ({
+    x: 900, y: 10, left: 900, top: 10, right: 1000, bottom: 40, width: 100, height: 30, toJSON: () => ({}),
+  });
+  fireEvent.click(button);
+  return screen.findByRole('dialog', { name: 'Recording controls' });
+}
+
+describe('getRecordingLabel', () => {
+  test.each([
+    [true, false, false, 'Recording screen'],
+    [true, true, false, 'Recording screen and webcam'],
+    [false, true, true, 'Recording webcam and audio'],
+    [true, true, true, 'Recording screen, webcam, and audio'],
+    [false, false, false, ''],
+  ])('screen=%s webcam=%s audio=%s → %s', (isScreenRecording, isWebcamRecording, isAudioActivelyRecording, label) => {
+    expect(getRecordingLabel({
+      isScreenRecording, isWebcamRecording, isAudioActivelyRecording, isRecordingPaused: false,
+    })).toBe(label);
+  });
+
+  test('reports a paused recording', () => {
+    expect(getRecordingLabel({
+      isScreenRecording: true, isWebcamRecording: true, isAudioActivelyRecording: false, isRecordingPaused: true,
+    })).toBe('Recording paused');
+  });
+});
+
+describe('RecordingControls', () => {
+  test('renders nothing when nothing is recording', () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: false };
+    renderControls();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('shows an icon in the header for each active recording', () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isWebcamRecording: true, isAudioRecording: true };
+    renderControls();
+
+    expect(headerButton().getAttribute('aria-label')).toBe('Recording screen, webcam, and audio. Show recording controls');
+    expect(screen.getByTestId('recording-icon-screen')).toBeTruthy();
+    expect(screen.getByTestId('recording-icon-webcam')).toBeTruthy();
+    expect(screen.getByTestId('recording-icon-audio')).toBeTruthy();
+  });
+
+  test('shows only the icons for recordings that are running', () => {
+    renderControls();
+    expect(screen.getByTestId('recording-icon-screen')).toBeTruthy();
+    expect(screen.queryByTestId('recording-icon-webcam')).toBeNull();
+    expect(screen.queryByTestId('recording-icon-audio')).toBeNull();
+  });
+
+  test('opens the panel right under the header button', async () => {
+    renderControls();
+    const panel = await openPanel();
+
+    expect(headerButton().getAttribute('aria-expanded')).toBe('true');
+    expect(panel.style.left).toBe(`${1000 - PANEL_WIDTH}px`);
+    expect(panel.style.top).toBe('48px');
+  });
+
+  test('keeps the dragged position when the panel is reopened', async () => {
+    renderControls();
+    const panel = await openPanel();
+    panel.getBoundingClientRect = () => ({
+      x: 720, y: 48, left: 720, top: 48, right: 1000, bottom: 248, width: PANEL_WIDTH, height: 200, toJSON: () => ({}),
+    });
+    const handle = screen.getByLabelText('Move recording controls with the arrow keys');
+
+    fireEvent.pointerDown(handle, {
+      pointerId: 1, button: 0, clientX: 730, clientY: 55,
+    });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 110, clientY: 307 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(panel.style.left).toBe('100px');
+    expect(panel.style.top).toBe('300px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide recording controls' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(headerButton());
+
+    const reopened = await screen.findByRole('dialog', { name: 'Recording controls' });
+    expect(reopened.style.left).toBe('100px');
+    expect(reopened.style.top).toBe('300px');
+  });
+
+  test('closes from the header button', async () => {
+    renderControls();
+    await openPanel();
+    fireEvent.click(headerButton());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(headerButton().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('pauses all recordings from the panel', async () => {
+    renderControls();
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause all recordings' }));
+
+    expect(mockedRecordingContext.setIsRecordingPaused).toHaveBeenCalledWith(true);
+  });
+
+  test('shows the paused state and resumes from the panel', async () => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext, isWebcamRecording: true, isAudioRecording: true, isRecordingPaused: true,
+    };
+    renderControls();
+    expect(headerButton().getAttribute('aria-label')).toBe('Recording paused. Show recording controls');
+    await openPanel();
+
+    expect(screen.getAllByText('Paused').length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByTestId('audio-waveform')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume all recordings' }));
+    expect(mockedRecordingContext.setIsRecordingPaused).toHaveBeenCalledWith(false);
+  });
+
+  test('pulses the header button border only while paused', () => {
+    const { rerender } = renderControls();
+    expect(headerButton().className).not.toMatch(/pausedPulse/);
+
+    mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
+    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+    expect(headerButton().className).toMatch(/pausedPulse/);
+  });
+
+  describe('paused reminder', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test('opens a reminder tooltip after staying paused, and hides it on resume', () => {
+      mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
+      const { rerender } = renderControls();
+
+      act(() => { vi.advanceTimersByTime(PAUSED_REMINDER_DELAY_MS - 1); });
+      expect(screen.queryByText(PAUSED_REMINDER)).toBeNull();
+      act(() => { vi.advanceTimersByTime(1); });
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(screen.getByText(PAUSED_REMINDER)).toBeTruthy();
+
+      mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: false };
+      rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(screen.queryByText(PAUSED_REMINDER)).toBeNull();
+    });
+
+    test('does not remind while the panel is open', () => {
+      mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
+      renderControls();
+      fireEvent.click(headerButton());
+
+      act(() => { vi.advanceTimersByTime(PAUSED_REMINDER_DELAY_MS); });
+      act(() => { vi.runOnlyPendingTimers(); });
+
+      expect(screen.queryByText(PAUSED_REMINDER)).toBeNull();
+    });
+  });
+
+  test('hides the pause button when the study does not allow pausing', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, allowPauseRecording: false };
+    renderControls();
+    await openPanel();
+    expect(screen.queryByRole('button', { name: 'Pause all recordings' })).toBeNull();
+  });
+
+  test('shows the microphone level in the header button, next to the mic icon', () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isAudioRecording: true };
+    renderControls();
+
+    const waveform = screen.getByTestId('audio-waveform');
+    expect(headerButton().contains(waveform)).toBe(true);
+    expect(screen.getByTestId('recording-icon-audio').nextElementSibling).toBe(waveform);
+  });
+
+  test.each([
+    ['muted', { isMuted: true }],
+    ['paused', { isRecordingPaused: true }],
+  ])('hides the microphone level while %s', (_state, overrides) => {
+    mockedRecordingContext = { ...mockedRecordingContext, isAudioRecording: true, ...overrides };
+    renderControls();
+    expect(screen.queryByTestId('audio-waveform')).toBeNull();
+  });
+
+  test('reports the microphone status in the panel as text', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: false, isAudioRecording: true };
+    const { rerender } = renderControls();
+    const panel = await openPanel();
+    expect(panel.textContent).toContain('MicrophoneRecording');
+    expect(panel.querySelector('[data-testid="audio-waveform"]')).toBeNull();
+
+    mockedRecordingContext = { ...mockedRecordingContext, isMuted: true, clickToRecord: true };
+    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+    expect(screen.getByText('Hold mic button to talk')).toBeTruthy();
+  });
+
+  test('shows the screen preview below the webcam preview', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isWebcamRecording: true, isWebcamCapturing: true };
+    renderControls();
+    await openPanel();
+
+    const webcam = screen.getByLabelText('Webcam preview') as HTMLVideoElement;
+    const screenPreview = screen.getByLabelText('Screen preview') as HTMLVideoElement;
+    expect(screenPreview.srcObject).toBe(screenStream);
+    // eslint-disable-next-line no-bitwise
+    expect(webcam.compareDocumentPosition(screenPreview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('shows only the previews for recordings that are running', async () => {
+    renderControls();
+    await openPanel();
+    expect(screen.getByLabelText('Screen preview')).toBeTruthy();
+    expect(screen.queryByLabelText('Webcam preview')).toBeNull();
+  });
+
+  test('covers both previews while paused', async () => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext, isWebcamRecording: true, isWebcamCapturing: true, isRecordingPaused: true,
+    };
+    renderControls();
+    await openPanel();
+    ['Webcam preview', 'Screen preview'].forEach((label) => {
+      expect(screen.getByLabelText(label).parentElement?.textContent).toContain('Paused');
+    });
+  });
+
+  test('leaves a preview empty when its capture is not running', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isScreenCapturing: false };
+    renderControls();
+    await openPanel();
+    expect((screen.getByLabelText('Screen preview') as HTMLVideoElement).srcObject).toBeNull();
+  });
+
+  test('shows the live webcam stream as a preview', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isWebcamRecording: true, isWebcamCapturing: true };
+    renderControls();
+    await openPanel();
+
+    const video = screen.getByLabelText('Webcam preview') as HTMLVideoElement;
+    expect(video.srcObject).toBe(webcamStream);
+  });
+});
