@@ -5,7 +5,7 @@ import {
 
 const studyId = 'demo-entire-screen-recording';
 const taskId = 'recorded_task_2';
-type CaptureWindow = Window & { stopTestShare?: () => void };
+type CaptureWindow = Window & { stopTestShare?: () => void; testShareTrack?: MediaStreamTrack };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
       };
       const surface = sessionStorage.getItem('test-display-surface');
       track.getSettings = () => ({ displaySurface: surface === 'unknown' ? undefined : surface ?? 'monitor' });
+      (window as CaptureWindow).testShareTrack = track;
       (window as CaptureWindow).stopTestShare = () => {
         track.stop();
         track.dispatchEvent(new Event('ended'));
@@ -109,6 +110,43 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
   const acceptedRecording = (await readRecordings()).find(({ key }) => key.endsWith(`_${acceptedAsset}`));
   expect(acceptedRecording?.key).not.toBe(interruptedRecording.key);
   expect(acceptedRecording?.size).toBeGreaterThan(0);
+});
+
+test('pauses and resumes the screen recording from the header without ending capture', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config = await (await route.fetch()).json();
+    config.uiConfig.allowPauseRecording = true;
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await advanceStudyStep(page);
+  await page.getByRole('button', { name: 'Share entire monitor' }).click();
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
+  await expect(continueButton).toBeEnabled();
+  await advanceStudyStep(page, () => continueButton.click());
+
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await expect(answer).toBeVisible();
+  const header = page.getByRole('banner');
+  const trackEnabled = () => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled);
+  await expect(header.getByText('Recording screen')).toBeVisible();
+  await expect.poll(trackEnabled).toBe(true);
+
+  await header.getByRole('button', { name: 'Pause recording' }).click();
+  await expect(header.getByText('Recording paused')).toBeVisible();
+  await expect.poll(trackEnabled).toBe(false);
+  await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toHaveCount(0);
+
+  await header.getByRole('button', { name: 'Resume recording' }).click();
+  await expect(header.getByText('Recording screen')).toBeVisible();
+  await expect.poll(trackEnabled).toBe(true);
+
+  await answer.fill('4');
+  await advanceStudyStep(page);
+  await waitForStudyEndMessage(page);
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 4 });
 });
 
 test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {

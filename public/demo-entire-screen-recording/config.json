@@ -20,7 +20,8 @@
     "withProgressBar": true,
     "withSidebar": true,
     "recordScreen": true,
-    "requireEntireScreen": true
+    "requireEntireScreen": true,
+    "allowPauseRecording": true
   },
   "importedLibraries": [
     "screen-recording"

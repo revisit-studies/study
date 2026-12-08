@@ -21,6 +21,8 @@ import {
   IconMail,
   IconMicrophone,
   IconMicrophoneOff,
+  IconPlayerPauseFilled,
+  IconPlayerRecordFilled,
   IconSchema,
   IconUserPlus,
 } from '@tabler/icons-react';
@@ -126,6 +128,9 @@ export function AppHeader({
     audioRecordingError,
     currentComponentHasAudioRecording,
     audioStatus,
+    isRecordingPaused,
+    setIsRecordingPaused,
+    allowPauseRecording,
   } = useRecordingContext();
   const {
     isBrowserAllowed,
@@ -145,8 +150,12 @@ export function AppHeader({
     || (isScreenRecordingPermission && audioStatus !== 'idle');
   const showRecordingStatus = showAudioStatus || isScreenRecording || isWebcamRecording || !!screenRecordingError;
   const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
+  const hasActiveRecording = isScreenRecording || isWebcamRecording || isAudioRecording;
+  const showPauseRecordingButton = allowPauseRecording && hasActiveRecording;
   let recordingLabel = '';
-  if (isScreenRecording && isWebcamRecording && isAudioActivelyRecording) {
+  if (isRecordingPaused && hasActiveRecording) {
+    recordingLabel = 'Recording paused';
+  } else if (isScreenRecording && isWebcamRecording && isAudioActivelyRecording) {
     recordingLabel = 'Recording screen, webcam, and audio';
   } else if (isScreenRecording && isWebcamRecording) {
     recordingLabel = 'Recording screen and webcam';
@@ -259,16 +268,32 @@ export function AppHeader({
             {showRecordingStatus && (
 
               <Group ml="xl" gap={20} wrap="nowrap">
-                {recordingLabel && <Text c="red" size="sm">{recordingLabel}</Text>}
+                {recordingLabel && <Text c={isRecordingPaused ? 'dimmed' : 'red'} size="sm">{recordingLabel}</Text>}
                 {screenRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{screenRecordingError}</Text>}
                 {audioStatus === 'denied' && audioRecordingError && <Text c="red" size="sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{audioRecordingError}</Text>}
-                {audioStatus === 'recording' && !isMuted && <RecordingAudioWaveform />}
+                {audioStatus === 'recording' && !isMuted && !isRecordingPaused && <RecordingAudioWaveform />}
+                {showPauseRecordingButton && (
+                  <Tooltip label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}>
+                    <ActionIcon
+                      color={isRecordingPaused ? 'gray' : 'red'}
+                      variant="light"
+                      size="md"
+                      aria-label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}
+                      aria-pressed={isRecordingPaused}
+                      onClick={() => setIsRecordingPaused(!isRecordingPaused)}
+                    >
+                      {isRecordingPaused
+                        ? <IconPlayerRecordFilled style={{ width: '70%', height: '70%' }} />
+                        : <IconPlayerPauseFilled style={{ width: '70%', height: '70%' }} />}
+                    </ActionIcon>
+                  </Tooltip>
+                )}
                 {clickToRecord && showAudioStatus && (audioStatus === 'denied' ? (
                   <ActionIcon color="red" variant="light" size="md" aria-label="Microphone error" data-disabled aria-disabled tabIndex={-1}>
                     <IconMicrophoneOff style={{ width: '70%', height: '70%' }} stroke={1.5} />
                   </ActionIcon>
-                ) : audioStatus === 'pending' ? (
-                  <Tooltip label="Microphone not enabled yet">
+                ) : audioStatus === 'pending' || isRecordingPaused ? (
+                  <Tooltip label={isRecordingPaused ? 'Recording is paused' : 'Microphone not enabled yet'}>
                     <ActionIcon color="gray" variant="light" size="md" aria-label="Microphone pending" data-disabled aria-disabled tabIndex={-1}>
                       <IconMicrophoneOff style={{ width: '70%', height: '70%' }} stroke={1.5} />
                     </ActionIcon>

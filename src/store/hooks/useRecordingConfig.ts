@@ -58,6 +58,7 @@ export function useRecordingConfig() {
     recordAudio,
     recordWebcam,
     clickToRecord,
+    allowPauseRecording,
   } = studyConfig.uiConfig;
 
   const {
@@ -89,6 +90,11 @@ export function useRecordingConfig() {
     [clickToRecord, resolvedStepConfig],
   );
 
+  const currentComponentAllowsPauseRecording = useMemo(
+    () => resolvedStepConfig?.allowPauseRecording ?? !!allowPauseRecording,
+    [allowPauseRecording, resolvedStepConfig],
+  );
+
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
     // Existing studies often inherit recordScreen on introductory steps before permission.
@@ -101,5 +107,6 @@ export function useRecordingConfig() {
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
     currentComponentHasClickToRecord,
+    currentComponentAllowsPauseRecording,
   };
 }

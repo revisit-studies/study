@@ -24,6 +24,7 @@ let mockRecordingConfig = {
   currentComponentHasScreenRecording: false,
   currentComponentHasWebcamRecording: false,
   currentComponentHasClickToRecord: false,
+  currentComponentAllowsPauseRecording: false,
 };
 let mockCurrentComponent = 'intro';
 let mockIdentifier = 'intro_0';
@@ -174,6 +175,7 @@ beforeEach(() => {
     currentComponentHasScreenRecording: false,
     currentComponentHasWebcamRecording: false,
     currentComponentHasClickToRecord: false,
+    currentComponentAllowsPauseRecording: false,
   };
   mockCurrentComponent = 'intro';
   mockIdentifier = 'intro_0';
@@ -878,6 +880,111 @@ describe('useRecording isMuted effect', () => {
     act(() => { result.current.setIsMuted(true); });
     // The effect fires and calls getAudioTracks().forEach(track => track.enabled = !isMuted)
     expect(result.current.isMuted).toBe(true);
+  });
+});
+
+describe('useRecording pause recording', () => {
+  beforeEach(() => {
+    // Muting starts speech detection, which needs a Web Audio analyser.
+    vi.stubGlobal('AudioContext', class {
+      createAnalyser = () => ({ fftSize: 0, smoothingTimeConstant: 0, getFloatTimeDomainData: vi.fn() });
+
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+
+      close = vi.fn();
+    });
+  });
+
+  async function startPausableCapture() {
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      studyHasAudioRecording: true,
+      studyHasWebcamRecording: true,
+      currentComponentHasScreenRecording: true,
+      currentComponentHasAudioRecording: true,
+      currentComponentHasWebcamRecording: true,
+      currentComponentAllowsPauseRecording: true,
+    };
+    const screenStream = new MockMediaStream();
+    const webcamStream = new MockMediaStream();
+    const micStream = new MockMediaStream();
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(screenStream as unknown as MediaStream);
+    vi.mocked(navigator.mediaDevices.getUserMedia)
+      .mockResolvedValueOnce(webcamStream as unknown as MediaStream)
+      .mockResolvedValueOnce(micStream as unknown as MediaStream);
+    const hook = renderHook(() => useRecording());
+    act(() => { hook.result.current.startScreenCapture(); });
+    await waitFor(() => expect(hook.result.current.isMediaCapturing).toBe(true));
+    const trackStates = () => [screenStream, webcamStream, micStream].map((stream) => stream._tracks[0].enabled);
+    return { ...hook, trackStates };
+  }
+
+  test('starts unpaused and exposes the pause setting', async () => {
+    const { result, trackStates } = await startPausableCapture();
+    expect(result.current.isRecordingPaused).toBe(false);
+    expect(result.current.allowPauseRecording).toBe(true);
+    expect(trackStates()).toEqual([true, true, true]);
+  });
+
+  test('disables screen, webcam, and microphone tracks while paused and restores them on resume', async () => {
+    const { result, trackStates } = await startPausableCapture();
+
+    act(() => { result.current.setIsRecordingPaused(true); });
+    expect(trackStates()).toEqual([false, false, false]);
+
+    act(() => { result.current.setIsRecordingPaused(false); });
+    expect(trackStates()).toEqual([true, true, true]);
+  });
+
+  test('keeps the microphone silent while paused even if the participant unmutes', async () => {
+    const { result, trackStates } = await startPausableCapture();
+    act(() => { result.current.setIsMuted(true); });
+    act(() => { result.current.setIsRecordingPaused(true); });
+    act(() => { result.current.setIsMuted(false); });
+    expect(trackStates()[2]).toBe(false);
+
+    act(() => { result.current.setIsRecordingPaused(false); });
+    expect(trackStates()[2]).toBe(true);
+  });
+
+  test('keeps the microphone muted after resuming when it was muted before pausing', async () => {
+    const { result, trackStates } = await startPausableCapture();
+    act(() => { result.current.setIsMuted(true); });
+    act(() => { result.current.setIsRecordingPaused(true); });
+    act(() => { result.current.setIsRecordingPaused(false); });
+    expect(trackStates()).toEqual([true, true, false]);
+  });
+
+  test('starts new trial recorders with the microphone silent while paused', async () => {
+    const { result } = await startPausableCapture();
+    act(() => { result.current.setIsRecordingPaused(true); });
+    mockRecorderStartAudioStates.length = 0;
+
+    act(() => { result.current.startScreenRecording('trial_1'); });
+
+    expect(mockRecorderStartAudioStates.length).toBeGreaterThan(0);
+    expect(mockRecorderStartAudioStates.flat().every((enabled) => !enabled)).toBe(true);
+  });
+
+  test('resumes automatically on a component that does not allow pausing', async () => {
+    const { result, rerender, trackStates } = await startPausableCapture();
+    act(() => { result.current.setIsRecordingPaused(true); });
+
+    mockRecordingConfig = { ...mockRecordingConfig, currentComponentAllowsPauseRecording: false };
+    rerender();
+
+    await waitFor(() => expect(result.current.isRecordingPaused).toBe(false));
+    expect(trackStates()).toEqual([true, true, true]);
+  });
+
+  test('clears the paused state when capture stops', async () => {
+    const { result } = await startPausableCapture();
+    act(() => { result.current.setIsRecordingPaused(true); });
+
+    act(() => { result.current.stopScreenCapture(); });
+
+    expect(result.current.isRecordingPaused).toBe(false);
   });
 });
 

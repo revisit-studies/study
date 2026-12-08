@@ -54,6 +54,10 @@
             "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
             "type": "boolean"
           },
+          "allowPauseRecording": {
+            "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+            "type": "boolean"
+          },
           "captureGamepad": {
             "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
             "type": "boolean"
@@ -1970,6 +1974,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -2257,6 +2265,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "baseComponent": {
@@ -2834,6 +2846,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -3574,6 +3590,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -4337,6 +4357,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -5828,6 +5852,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Show a header button that lets participants pause and resume all active recordings (screen, webcam, and microphone). While paused, the recordings keep running but capture black video frames and silent audio, so their timelines stay aligned. Individual components can override this setting. Defaults to false.",
+          "type": "boolean"
+        },
         "autoDownloadStudy": {
           "description": "Controls whether the study data is automatically downloaded at the end of the study.",
           "type": "boolean"
@@ -6049,6 +6077,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -6245,6 +6277,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -6439,6 +6475,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -6639,6 +6679,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {

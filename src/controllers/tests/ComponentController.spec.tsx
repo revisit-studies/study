@@ -672,6 +672,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
       currentComponentHasScreenRecording: false,
       currentComponentHasWebcamRecording: false,
       currentComponentHasClickToRecord: false,
+      currentComponentAllowsPauseRecording: false,
     });
     vi.mocked(findBlockForStep).mockReturnValue([]);
     vi.mocked(useStoreDispatch).mockReturnValue(vi.fn());
@@ -898,6 +899,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
       currentComponentHasScreenRecording: false,
       currentComponentHasWebcamRecording: false,
       currentComponentHasClickToRecord: false,
+      currentComponentAllowsPauseRecording: false,
     });
     const stableStateCanPlay = makeStableState({ analysisCanPlayScreenRecording: true });
     vi.mocked(useStoreSelector).mockImplementation(
@@ -925,6 +927,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
       currentComponentHasScreenRecording: false,
       currentComponentHasWebcamRecording: true,
       currentComponentHasClickToRecord: false,
+      currentComponentAllowsPauseRecording: false,
     });
     const stableStateCanPlay = makeStableState({ analysisCanPlayScreenRecording: true });
     vi.mocked(useStoreSelector).mockImplementation(
