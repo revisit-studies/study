@@ -82,11 +82,7 @@
         "order": "random",
         "constraints": [
           { "type": "noRepeatWithin", "parameter": "word", "trials": 2 },
-          { "type": "maxConsecutive", "parameter": "inkColor", "max": 2 },
-          {
-            "type": "rule",
-            "rule": "violation :- val(P, word, V), val(P - 1, inkColor, V)."
-          }
+          { "type": "maxConsecutive", "parameter": "inkColor", "max": 2 }
         ]
       }
     ]

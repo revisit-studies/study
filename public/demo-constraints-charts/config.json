@@ -145,12 +145,9 @@
             "trials": 1
           },
           {
-            "type": "rule",
-            "rule": "violation :- val(1, chart, \"pie\")."
-          },
-          {
-            "type": "rule",
-            "rule": "violation :- #count { P : val(P, chart, \"pie\"), P <= 4 } != 2."
+            "type": "notFirst",
+            "parameter": "chart",
+            "value": "pie"
           }
         ]
       }

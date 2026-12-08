@@ -1,0 +1,99 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Constraints: Visual Oddball",
+    "version": "pilot",
+    "authors": ["The reVISit Team"],
+    "date": "2026-12-08",
+    "description": "A visual oddball task whose trial order keeps the rare target shapes spread out among the standard shapes.",
+    "organizations": ["University of Utah", "WPI", "University of Toronto"]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-constraints-oddball/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false,
+    "windowEventDebounceTime": 200
+  },
+  "baseComponents": {
+    "shapeTrial": {
+      "type": "markdown",
+      "path": "demo-constraints-oddball/assets/trial.md",
+      "description": "Shape: {{shape}}",
+      "response": [
+        {
+          "id": "shape",
+          "prompt": "Which shape is this?",
+          "type": "buttons",
+          "location": "belowStimulus",
+          "options": ["Circle", "Square"]
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-constraints-oddball/assets/introduction.md",
+      "response": []
+    }
+  },
+  "factors": {
+    "standard": [
+      {
+        "shape": "circle",
+        "glyph": "●"
+      }
+    ],
+    "target": [
+      {
+        "shape": "square",
+        "glyph": "■"
+      }
+    ],
+    "shapeTrials": {
+      "action": "concat",
+      "factors": [
+        {
+          "action": "repeat",
+          "factors": ["standard"],
+          "numRepeats": 12
+        },
+        {
+          "action": "repeat",
+          "factors": ["target"],
+          "numRepeats": 3
+        }
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      {
+        "type": "factor",
+        "id": "shapeTrials",
+        "factor": "shapeTrials",
+        "components": "shapeTrial",
+        "order": "random",
+        "constraints": [
+          {
+            "type": "noRepeatWithin",
+            "parameter": "shape",
+            "value": "square",
+            "trials": 2
+          },
+          {
+            "type": "maxConsecutive",
+            "parameter": "shape",
+            "value": "circle",
+            "max": 6
+          }
+        ]
+      }
+    ]
+  }
+}

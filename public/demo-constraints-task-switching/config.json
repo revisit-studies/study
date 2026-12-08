@@ -3,16 +3,10 @@
   "studyMetadata": {
     "title": "Constraints: Task Switching",
     "version": "pilot",
-    "authors": [
-      "The reVISit Team"
-    ],
+    "authors": ["The reVISit Team"],
     "date": "2026-10-23",
     "description": "A cued task-switching study whose trial order balances task switches against task repeats.",
-    "organizations": [
-      "University of Utah",
-      "WPI",
-      "University of Toronto"
-    ]
+    "organizations": ["University of Utah", "WPI", "University of Toronto"]
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -34,12 +28,7 @@
           "prompt": "Your answer",
           "type": "buttons",
           "location": "belowStimulus",
-          "options": [
-            "Red",
-            "Blue",
-            "Circle",
-            "Square"
-          ]
+          "options": ["Red", "Blue", "Circle", "Square"]
         }
       ]
     }
@@ -49,13 +38,20 @@
       "type": "markdown",
       "path": "demo-constraints-task-switching/assets/introduction.md",
       "response": []
+    },
+    "runsIntroduction": {
+      "type": "markdown",
+      "path": "demo-constraints-task-switching/assets/runs.md",
+      "response": []
+    },
+    "alternatingRunsIntroduction": {
+      "type": "markdown",
+      "path": "demo-constraints-task-switching/assets/alternating-runs.md",
+      "response": []
     }
   },
   "factors": {
-    "task": [
-      "color",
-      "shape"
-    ],
+    "task": ["color", "shape"],
     "shape": [
       {
         "shape": "circle",
@@ -66,17 +62,10 @@
         "glyph": "\u25a0"
       }
     ],
-    "color": [
-      "red",
-      "blue"
-    ],
+    "color": ["red", "blue"],
     "switchTrials": {
       "action": "cross",
-      "factors": [
-        "task",
-        "shape",
-        "color"
-      ]
+      "factors": ["task", "shape", "color"]
     }
   },
   "sequence": {
@@ -94,21 +83,36 @@
             "type": "maxConsecutive",
             "parameter": "task",
             "max": 3
-          },
+          }
+        ]
+      },
+      "runsIntroduction",
+      {
+        "type": "factor",
+        "id": "runTrials",
+        "factor": "switchTrials",
+        "components": "switchTrial",
+        "order": "random",
+        "constraints": [
           {
-            "type": "rule",
-            "rule": [
-              "% A switch trial uses a different task than the trial before it; a repeat uses the same one.",
-              "switch(P) :- val(P, task, X), val(P - 1, task, Y), X != Y.",
-              "repeat(P) :- val(P, task, X), val(P - 1, task, X).",
-              "% Switches and repeats may differ by at most one.",
-              "violation :- #count { P : switch(P) } - #count { P : repeat(P) } > 1.",
-              "violation :- #count { P : repeat(P) } - #count { P : switch(P) } > 1."
-            ]
-          },
+            "type": "minConsecutive",
+            "parameter": "task",
+            "min": 2
+          }
+        ]
+      },
+      "alternatingRunsIntroduction",
+      {
+        "type": "factor",
+        "id": "alternatingRunTrials",
+        "factor": "switchTrials",
+        "components": "switchTrial",
+        "order": "random",
+        "constraints": [
           {
-            "type": "rule",
-            "rule": "violation :- val(P, shape, S), val(P, color, C), val(P - 1, shape, S), val(P - 1, color, C)."
+            "type": "exactConsecutive",
+            "parameter": "task",
+            "count": 2
           }
         ]
       }

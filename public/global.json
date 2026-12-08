@@ -69,6 +69,7 @@
     "demo-constraints-n-back",
     "demo-constraints-charts",
     "demo-constraints-magnitude",
+    "demo-constraints-oddball",
     "example-brush-interactions",
     "example-cleveland",
     "example-llm-chatbot",
@@ -472,6 +473,10 @@
     "demo-constraints-magnitude": {
       "tab": "Constraints Demo",
       "path": "demo-constraints-magnitude/config.json"
+    },
+    "demo-constraints-oddball": {
+      "tab": "Constraints Demo",
+      "path": "demo-constraints-oddball/config.json"
     }
   }
 }

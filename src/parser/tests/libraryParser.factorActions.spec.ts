@@ -2962,7 +2962,8 @@ describe('factor sequence actions', () => {
     expect(trialSequence.components).toHaveLength(25);
     // The demo's constraints keep each condition together as one trial group.
     expect(trialSequence).toHaveProperty('factorConstraints', expect.arrayContaining([
-      expect.objectContaining({ type: 'rule' }),
+      expect.objectContaining({ type: 'noRepeatWithin', parameter: 'word' }),
+      expect.objectContaining({ type: 'maxConsecutive', parameter: 'inkColor' }),
     ]));
     const trialIds = trialSequence.components.flatMap((trial) => (
       typeof trial === 'string' ? [trial] : (trial as ComponentBlock).components

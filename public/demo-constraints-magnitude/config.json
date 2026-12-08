@@ -72,22 +72,9 @@
         "order": "random",
         "constraints": [
           {
-            "type": "rule",
-            "rule": "violation :- val(P, length, A), val(P - 1, length, B), A - B < 20, B - A < 20."
-          },
-          {
-            "type": "rule",
-            "rule": [
-              "violation :- val(P, length, A), val(P - 1, length, B), val(P - 2, length, C), A > B, B > C.",
-              "violation :- val(P, length, A), val(P - 1, length, B), val(P - 2, length, C), A < B, B < C."
-            ]
-          },
-          {
-            "type": "rule",
-            "rule": [
-              "seenShort(P) :- val(P, length, _), val(Q, length, S), S <= 30, Q < P.",
-              "violation :- val(P, length, L), L >= 70, not seenShort(P)."
-            ]
+            "type": "startsWith",
+            "parameter": "length",
+            "value": 40
           }
         ]
       }

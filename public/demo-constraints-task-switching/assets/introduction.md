@@ -9,8 +9,8 @@ Respond as quickly and accurately as you can.
 
 ### How the trial order is constrained
 
-Switch costs are measured by comparing trials where the task changes with trials where it repeats, so the order is built to keep that comparison fair:
+Switch costs are measured by comparing trials where the task changes with trials where it repeats, so the order is built to keep both kinds of trial common:
 
 - `maxConsecutive`: the same task appears at most **3 trials in a row**.
-- A `rule` with two **counts**: the number of task switches and task repeats differ by **at most one**. Helper predicates `switch(P)` and `repeat(P)` define the two kinds of transition.
-- A `rule` comparing two parameters at once: the **same colored shape never appears twice in a row**, which would make repeats easier for reasons unrelated to the task.
+
+Two shorter blocks follow, which show the `minConsecutive` and `exactConsecutive` constraints.
