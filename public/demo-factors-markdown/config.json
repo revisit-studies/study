@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Markdown Templating with Factors",
+    "title": "Minimal Factors Demo with Markdown Templating",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
@@ -16,6 +16,7 @@
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-factors-markdown/assets/introduction.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
@@ -25,11 +26,17 @@
   "baseComponents": {
     "factorTemplate": {
       "type": "markdown",
-      "path": "test-markdown-factors/assets/factor-template.md",
+      "path": "demo-factors-markdown/assets/factor-template.md",
       "response": []
     }
   },
-  "components": {},
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-factors-markdown/assets/introduction.md",
+      "response": []
+    }
+  },
   "factors": {
     "animal": [
       "cat",
@@ -50,6 +57,7 @@
   "sequence": {
     "order": "fixed",
     "components": [
+      "introduction",
       {
         "type": "factor",
         "id": "markdownFactorTrials",

@@ -1,13 +1,13 @@
 {
   "$schema": "../../src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Stroop Test in HTML with Factors",
+    "title": "Factors Demo: Stroop Test with Markdown",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
     ],
     "date": "2026-08-20",
-    "description": "An HTML Stroop test that crosses five color words with two congruence levels to generate 10 trials. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) and [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/) in the docs.",
+    "description": "A Markdown Stroop test with 25 word/ink-color pairs from a five-level color factor and font size assigned between participants. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",
@@ -16,7 +16,7 @@
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
-    "helpTextPath": "demo-stroop-html-factors/assets/introduction.md",
+    "helpTextPath": "demo-factors-markdown-stroop/assets/introduction.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
@@ -31,25 +31,26 @@
       "BLUE",
       "BLACK"
     ],
-    "congruence": [
-      "neutral",
-      "incongruent"
+    "fontSize": [
+      "24px",
+      "48px"
     ],
     "stroopConditions": {
       "action": "cross",
       "factors": [
         "color",
-        "congruence"
+        "color"
+      ],
+      "as": [
+        "word",
+        "inkColor"
       ]
     }
   },
   "baseComponents": {
     "stroopTrial": {
-      "type": "website",
-      "path": "demo-stroop-html-factors/assets/trial.html",
-      "style": {
-        "height": "80px"
-      },
+      "type": "markdown",
+      "path": "demo-factors-markdown-stroop/assets/trial.md",
       "nextButtonLocation": "belowStimulus",
       "response": [
         {
@@ -87,23 +88,32 @@
           "location": "belowStimulus",
           "required": true
         }
+      ],
+      "correctAnswer": [
+        {
+          "id": "response",
+          "answer": "{{inkColor}}"
+        }
       ]
     }
   },
   "components": {
     "introduction": {
       "type": "markdown",
-      "path": "demo-stroop-html-factors/assets/introduction.md",
+      "path": "demo-factors-markdown-stroop/assets/introduction.md",
       "response": []
     }
   },
+  "betweenSubjects": [
+    "fontSize"
+  ],
   "sequence": {
     "order": "fixed",
     "components": [
       "introduction",
       {
         "type": "factor",
-        "id": "stroopTrials",
+        "id": "t",
         "factor": "stroopConditions",
         "components": "stroopTrial",
         "order": "random"

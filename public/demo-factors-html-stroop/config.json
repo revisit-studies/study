@@ -1,13 +1,13 @@
 {
   "$schema": "../../src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Stroop Test with Factors",
+    "title": "Factors Demo: Stroop Test in HTML",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
     ],
     "date": "2026-08-20",
-    "description": "A Markdown Stroop test with 25 word/ink-color pairs from a five-level color factor and font size assigned between participants. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
+    "description": "An HTML Stroop test that crosses five color words with two congruence levels to generate 10 trials. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) and [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",
@@ -16,7 +16,7 @@
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
-    "helpTextPath": "demo-stroop-factors/assets/introduction.md",
+    "helpTextPath": "demo-factors-html-stroop/assets/introduction.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
@@ -31,26 +31,25 @@
       "BLUE",
       "BLACK"
     ],
-    "fontSize": [
-      "24px",
-      "48px"
+    "congruence": [
+      "neutral",
+      "incongruent"
     ],
     "stroopConditions": {
       "action": "cross",
       "factors": [
         "color",
-        "color"
-      ],
-      "as": [
-        "word",
-        "inkColor"
+        "congruence"
       ]
     }
   },
   "baseComponents": {
     "stroopTrial": {
-      "type": "markdown",
-      "path": "demo-stroop-factors/assets/trial.md",
+      "type": "website",
+      "path": "demo-factors-html-stroop/assets/trial.html",
+      "style": {
+        "height": "80px"
+      },
       "nextButtonLocation": "belowStimulus",
       "response": [
         {
@@ -88,32 +87,23 @@
           "location": "belowStimulus",
           "required": true
         }
-      ],
-      "correctAnswer": [
-        {
-          "id": "response",
-          "answer": "{{inkColor}}"
-        }
       ]
     }
   },
   "components": {
     "introduction": {
       "type": "markdown",
-      "path": "demo-stroop-factors/assets/introduction.md",
+      "path": "demo-factors-html-stroop/assets/introduction.md",
       "response": []
     }
   },
-  "betweenSubjects": [
-    "fontSize"
-  ],
   "sequence": {
     "order": "fixed",
     "components": [
       "introduction",
       {
         "type": "factor",
-        "id": "t",
+        "id": "stroopTrials",
         "factor": "stroopConditions",
         "components": "stroopTrial",
         "order": "random"
