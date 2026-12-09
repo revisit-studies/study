@@ -65,6 +65,7 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __REVISIT_BUILD_VERSION__: JSON.stringify(getBuildVersion(process.cwd(), {
         includeBaseRelease: process.env.REVISIT_MAIN_BUILD === 'true',
+        pullRequestHead: process.env.REVISIT_PR_HEAD_SHA,
       })),
     },
     plugins: [
