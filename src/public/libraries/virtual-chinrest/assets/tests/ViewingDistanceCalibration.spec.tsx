@@ -1,3 +1,4 @@
+import type { ContextType } from 'react';
 import {
   act, cleanup, fireEvent, render, screen,
 } from '@testing-library/react';
@@ -9,6 +10,7 @@ import type { ConfigureTrrackOptions } from '@trrack/core';
 import ViewingDistanceCalibration from '../ViewingDistanceCalibration';
 import { makeStoredAnswer } from '../../../../../tests/utils';
 import { useManagedTrrack } from '../../../../../store/hooks/useRevisitTrrack';
+import { RecordingContext } from '../../../../../store/hooks/useRecording';
 import type { TrrackedProvenance, StoreState } from '../../../../../store/types';
 
 const mocks = vi.hoisted(() => ({ raf: undefined as FrameRequestCallback | undefined }));
@@ -27,8 +29,18 @@ function mount(provenance?: TrrackedProvenance) {
     getGraph = () => trrack.graph.backend as TrrackedProvenance;
     return trrack;
   }
-  const view = render(<MantineProvider><ViewingDistanceCalibration parameters={{ blindspotAngle: 13.5 }} globalVariables={{}} registerGlobalStoreUpdater={vi.fn()} answers={{}} setAnswer={vi.fn()} useTrrack={useTrrack as never} /></MantineProvider>);
-  return { ...view, report, getGraph: () => getGraph() };
+  const renderTrial = (isMicrophoneBlocked: boolean) => (
+    <MantineProvider>
+      <RecordingContext.Provider value={{ isMicrophoneBlocked } as ContextType<typeof RecordingContext>}>
+        <ViewingDistanceCalibration parameters={{ blindspotAngle: 13.5 }} globalVariables={{}} registerGlobalStoreUpdater={vi.fn()} answers={{}} setAnswer={vi.fn()} useTrrack={useTrrack as never} />
+        {isMicrophoneBlocked && <button type="button">Try again</button>}
+      </RecordingContext.Provider>
+    </MantineProvider>
+  );
+  const view = render(renderTrial(false));
+  return {
+    ...view, report, getGraph: () => getGraph(), setMicrophoneBlocked: (blocked: boolean) => view.rerender(renderTrial(blocked)),
+  };
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 beforeEach(() => {
@@ -69,4 +81,32 @@ test('returning to a partially completed calibration keeps the next measurement 
   fireEvent.keyDown(window, { code: 'Space' });
   act(() => mocks.raf!(200));
   expect(screen.getByTestId('blindspot-ball').style.left).toBe('738px');
+});
+
+test('interrupting a measurement releases Space for microphone recovery and preserves completed measurements', () => {
+  const { setMicrophoneBlocked } = mount();
+  const ball = screen.getByTestId('blindspot-ball');
+
+  fireEvent.keyDown(window, { code: 'Space' });
+  act(() => mocks.raf!(100));
+  fireEvent.keyDown(window, { code: 'Space' });
+  fireEvent.keyDown(window, { code: 'Space' });
+  act(() => mocks.raf!(200));
+  expect(ball.style.left).toBe('738px');
+
+  setMicrophoneBlocked(true);
+  const retry = screen.getByRole('button', { name: 'Try again' });
+  retry.focus();
+  expect(fireEvent.keyDown(retry, { key: ' ', code: 'Space' })).toBe(true);
+  expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
+  expect(cancelAnimationFrame).toHaveBeenCalled();
+  expect(ball.style.left).toBe('740px');
+  expect(screen.getByText(/Remaining measurements:/).textContent).toContain('4');
+
+  setMicrophoneBlocked(false);
+  fireEvent.keyDown(window, { code: 'Space' });
+  act(() => mocks.raf!(300));
+  expect(ball.style.left).toBe('738px');
+  fireEvent.keyDown(window, { code: 'Space' });
+  expect(screen.getByText(/Remaining measurements:/).textContent).toContain('3');
 });

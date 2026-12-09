@@ -137,6 +137,19 @@ describe('RecordingAudioWaveform', () => {
     expect(container.querySelector('canvas')).not.toBeNull();
   });
 
+  test('stops a microphone stream that arrives after unmount', async () => {
+    const stop = vi.fn();
+    let grant!: (stream: unknown) => void;
+    mockGetUserMedia.mockReturnValueOnce(new Promise((resolve) => { grant = resolve; }));
+    const { unmount } = render(<RecordingAudioWaveform />);
+    unmount();
+
+    await act(async () => { grant({ getTracks: () => [{ stop }] }); });
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(AudioContext).not.toHaveBeenCalled();
+  });
+
   test('does not call getUserMedia when data collection is disabled', async () => {
     mockModes = { ...mockModes, dataCollectionEnabled: false };
     await act(async () => {

@@ -1,6 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
 } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { useStudyConfig } from './useStudyConfig';
 import { useCurrentComponent, useCurrentIdentifier } from '../../routes/utils';
@@ -20,6 +21,24 @@ import type { EntireScreenVerification } from '../types';
 
 const SCREEN_PERMISSION_COMPONENT = '$screen-recording.components.screenRecordingPermission';
 const WEBCAM_PERMISSION_COMPONENT = '$webcam-recording.components.webcamRecordingPermission';
+const MICROPHONE_DENIED = 'Microphone permission denied';
+const MICROPHONE_BLOCKED = 'Your browser blocked the microphone. Click the icon next to the address bar, allow the microphone for this site, then click Try again.';
+const MICROPHONE_STILL_BLOCKED = 'Your microphone is still blocked. Allow it from the icon next to the address bar, then click Try again.';
+const MICROPHONE_NOT_FOUND = 'No microphone was found. Connect a microphone, then click Try again.';
+const MICROPHONE_UNAVAILABLE = 'Your microphone could not be started. Close other apps that might be using it, then click Try again.';
+const MICROPHONE_DISCONNECTED = 'Your microphone disconnected. Reconnect it, then click Try again.';
+
+type CaptureMedium = 'screen' | 'webcam';
+
+/** Explains a failed audio-only microphone start so the participant knows how to fix it. */
+function getMicrophoneErrorMessage(error: unknown, previous: string | null) {
+  const name = error instanceof DOMException ? error.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return previous === MICROPHONE_BLOCKED || previous === MICROPHONE_STILL_BLOCKED ? MICROPHONE_STILL_BLOCKED : MICROPHONE_BLOCKED;
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return MICROPHONE_NOT_FOUND;
+  return MICROPHONE_UNAVAILABLE;
+}
 
 function stopMediaTracks(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => {
@@ -48,7 +67,13 @@ export function useRecording() {
 
   const recordVideoRef = useRef<HTMLVideoElement>(null);
   const webcamVideoRef = useRef<HTMLVideoElement>(null);
-  const [screenRecordingError, setRecordingError] = useState<string | null>(null);
+  const [screenRecordingError, setScreenRecordingError] = useState<string | null>(null);
+  const [captureErrorMedium, setCaptureErrorMedium] = useState<CaptureMedium | null>(null);
+  const setRecordingError = useCallback((error: string | null, medium: CaptureMedium = 'screen') => {
+    setScreenRecordingError(error);
+    setCaptureErrorMedium(error ? medium : null);
+  }, []);
+  const [isAudioRequestPending, setIsAudioRequestPending] = useState(false);
   const [audioRecordingError, setAudioRecordingError] = useState<string | null>(null);
   const [isScreenRecording, setIsScreenRecording] = useState(false);
   const [isAudioRecording, setIsAudioRecording] = useState(false);
@@ -58,6 +83,8 @@ export function useRecording() {
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
   const [entireScreenConfirmation, setEntireScreenConfirmation] = useState<'pending' | 'participant-confirmed' | null>(null);
   const [isAudioCapturing, setIsAudioCapturing] = useState(false);
+  // Audio-only studies request the microphone per trial, so remember a successful grant between trials.
+  const [audioOnlyMicrophoneGranted, setAudioOnlyMicrophoneGranted] = useState(false);
   const [isWebcamCapturing, setIsWebcamCapturing] = useState(false);
   const [isMediaCapturing, setIsMediaCapturing] = useState(false);
   const [isRejected, setIsRejected] = useState(false);
@@ -76,6 +103,7 @@ export function useRecording() {
   const isStoppingCapture = useRef(false);
   const captureAttempt = useRef(0);
   const audioCaptureAttempt = useRef(0);
+  const audioRecordingVisit = useRef<{ trialName: string; savedSegments: number } | null>(null);
   const isStartingCapture = useRef(false);
   const isMounted = useRef(true);
 
@@ -318,6 +346,7 @@ export function useRecording() {
     attachSaveHandler,
     getEntireScreenVerification,
     requireEntireScreen,
+    setRecordingError,
     currentComponentHasAudioRecording,
     currentComponentHasClickToRecord,
     currentComponentHasScreenRecording,
@@ -342,6 +371,7 @@ export function useRecording() {
 
   const stopAudioRecording = useCallback(() => {
     audioCaptureAttempt.current += 1;
+    setIsAudioRequestPending(false);
     setIsScreenRecording(false);
     setScreenWithAudioRecording(false);
     setIsAudioRecording(false);
@@ -385,27 +415,30 @@ export function useRecording() {
     }
     audioCaptureAttempt.current += 1;
     const attempt = audioCaptureAttempt.current;
+    const isCurrentAttempt = () => !completedRef.current && isMounted.current && attempt === audioCaptureAttempt.current;
+    // Keep acquired streams local until recording starts, so any failure can release them.
+    let stream: MediaStream | null = null;
+    let analysisStream: MediaStream | null = null;
+    setIsAudioRequestPending(true);
 
     navigator.mediaDevices.getUserMedia({
       audio: true,
     }).then((s) => {
-      if (completedRef.current || !isMounted.current || attempt !== audioCaptureAttempt.current) {
+      stream = s;
+      if (!isCurrentAttempt()) {
         stopMediaTracks(s);
         return;
       }
-      audioMediaStream.current = s;
       const analysisTrack = s.getAudioTracks()[0]?.clone();
-      if (analysisTrack) {
-        analysisAudioStream.current = new MediaStream([analysisTrack]);
-        setAnalysisStreamReady(true);
-      }
+      analysisStream = analysisTrack ? new MediaStream([analysisTrack]) : null;
 
       s.getAudioTracks().forEach((track) => {
         track.enabled = !currentComponentHasClickToRecord;
       });
 
       const recorder = new MediaRecorder(s);
-      audioMediaRecorder.current = recorder;
+      const activeVisit = audioRecordingVisit.current;
+      const visit = activeVisit?.trialName === trialName ? activeVisit : { trialName, savedSegments: 0 };
 
       let chunks: Blob[] = [];
 
@@ -420,54 +453,95 @@ export function useRecording() {
       });
 
       recorder.addEventListener('stop', () => {
+        if (chunks.length === 0) return;
         const { mimeType } = recorder;
         const blob = new Blob(chunks, { type: mimeType });
-        storageEngine?.saveAudioRecording(blob, trialName).catch((error) => {
+        visit.savedSegments += 1;
+        // Give the first nonempty segment the existing playback key.
+        const recordingKey = visit.savedSegments === 1 ? trialName : `${trialName}__audio_segment_${visit.savedSegments}_${uuidv4()}`;
+        storageEngine?.saveAudioRecording(blob, recordingKey).catch((error) => {
           console.error('Error saving audio recording:', error);
         });
       });
 
+      // Unplugging or revoking the microphone ends its track. Stopping a visit does not, because track.stop() fires no event.
+      const handleLostMicrophone = () => {
+        if (attempt !== audioCaptureAttempt.current) return;
+        stopAudioRecording();
+        setAudioRecordingError(MICROPHONE_DISCONNECTED);
+      };
+      s.getAudioTracks().forEach((track) => track.addEventListener('ended', handleLostMicrophone));
+      recorder.addEventListener('error', handleLostMicrophone);
+
       recorder.start();
+      audioRecordingVisit.current = visit;
+      audioMediaStream.current = s;
+      analysisAudioStream.current = analysisStream;
+      setAnalysisStreamReady(!!analysisStream);
+      audioMediaRecorder.current = recorder;
       setAudioRecordingError(null);
+      setAudioOnlyMicrophoneGranted(true);
       setIsAudioRecording(true);
     }).catch((err) => {
-      if (completedRef.current || !isMounted.current || attempt !== audioCaptureAttempt.current) return;
+      stopMediaTracks(stream);
+      stopMediaTracks(analysisStream);
+      if (!isCurrentAttempt()) return;
       console.error('Error accessing microphone:', err);
-      setAudioRecordingError('Microphone permission denied');
+      setAudioRecordingError((previous) => getMicrophoneErrorMessage(err, previous));
+      setAudioOnlyMicrophoneGranted(false);
       setIsAudioRecording(false);
+    }).finally(() => {
+      if (attempt === audioCaptureAttempt.current) setIsAudioRequestPending(false);
     });
-  }, [currentComponentHasClickToRecord, dataCollectionEnabled, storageEngine]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, stopAudioRecording, storageEngine]);
 
-  // For study with just audio recording
-  useEffect(() => {
-    if (startupInteractionBlocked || completed || !studyConfig || studyHasScreenRecording || studyHasWebcamRecording || !studyHasAudioRecording || !storageEngine || (status && status.endTime > 0 && !studyConfig.globalVariables) || isAnalysis) {
-      return undefined;
+  const isAudioOnlyStudy = studyHasAudioRecording && !studyHasScreenRecording && !studyHasWebcamRecording;
+  // Terminal routes and unresolved dynamic blocks can inherit recordAudio without being trials.
+  const pageRecordsAudio = currentComponentHasAudioRecording && currentComponent !== 'end' && !currentComponent.startsWith('__');
+  const canRecordAudioVisit = isAudioOnlyStudy && pageRecordsAudio && !!assetIdentifier && !!storageEngine
+    && (!status || status.endTime <= 0 || studyConfig.globalVariables !== undefined)
+    && !startupInteractionBlocked && !isAnalysis && !completed && dataCollectionEnabled;
+  const requiresAudioRecording = canRecordAudioVisit && !developmentModeEnabled;
+  const isMicrophoneBlocked = requiresAudioRecording && !!audioRecordingError;
+  const isWaitingForAudioRecording = requiresAudioRecording && !isAudioRecording;
+
+  // Task deadlines use an active clock. Persisted timestamps still use wall time.
+  const taskClock = useRef<{ identifier: string; pausedAt?: number; pausedMs: number }>({ identifier, pausedMs: 0 });
+  useLayoutEffect(() => {
+    if (taskClock.current.identifier !== identifier) {
+      taskClock.current = { identifier, pausedMs: 0 };
     }
-
-    // Always stop recording when navigating to a trial without audio recording
-    if (!currentComponentHasAudioRecording && audioMediaRecorder.current) {
-      stopAudioRecording();
-      currentTrialName.current = null;
-      return undefined;
+    const clock = taskClock.current;
+    if (isWaitingForAudioRecording) {
+      clock.pausedAt ??= Date.now();
+    } else if (clock.pausedAt !== undefined) {
+      clock.pausedMs += Date.now() - clock.pausedAt;
+      clock.pausedAt = undefined;
     }
+  }, [identifier, isWaitingForAudioRecording]);
 
-    if (audioMediaRecorder.current) {
-      stopAudioRecording();
-      currentTrialName.current = null;
-    }
+  const getTaskTime = useCallback(() => {
+    const clock = taskClock.current;
+    return clock.identifier === identifier ? (clock.pausedAt ?? Date.now()) - clock.pausedMs : Date.now();
+  }, [identifier]);
 
-    if (assetIdentifier && currentComponent !== 'end' && currentTrialName.current !== identifier && (currentComponentHasAudioRecording)) {
-      currentTrialName.current = identifier;
+  const retryAudioRecording = useCallback(() => {
+    if (isMicrophoneBlocked && !isAudioRequestPending && assetIdentifier) {
       startAudioRecording(assetIdentifier);
-      return () => {
-        stopAudioRecording();
-        currentTrialName.current = null;
-      };
     }
-    return undefined;
+  }, [assetIdentifier, isAudioRequestPending, isMicrophoneBlocked, startAudioRecording]);
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, completed]);
+  // A microphone error belongs to the visit that hit it.
+  useEffect(() => {
+    if (isAudioOnlyStudy) setAudioRecordingError(null);
+  }, [identifier, isAudioOnlyStudy]);
+
+  useEffect(() => {
+    if (!canRecordAudioVisit || !assetIdentifier) return undefined;
+
+    startAudioRecording(assetIdentifier);
+    return stopAudioRecording;
+  }, [assetIdentifier, canRecordAudioVisit, startAudioRecording, stopAudioRecording]);
 
   // For studies with screen or webcam recording.
   useEffect(() => {
@@ -517,6 +591,8 @@ export function useRecording() {
     let webcamStream: MediaStream | null = null;
     let micStream: MediaStream | null = null;
     let needsEntireScreenConfirmation = false;
+    let microphoneDenied = false;
+    let requestedMedium: CaptureMedium = 'screen';
 
     const isCurrentAttempt = () => !completedRef.current && isMounted.current && captureAttempt.current === attempt;
     const hasLiveTracks = (stream: MediaStream | null) => !!stream
@@ -580,6 +656,7 @@ export function useRecording() {
       }
       screenMediaStream.current = screenStream;
 
+      requestedMedium = 'webcam';
       webcamStream = includeWebcam ? await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: false,
@@ -599,7 +676,8 @@ export function useRecording() {
           });
         } catch (err) {
           console.error('Error accessing microphone:', err);
-          setAudioRecordingError('Microphone permission denied');
+          microphoneDenied = true;
+          if (isCurrentAttempt()) setAudioRecordingError(MICROPHONE_DENIED);
           throw err;
         }
       }
@@ -638,10 +716,14 @@ export function useRecording() {
       setIsRejected(false);
     } catch (err) {
       console.error('Error accessing recording media:', err);
-      if (isCurrentAttempt()) {
-        setRecordingError('Recording permission denied');
-      }
+      // A canceled attempt only releases its own streams; it must not stop or blame a newer capture.
+      const isCurrent = isCurrentAttempt();
       stopAcquiredStreams();
+      if (!isCurrent) return;
+      // The microphone error already explains a microphone failure.
+      if (!microphoneDenied) {
+        setRecordingError('Recording permission denied', requestedMedium);
+      }
       stopScreenCapture();
     } finally {
       if (captureAttempt.current === attempt) {
@@ -649,7 +731,7 @@ export function useRecording() {
       }
       document.title = pageTitle;
     }
-  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, stopScreenCapture]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, setRecordingError, stopScreenCapture]);
 
   useEffect(() => {
     const video = recordVideoRef.current;
@@ -765,7 +847,7 @@ export function useRecording() {
     studyHasScreenRecording,
     studyHasAudioRecording,
     studyHasWebcamRecording,
-    currentComponentHasAudioRecording,
+    currentComponentHasAudioRecording: pageRecordsAudio,
     currentComponentHasWebcamRecording,
     isMuted,
     setIsMuted,
@@ -775,6 +857,7 @@ export function useRecording() {
     isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
     isScreenPermission,
     hasActiveScreenCapture,
+    isScreenShareBlocked: requiresScreenCapture && !isScreenPermission && !hasActiveScreenCapture(),
     hasVisitRecording,
     getVisitEntireScreenVerification,
     entireScreenConfirmationPending,
@@ -785,6 +868,7 @@ export function useRecording() {
     startScreenRecording,
     stopScreenRecording,
     screenRecordingError,
+    captureErrorMedium,
     audioRecordingError,
     isScreenRecording,
     isAudioRecording,
@@ -793,6 +877,13 @@ export function useRecording() {
     isAudioCapturing,
     isWebcamCapturing,
     isMediaCapturing,
+    isMicrophonePermissionGranted: isAudioCapturing || audioOnlyMicrophoneGranted,
+    isMicrophoneBlocked,
+    // Submission waits until a required audio-only recording has started.
+    isWaitingForAudioRecording,
+    getTaskTime,
+    isAudioRequestPending,
+    retryAudioRecording,
     combinedMediaRecorder: currentMediaRecorder,
     audioMediaStream,
     screenWithAudioRecording,
@@ -804,7 +895,7 @@ export function useRecording() {
       ? 'denied'
       : isAudioRecording
         ? 'recording'
-        : currentComponentHasAudioRecording
+        : pageRecordsAudio
           ? 'pending'
           : 'idle',
   };

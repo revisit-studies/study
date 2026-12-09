@@ -47,6 +47,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
     studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording, getVisitEntireScreenVerification,
+    isWaitingForAudioRecording, getTaskTime = Date.now,
   } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
@@ -104,17 +105,19 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const startTime = useMemo(() => Date.now(), [funcIndex, currentStep]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const taskStartTime = useMemo(() => getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
   const windowEvents = useWindowEvents();
   const getNextStepTiming = useCallback(() => {
-    const elapsed = Date.now() - startTime;
+    const elapsed = getTaskTime() - taskStartTime;
     const enableAfter = resolvedComponentConfig?.nextButtonEnableTime ?? studyConfig.uiConfig?.nextButtonEnableTime ?? 0;
     const disableAfter = resolvedComponentConfig?.nextButtonDisableTime ?? studyConfig.uiConfig?.nextButtonDisableTime;
     return {
       eligible: elapsed >= enableAfter && (disableAfter === undefined || elapsed <= disableAfter),
       retryAfterMs: elapsed < enableAfter ? enableAfter - elapsed : undefined,
     };
-  }, [resolvedComponentConfig, startTime, studyConfig]);
+  }, [getTaskTime, resolvedComponentConfig, studyConfig, taskStartTime]);
 
   const goToNextStep = useCallback(async (collectData = true, enforceTimeRestrictions = studyConfig.globalVariables !== undefined) => {
     const usesGlobalStore = studyConfig.globalVariables !== undefined;
@@ -124,7 +127,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     const route = window.location.href;
     if (startupInteractionBlocked) return;
     try {
-      if (isNextDisabled || isScreenShareBlocked()) {
+      if (isNextDisabled || isScreenShareBlocked() || isWaitingForAudioRecording) {
         return;
       }
       if (collectData && enforceTimeRestrictions) {
@@ -461,10 +464,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
-    isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked(),
+    isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked() || !!isWaitingForAudioRecording,
     goToNextStep,
     getNextStepTiming,
   };

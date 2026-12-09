@@ -517,6 +517,8 @@ export abstract class StorageEngine {
 
   private pendingAssetOperations = new Set<Promise<unknown>>();
 
+  private audioWriteChains = new Map<string, Promise<unknown>>();
+
   private failedAssetUploads = new Map<string, Error>();
 
   private failedAssetRetryOperations = new Map<string, AssetRetryOperation>();
@@ -1167,21 +1169,33 @@ export abstract class StorageEngine {
 
   private trackAssetOperation<T>(assetKey: string, operation: () => Promise<T>) {
     this.noteAssetUploadActivity();
-    this.clearAssetUploadError(assetKey);
-    this.failedAssetRetryOperations.delete(assetKey);
+    // Microphone recovery can save multiple takes to one audio asset. Commit them in recording order.
+    const isAudio = assetKey.startsWith('audio/');
+    const previousWrite = isAudio ? this.audioWriteChains.get(assetKey) : undefined;
+    const start = () => {
+      this.clearAssetUploadError(assetKey);
+      this.failedAssetRetryOperations.delete(assetKey);
+      return operation();
+    };
 
-    const operationPromise = operation()
+    const operationPromise = (previousWrite ? previousWrite.then(start, start) : start())
       .catch((error) => {
         const normalizedError = normalizeError(error);
-        this.recordAssetUploadError(assetKey, normalizedError);
-        this.failedAssetRetryOperations.set(assetKey, operation);
+        if (!isAudio || this.audioWriteChains.get(assetKey) === operationPromise) {
+          this.recordAssetUploadError(assetKey, normalizedError);
+          this.failedAssetRetryOperations.set(assetKey, operation);
+        }
         throw normalizedError;
       })
       .finally(() => {
+        if (isAudio && this.audioWriteChains.get(assetKey) === operationPromise) {
+          this.audioWriteChains.delete(assetKey);
+        }
         this.pendingAssetOperations.delete(operationPromise);
         this.noteAssetUploadActivity();
       });
 
+    if (isAudio) this.audioWriteChains.set(assetKey, operationPromise);
     this.pendingAssetOperations.add(operationPromise);
 
     return operationPromise;
@@ -2904,11 +2918,15 @@ export abstract class StorageEngine {
     blob: Blob,
     taskName: string,
   ) {
+    const { studyId, currentParticipantId } = this;
     return this.trackAssetOperation(`audio/${taskName}`, async () => {
-      if (this.studyId === undefined) {
+      if (studyId === undefined) {
         throw new Error('Study ID is not set');
       }
-      const modes = await this.getModes(this.studyId);
+      const modes = await this.getModes(studyId);
+      if (this.studyId !== studyId || this.currentParticipantId !== currentParticipantId) {
+        throw new Error('The participant session changed before audio could be uploaded.');
+      }
       if (!modes.dataCollectionEnabled) {
         throw new Error('Data collection is disabled for this study');
       }
@@ -3013,6 +3031,7 @@ export abstract class StorageEngine {
     this.participantDataWriteError = null;
     this.pendingAssetUploads.clear();
     this.pendingAssetOperations.clear();
+    this.audioWriteChains.clear();
     this.failedAssetUploads.clear();
     this.failedAssetRetryOperations.clear();
     this.globalStorePendingTrials.clear();
