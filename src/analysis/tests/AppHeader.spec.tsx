@@ -5,6 +5,7 @@ import {
 import { ElementType, ReactNode } from 'react';
 import { matchPath } from 'react-router';
 import { cleanup, fireEvent, render } from '@testing-library/react';
+import appVersion from '../../../VERSION?raw';
 import { AppHeader } from '../interface/AppHeader';
 
 let mockPathname = '/analysis/stats/my-study';
@@ -128,19 +129,10 @@ describe('AppHeader', () => {
     expect(html).toContain('Go to Study');
   });
 
-  test('does not crash when a loaded config has no schema', () => {
-    const html = renderToStaticMarkup(
-      <AppHeader studyIds={['my-study']} studyConfigs={{ 'my-study': {} }} />,
-    );
-    expect(html).toContain('ReVISit Analytics Platform');
-  });
-
-  test('places the version, which appears only once configs load, before the header controls so they do not move', () => {
+  test('shows the build version before the header controls even without loaded study configs', () => {
     mockPathname = '/';
-    const { getByText, getByRole } = render(
-      <AppHeader studyIds={['my-study']} studyConfigs={{ 'my-study': { $schema: 'https://example.com/study/v3.0.0/src/parser/StudyConfigSchema.json' } }} />,
-    );
-    const version = getByText('reVISit v3.0.0');
+    const { getByText, getByRole } = render(<AppHeader studyIds={['my-study']} />);
+    const version = getByText(`reVISit v${appVersion.trim()}`);
     const toggle = getByRole('button', { name: 'Switch to dark mode' });
     // eslint-disable-next-line no-bitwise
     expect(version.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
