@@ -9,13 +9,10 @@ import {
 import {
   IconListCheck, IconSettings, IconMoon, IconSun,
 } from '@tabler/icons-react';
-import appVersion from '../../../VERSION?raw';
 import { PREFIX } from '../../utils/Prefix';
 import { getRevisitWordmarkUrl } from '../../utils/studyLogo';
 import { useAppColorMode } from '../../components/AppThemeProvider';
 import { useLandingPreferences } from '../../utils/landingPreferences';
-
-const versionLabel = `reVISit v${appVersion.trim()}`;
 
 export function AppHeader({
   studyIds,
@@ -77,7 +74,7 @@ export function AppHeader({
             justify="flex-end"
             direction="row"
           >
-            <Text c="dimmed" size="sm" mr="sm">{versionLabel}</Text>
+            <Text c="dimmed" size="sm" mr="sm">{`reVISit ${__REVISIT_BUILD_VERSION__}`}</Text>
             {inAnalysis && (
               <>
                 <Select

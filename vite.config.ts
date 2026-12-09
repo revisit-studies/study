@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { coverageConfigDefaults } from 'vitest/config';
 
+import { getBuildVersion } from './scripts/build-version.mjs';
 import { watchFormat } from './scripts/watch-format.mjs';
 
 type HtmlTag = { tag: string; attrs: Record<string, string | boolean>; injectTo: 'head-prepend' };
@@ -61,6 +62,9 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base,
+    define: {
+      __REVISIT_BUILD_VERSION__: JSON.stringify(getBuildVersion(process.cwd())),
+    },
     plugins: [
       react({ devTarget: 'es2022' }),
       {

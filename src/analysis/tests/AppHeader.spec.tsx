@@ -5,7 +5,6 @@ import {
 import { ElementType, ReactNode } from 'react';
 import { matchPath } from 'react-router';
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import appVersion from '../../../VERSION?raw';
 import { AppHeader } from '../interface/AppHeader';
 
 let mockPathname = '/analysis/stats/my-study';
@@ -132,7 +131,7 @@ describe('AppHeader', () => {
   test('shows the build version before the header controls even without loaded study configs', () => {
     mockPathname = '/';
     const { getByText, getByRole } = render(<AppHeader studyIds={['my-study']} />);
-    const version = getByText(`reVISit v${appVersion.trim()}`);
+    const version = getByText(`reVISit ${__REVISIT_BUILD_VERSION__}`);
     const toggle = getByRole('button', { name: 'Switch to dark mode' });
     // eslint-disable-next-line no-bitwise
     expect(version.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

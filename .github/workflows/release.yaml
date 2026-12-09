@@ -21,9 +21,8 @@ jobs:
         with:
           token: ${{ secrets.PAT }}
 
-      - name: Set the app version and update release links
+      - name: Run make-release.sh to modify version numbers across the repo
         run: |
-          printf '%s\n' "${RELEASE_TAG#v}" > VERSION
           find src public -type f -exec env LANG=C sed -i -E "s/githubusercontent\.com\/re[Vv][Ii][Ss]it-studies\/study\/.*\/src/githubusercontent.com\/revisit-studies\/study\/${RELEASE_TAG}\/src/g" {} +
           find src public -type f -exec env LANG=C sed -i -E "s/github.com\/re[Vv][Ii][Ss]it-studies\/study\/tree\/v[^\/]*\/([^\s]*)/github.com\/revisit-studies\/study\/tree\/${RELEASE_TAG}\/\1/g" {} +
 
