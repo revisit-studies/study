@@ -1415,11 +1415,9 @@ export abstract class StorageEngine {
     return this._runWithLock(ADMISSION_POLICY_LOCK_KEY, async () => {
       if (!this.studyId) throw new Error('Study ID is not set');
       const currentConfigHash = await this._getCurrentConfigHash();
-      const storedConfig = currentConfigHash === configHash
-        ? await this._getFromStorage(`configs/${configHash}`, 'config') : null;
       // Another session may have activated this config while we waited for the
       // lock. Modes read before that are stale, so still report a change.
-      if (storedConfig && Object.keys(storedConfig).length > 0) return true;
+      if (currentConfigHash === configHash && await this._storageObjectExists(`configs/${configHash}`, 'config')) return true;
       const keys = getConfigConditionKeys(config);
       await this.validateStageConditions(this.studyId, keys);
       await this._pushToStorage(`configs/${configHash}`, 'config', config);
@@ -1836,18 +1834,16 @@ export abstract class StorageEngine {
     let autoTimeoutEnabled = false;
     let participantCreated = false;
     const initializeParticipant = async (): Promise<ParticipantData> => {
-      // Atomic engines start their reservation from the participant's current
-      // assignment. Read it alongside the participant record, which it does not
-      // depend on, so both cost one round trip. Both reads happen under this
-      // lock, and the reservation transaction rereads the assignment before it
-      // writes. A found record makes this read unnecessary, so its failure
+      // The reservation starts from the participant's current assignment. Read
+      // it alongside the participant record, which it does not depend on, so
+      // both cost one round trip. Both reads happen under this lock, and atomic
+      // engines reread the assignment in their reservation transaction before
+      // writing. A found record makes this read unnecessary, so its failure
       // only matters if the reservation uses it.
-      const assignmentRead = this.hasAtomicSequenceReservation
-        ? this._getSequenceAssignment(this.currentParticipantId!).then(
-          (assignment) => ({ assignment }),
-          (error: unknown) => ({ error }),
-        )
-        : undefined;
+      const assignmentRead = this.prepareParticipantReservation(this.currentParticipantId!).then(
+        (assignment) => ({ assignment }),
+        (error: unknown) => ({ error }),
+      );
       // Another session may have completed initialization while this session waited
       // for the lock, so always read the participant record again inside it.
       let existingParticipant = await this._getFromStorage(
@@ -1866,10 +1862,9 @@ export abstract class StorageEngine {
       // record when both its participant write and its own cleanup failed. Release
       // it before counting, so the participant's abandoned slot cannot keep them
       // out of the stage, and the retry below assigns them afresh.
-      // Only the capacity precheck below needs it. Atomic engines skip that
-      // check and read the assignment inside their reservation instead.
-      const existingReservation = this.hasAtomicSequenceReservation
-        ? undefined : await this.prepareParticipantReservation(this.currentParticipantId!);
+      const assignmentResult = await assignmentRead;
+      if ('error' in assignmentResult) throw assignmentResult.error;
+      const existingReservation = assignmentResult.assignment;
 
       // Engines without atomic reservation must recheck policy under their
       // admission lock. Atomic engines re-read modes inside the reservation
@@ -1897,12 +1892,10 @@ export abstract class StorageEngine {
       const participantConfigHash = await hash(JSON.stringify(config));
       const parsedConditions = parseConditionParam(searchParams.condition);
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
-      const assignmentResult = await assignmentRead;
-      if (assignmentResult && 'error' in assignmentResult) throw assignmentResult.error;
       let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
       try {
         sequence = await this._getSequence(conditions, {
-          modes, stageData, sequenceArray: bootstrapData?.sequenceArray, existingAssignment: assignmentResult?.assignment,
+          modes, stageData, sequenceArray: bootstrapData?.sequenceArray, existingAssignment: existingReservation,
         }, config, participantConfigHash);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
@@ -1940,7 +1933,9 @@ export abstract class StorageEngine {
           if (!await this.confirmParticipantReservation(participantData, sequence.reservationToken)) {
             throw new Error('The participant reservation changed while joining. Please reload.');
           }
-          participantCreated = true;
+          // A completed assignment can be reused when its participant record is
+          // missing. That participant was not created by this load.
+          participantCreated = !existingReservation || existingReservation.completed === null;
         } else {
           await this.cacheParticipantDataSnapshot(participantData, this.currentParticipantId);
         }
