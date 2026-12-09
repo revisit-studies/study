@@ -127,6 +127,7 @@ jobs:
       pull-requests: write
     if: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
     env:
+      REVISIT_PR_NUMBER: ${{ github.event.pull_request.number }}
       REVISIT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
     steps:

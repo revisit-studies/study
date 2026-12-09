@@ -13,7 +13,7 @@ function stableTags(root, ...args) {
   return (gitOutput(root, 'tag', ...args) ?? '').split('\n').filter((tag) => releaseTagPattern.test(tag));
 }
 
-export function getBuildVersion(root, { includeBaseRelease = false, pullRequestHead = '' } = {}) {
+export function getBuildVersion(root, { includeBaseRelease = false, pullRequestNumber = '', pullRequestHead = '' } = {}) {
   // A source archive unpacked inside another repo must not inherit its version.
   if (!existsSync(join(root, '.git'))) return 'unversioned';
 
@@ -21,8 +21,8 @@ export function getBuildVersion(root, { includeBaseRelease = false, pullRequestH
   const status = gitOutput(root, 'status', '--porcelain', '--untracked-files=normal');
   if (!commit || status === null) return 'unversioned';
   if (status) return `build (${commit}, modified)`;
-  if (/^[a-f0-9]{40}$/.test(pullRequestHead)) {
-    return `PR ${pullRequestHead.slice(0, 7)} (build ${commit})`;
+  if (/^[1-9][0-9]*$/.test(pullRequestNumber) && /^[a-f0-9]{40}$/.test(pullRequestHead)) {
+    return `PR #${pullRequestNumber} (${pullRequestHead.slice(0, 7)}, build ${commit})`;
   }
 
   const exactTags = stableTags(root, '--points-at', 'HEAD');

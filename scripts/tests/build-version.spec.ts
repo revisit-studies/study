@@ -55,7 +55,7 @@ test('chooses the most recent stable tag on the first-parent history', () => {
   expect(getBuildVersion(root, { includeBaseRelease: true })).toBe(`v3.0.1 (${git('rev-parse', '--short=7', 'HEAD')})`);
 });
 
-test('shows the PR head separately from the merge commit that was built', () => {
+test('starts the preview label with the PR number and includes both commits', () => {
   git('switch', '-c', 'feature');
   git('commit', '--allow-empty', '-m', 'Feature');
   const pullRequestHead = git('rev-parse', 'HEAD');
@@ -63,7 +63,8 @@ test('shows the PR head separately from the merge commit that was built', () => 
   git('merge', '--no-ff', '-m', 'Preview merge', 'feature');
   const commit = git('rev-parse', '--short=7', 'HEAD');
 
-  expect(getBuildVersion(root, { pullRequestHead })).toBe(`PR ${pullRequestHead.slice(0, 7)} (build ${commit})`);
+  expect(getBuildVersion(root, { pullRequestNumber: '1600', pullRequestHead }))
+    .toBe(`PR #1600 (${pullRequestHead.slice(0, 7)}, build ${commit})`);
 });
 
 test('uses the commit ID for production when there is no stable tag', () => {
