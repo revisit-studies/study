@@ -25,7 +25,7 @@ const [text, setText] = useStudyState({ responseId: 'response', initialState: ''
 
 A saved empty value is an answer, not a reason to use defaults. External editors may pass `onRestore(state)` to either overload to apply the initial state before interaction; the callback may return a cleanup function. Suppress editor change events while applying restored state. The callback is a mount-time initialization, not a replacement for the editor's ordinary editing logic.
 
-A component with no state can call `useStatelessStudyComponent()` from the same module. This does not waive resuming an existing provenance graph. Registration states that the component implements restoration; it cannot prove that arbitrary custom code actually renders the returned state correctly. Test return-and-edit behavior.
+`useStudyState` cannot prove that custom code actually renders the restored state correctly. Test return-and-edit behavior.
 
 ## Websites, HTML, and Svelte
 
