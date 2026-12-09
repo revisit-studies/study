@@ -22,7 +22,6 @@ import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
-import { AnalysisFooter } from './interface/AnalysisFooter';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { useCurrentComponent } from '../routes/utils';
@@ -36,9 +35,9 @@ import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
 import { handleBeforeUnload, shouldConfirmTabClose } from '../utils/closeTabConfirmation';
 import { useStorageEngine } from '../storage/storageEngineHooks';
-import {
-  buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
-} from '../utils/pdfExport';
+import { isDeferredModuleLoadError, loadPdfExport } from '../utils/deferredModules';
+import { DeferredBoundary, DeferredLoader } from './DeferredBoundary';
+import { LazyAnalysisFooter } from './deferredComponents';
 import { hideNotification, showNotification } from '../utils/notifications';
 import { PdfExportMenuItem } from './interface/PdfExportMenuItem';
 import { getStudyLogoUrl } from '../utils/studyLogo';
@@ -273,8 +272,30 @@ export function StepRenderer() {
       return;
     }
 
+    // Claim the export before loading the module so repeated clicks cannot start a second one.
+    exportInProgressRef.current = true;
+    let pdfExport: Awaited<ReturnType<typeof loadPdfExport>>;
+    try {
+      pdfExport = await loadPdfExport();
+    } catch (error) {
+      exportInProgressRef.current = false;
+      console.error('Failed to load PDF export', error);
+      showNotification({
+        title: 'PDF export failed',
+        message: isDeferredModuleLoadError(error)
+          ? 'PDF export could not be downloaded. This can happen after the site is updated. Reload the page and try again.'
+          : 'The current study page could not be exported. Please try again.',
+        color: 'red',
+      });
+      return;
+    }
+
+    const {
+      buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
+    } = pdfExport;
     const unsupportedReason = getPdfExportUnsupportedReason(exportRoot);
     if (unsupportedReason) {
+      exportInProgressRef.current = false;
       showNotification({
         title: 'PDF export unavailable',
         message: unsupportedReason,
@@ -283,7 +304,6 @@ export function StepRenderer() {
       return;
     }
 
-    exportInProgressRef.current = true;
     setIsExportingPdf(true);
     const notificationId = showNotification({
       title: 'Preparing PDF',
@@ -507,7 +527,13 @@ export function StepRenderer() {
             </Flex>
             {asideOpen && <AppAside />}
             {!startupInteractionBlocked && isAnalysis && (
-            <AnalysisFooter setHasAudio={setHasAudio} key={currentComponent} />
+            <DeferredBoundary
+              key={currentComponent}
+              fallback={<AppShell.Footer zIndex={101}><DeferredLoader /></AppShell.Footer>}
+              renderError={(error) => <AppShell.Footer zIndex={101}>{error}</AppShell.Footer>}
+            >
+              <LazyAnalysisFooter setHasAudio={setHasAudio} />
+            </DeferredBoundary>
             )}
           </AppShell>
         </ReplayContext.Provider>

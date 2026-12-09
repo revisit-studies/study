@@ -1,10 +1,12 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { GLOBAL_STORE_TASK } from '../store/globalStoreProvenance';
 import { getGlobalStoreHistory } from '../store/globalStoreHistory';
 import { StorageEngine } from '../storage/engines/types';
 import { StudyConfig } from '../parser/types';
 import { getLegacyStoredAnswerProvenance } from '../store/provenance';
 import type { StoredAnswer } from '../store/types';
+import { isDeferredModuleLoadError, loadJsZip } from './deferredModules';
+import { showNotification } from './notifications';
 
 type DownloadAnswer = Pick<StoredAnswer, 'endTime' | 'startTime' | 'componentName' | 'trialOrder'>
   & Partial<Pick<StoredAnswer, 'identifier' | 'assetIdentifier'>>;
@@ -128,6 +130,23 @@ export async function handleTaskRecordings({
   }));
 }
 
+// JSZip is only downloaded when someone requests a zip.
+async function createZip(): Promise<JSZip> {
+  try {
+    const { default: ZipConstructor } = await loadJsZip();
+    return new ZipConstructor();
+  } catch (error) {
+    if (isDeferredModuleLoadError(error)) {
+      showNotification({
+        title: 'Download failed',
+        message: 'The zip download code could not be downloaded. This can happen after the site is updated. Reload the page and try again.',
+        color: 'red',
+      });
+    }
+    throw error;
+  }
+}
+
 async function loadAssetToZip(zip: JSZip, fileName: string, assetUrl: string | null) {
   if (assetUrl) {
     const asset = await fetch(assetUrl);
@@ -161,7 +180,7 @@ async function downloadParticipantsProvenance({
   zip?: JSZip;
   answer?: StoredAnswer;
 }) {
-  const provenanceZip = zip || new JSZip();
+  const provenanceZip = zip || await createZip();
 
   try {
     const legacyProvenance = answer ? getLegacyStoredAnswerProvenance(answer) : null;
@@ -195,7 +214,7 @@ async function downloadParticipantsAudio({
   namePrefix: string;
   zip?: JSZip;
 }) {
-  const audioZip = zip || new JSZip();
+  const audioZip = zip || await createZip();
 
   try {
     const audioUrl = await storageEngine.getAudioUrl(identifier, participantId);
@@ -238,7 +257,7 @@ export async function downloadParticipantsAudioZip({
   fileName?: string | null;
 }) {
   const namePrefix = fileName || studyId;
-  const zip = new JSZip();
+  const zip = await createZip();
 
   const audioPromises = participants.map(async (participant) => {
     const entries = await getParticipantRecordingEntries(storageEngine, participant);
@@ -272,7 +291,7 @@ async function downloadParticipantsRecordings({
   includeWebcam: boolean;
   zip?: JSZip;
 }) {
-  const recordingsZip = zip || new JSZip();
+  const recordingsZip = zip || await createZip();
   const recordingTypes: RecordingType[] = [
     ...(includeScreen ? ['screenRecording' as const] : []),
     ...(includeWebcam ? ['webcamRecording' as const] : []),
@@ -316,7 +335,7 @@ export async function downloadParticipantsRecordingsZip({
   fileName?: string | null;
 }) {
   const namePrefix = fileName || studyId;
-  const zip = new JSZip();
+  const zip = await createZip();
 
   const recordingPromises = participants.map(async (participant) => {
     const entries = await getParticipantRecordingEntries(storageEngine, participant);
@@ -348,7 +367,7 @@ export async function downloadParticipantsProvenanceZip({
   fileName?: string | null;
 }) {
   const namePrefix = fileName || studyId;
-  const zip = new JSZip();
+  const zip = await createZip();
 
   const provenancePromises = participants.map(async (participant) => {
     const globalProvenance = await storageEngine.getProvenance(GLOBAL_STORE_TASK, participant.participantId);
@@ -408,7 +427,7 @@ export async function downloadConfigFilesZip({
   configs: Array<{ hash: string; config: StudyConfig }>;
   hashes: string[];
 }) {
-  const zip = new JSZip();
+  const zip = await createZip();
 
   hashes.forEach((hash) => {
     const configFile = configs.find((config) => config.hash === hash);

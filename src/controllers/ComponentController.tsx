@@ -30,9 +30,8 @@ import { TrainingFailed } from '../components/TrainingFailed';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { TimedOut } from '../components/TimedOut';
 import { findBlockForStep } from '../utils/getSequenceFlatMap';
-import { VegaController, VegaProvState } from './VegaController';
+import type { VegaProvState } from './VegaController';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
-import { VideoController } from './VideoController';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { ScreenRecordingReplay } from '../components/screenRecording/ScreenRecordingReplay';
@@ -43,6 +42,8 @@ import { compileTemplate } from '../utils/handlebars';
 import { generateStimulusErrorMessage } from '../components/response/stimulusErrors';
 import { getStimulusProvenanceState, getStimulusShowErrorsFromState } from '../components/response/stimulusProvenance';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
+import { DeferredBoundary } from '../components/DeferredBoundary';
+import { LazyVegaController, LazyVideoController } from '../components/deferredComponents';
 
 // current active stimuli presented to the user
 export function ComponentController() {
@@ -325,8 +326,16 @@ export function ComponentController() {
             {currentConfig.type === 'website' && <IframeController currentConfig={currentConfig} provState={stimulusProvState} answers={answers} />}
             {currentConfig.type === 'image' && <ImageController currentConfig={currentConfig} />}
             {currentConfig.type === 'react-component' && <ReactComponentController currentConfig={currentConfig} provState={stimulusProvState} answers={answers} />}
-            {currentConfig.type === 'vega' && <VegaController currentConfig={currentConfig} provState={stimulusProvState as VegaProvState} />}
-            {currentConfig.type === 'video' && <VideoController currentConfig={currentConfig} />}
+            {currentConfig.type === 'vega' && (
+              <DeferredBoundary>
+                <LazyVegaController currentConfig={currentConfig} provState={stimulusProvState as VegaProvState} />
+              </DeferredBoundary>
+            )}
+            {currentConfig.type === 'video' && (
+              <DeferredBoundary>
+                <LazyVideoController currentConfig={currentConfig} />
+              </DeferredBoundary>
+            )}
           </>
         </Suspense>
         {hasStimulusIssue && (
