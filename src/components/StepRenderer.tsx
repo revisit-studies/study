@@ -35,7 +35,7 @@ import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
 import { handleBeforeUnload, shouldConfirmTabClose } from '../utils/closeTabConfirmation';
 import { useStorageEngine } from '../storage/storageEngineHooks';
-import { loadPdfExport } from '../utils/deferredModules';
+import { DeferredModuleLoadError, loadPdfExport } from '../utils/deferredModules';
 import { DeferredBoundary } from './DeferredBoundary';
 import { LazyAnalysisFooter } from './deferredComponents';
 import { hideNotification, showNotification } from '../utils/notifications';
@@ -272,49 +272,36 @@ export function StepRenderer() {
       return;
     }
 
-    // Claim the export before loading the module so repeated clicks cannot start a second one.
+    // Lock the page before loading the export code, so the participant cannot change pages
+    // (or start a second export) while it downloads.
     exportInProgressRef.current = true;
-    let pdfExport: Awaited<ReturnType<typeof loadPdfExport>>;
-    try {
-      pdfExport = await loadPdfExport();
-    } catch (error) {
-      exportInProgressRef.current = false;
-      console.error('Failed to load PDF export', error);
-      showNotification({
-        title: 'PDF export failed',
-        message: 'PDF export could not be downloaded. Reload the page and try again.',
-        color: 'red',
-      });
-      return;
-    }
-
-    const {
-      buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
-    } = pdfExport;
-    const unsupportedReason = getPdfExportUnsupportedReason(exportRoot);
-    if (unsupportedReason) {
-      exportInProgressRef.current = false;
-      showNotification({
-        title: 'PDF export unavailable',
-        message: unsupportedReason,
-        color: 'red',
-      });
-      return;
-    }
-
     setIsExportingPdf(true);
-    const notificationId = showNotification({
-      title: 'Preparing PDF',
-      message: 'Your download will begin when the PDF is ready.',
-      animated: false,
-      autoClose: false,
-    });
     const wasInert = exportRoot.inert === true;
     const previousAriaBusy = exportRoot.getAttribute('aria-busy');
     exportRoot.inert = true;
     exportRoot.setAttribute('aria-busy', 'true');
+    let notificationId: string | undefined;
 
     try {
+      const {
+        buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
+      } = await loadPdfExport();
+      const unsupportedReason = getPdfExportUnsupportedReason(exportRoot);
+      if (unsupportedReason) {
+        showNotification({
+          title: 'PDF export unavailable',
+          message: unsupportedReason,
+          color: 'red',
+        });
+        return;
+      }
+
+      notificationId = showNotification({
+        title: 'Preparing PDF',
+        message: 'Your download will begin when the PDF is ready.',
+        animated: false,
+        autoClose: false,
+      });
       await waitForNextPaint();
       await saveElementAsPdf(exportRoot, buildPdfFilename(currentComponent));
       hideNotification(notificationId);
@@ -325,10 +312,12 @@ export function StepRenderer() {
       });
     } catch (error) {
       console.error('Failed to export study page as PDF', error);
-      hideNotification(notificationId);
+      if (notificationId) hideNotification(notificationId);
       showNotification({
         title: 'PDF export failed',
-        message: 'The current study page could not be exported. Please try again.',
+        message: error instanceof DeferredModuleLoadError
+          ? 'PDF export could not be downloaded. Reload the page and try again.'
+          : 'The current study page could not be exported. Please try again.',
         color: 'red',
       });
     } finally {

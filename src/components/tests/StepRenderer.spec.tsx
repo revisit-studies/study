@@ -38,6 +38,7 @@ const pdfExportMocks = vi.hoisted(() => ({
   showNotification: vi.fn((_notification: unknown) => 'notification-id'),
   waitForNextPaint: vi.fn((): Promise<void> => Promise.resolve()),
   loadFailure: null as unknown,
+  loadGate: null as Promise<void> | null,
 }));
 let mockShowTitleBar = true;
 let mockShowStudyBrowser = false;
@@ -252,9 +253,11 @@ vi.mock('../../utils/deferredModules', async (importOriginal) => {
   const actual = await importOriginal<typeof DeferredModules>();
   return {
     ...actual,
-    loadPdfExport: () => (pdfExportMocks.loadFailure
-      ? Promise.reject(pdfExportMocks.loadFailure)
-      : actual.loadPdfExport()),
+    loadPdfExport: async () => {
+      await pdfExportMocks.loadGate;
+      if (pdfExportMocks.loadFailure) throw pdfExportMocks.loadFailure;
+      return actual.loadPdfExport();
+    },
   };
 });
 
@@ -331,6 +334,7 @@ describe('StepRenderer', () => {
     pdfExportMocks.showNotification.mockClear();
     pdfExportMocks.waitForNextPaint.mockReset().mockResolvedValue(undefined);
     pdfExportMocks.loadFailure = null;
+    pdfExportMocks.loadGate = null;
     mockShowTitleBar = true;
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
@@ -602,6 +606,23 @@ describe('StepRenderer', () => {
     await act(async () => finishExport?.());
     await waitFor(() => expect(exportRoot?.getAttribute('aria-busy')).toBeNull());
     expect(exportRoot?.inert).toBe(false);
+  });
+
+  test('locks the study page while the PDF export code downloads', async () => {
+    let finishLoading: (() => void) | undefined;
+    pdfExportMocks.loadGate = new Promise((resolve) => { finishLoading = resolve; });
+    const { getByRole, container } = await act(async () => render(<StepRenderer />));
+    const exportRoot = container.querySelector<HTMLElement>('[data-pdf-export-root]');
+
+    getByRole('button', { name: 'Export PDF' }).click();
+
+    await waitFor(() => expect(exportRoot?.inert).toBe(true));
+    expect(exportRoot?.getAttribute('aria-busy')).toBe('true');
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+
+    await act(async () => finishLoading?.());
+    await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledOnce());
+    await waitFor(() => expect(exportRoot?.inert).toBe(false));
   });
 
   test('offers PDF export when the title bar is hidden', async () => {

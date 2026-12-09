@@ -43,7 +43,14 @@ import { generateStimulusErrorMessage } from '../components/response/stimulusErr
 import { getStimulusProvenanceState, getStimulusShowErrorsFromState } from '../components/response/stimulusProvenance';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
 import { DeferredBoundary } from '../components/DeferredBoundary';
-import { LazyVegaController, LazyVideoController } from '../components/deferredComponents';
+import { LazyVegaController, LazyVideoController, preloadStimulusControllers } from '../components/deferredComponents';
+import { useAssetStatus } from '../store/hooks/useAssetStatus';
+
+// Keeps Next disabled while a stimulus's code downloads.
+function StimulusCodeLoader() {
+  useAssetStatus('loading');
+  return <Center p="md"><Loader aria-label="Loading" /></Center>;
+}
 
 // current active stimuli presented to the user
 export function ComponentController() {
@@ -59,6 +66,10 @@ export function ComponentController() {
   const studyId = useStudyId();
 
   const stepConfig = studyConfig.components[currentComponent];
+
+  useEffect(() => {
+    preloadStimulusControllers(new Set([...Object.values(studyConfig.components), ...Object.values(studyConfig.baseComponents ?? {})].map((component) => component.type)));
+  }, [studyConfig]);
   const { storageEngine, configuredStorageEngine } = useStorageEngine();
 
   const answers = useStoreSelector((store) => store.answers);
@@ -327,12 +338,12 @@ export function ComponentController() {
             {currentConfig.type === 'image' && <ImageController currentConfig={currentConfig} />}
             {currentConfig.type === 'react-component' && <ReactComponentController currentConfig={currentConfig} provState={stimulusProvState} answers={answers} />}
             {currentConfig.type === 'vega' && (
-              <DeferredBoundary>
+              <DeferredBoundary fallback={<StimulusCodeLoader />}>
                 <LazyVegaController currentConfig={currentConfig} provState={stimulusProvState as VegaProvState} />
               </DeferredBoundary>
             )}
             {currentConfig.type === 'video' && (
-              <DeferredBoundary>
+              <DeferredBoundary fallback={<StimulusCodeLoader />}>
                 <LazyVideoController currentConfig={currentConfig} />
               </DeferredBoundary>
             )}

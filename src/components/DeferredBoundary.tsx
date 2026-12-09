@@ -5,7 +5,7 @@ import { DeferredModuleLoadError } from '../utils/deferredModules';
 
 /**
  * Renders a component from `deferredComponents.ts`: a loader while its chunk downloads, and the
- * startup error screen (with Reload) if the download fails. Other errors go to the parent boundary.
+ * startup error screen (with Reload) over the whole page if the download fails. Other errors go to the parent boundary.
  */
 export class DeferredBoundary extends Component<{ children: ReactNode; fallback?: ReactNode }, { error: unknown }> {
   constructor(props: { children: ReactNode; fallback?: ReactNode }) {
@@ -21,7 +21,16 @@ export class DeferredBoundary extends Component<{ children: ReactNode; fallback?
     const { error } = this.state;
     if (error) {
       if (!(error instanceof DeferredModuleLoadError)) throw error;
-      return <StartupErrorScreen error={error} />;
+      // Cover the whole page: the boundary may sit in a small slot such as a stimulus, and the
+      // participant must not continue past content that failed to load.
+      return (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 1000, overflow: 'auto', background: 'var(--mantine-color-body)',
+        }}
+        >
+          <StartupErrorScreen error={error} />
+        </div>
+      );
     }
 
     return (

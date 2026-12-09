@@ -12,7 +12,7 @@ test('loads a study from a YAML config', async ({ page }) => {
   await page.goto('/demo-yaml');
 
   await expect(page.getByText(/example study to show how to use YAML/i)).toBeVisible();
-  expect(yamlParserRequests.length).toBeGreaterThan(0);
+  await expect.poll(() => yamlParserRequests.length).toBeGreaterThan(0);
 
   await nextClick(page);
   await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();

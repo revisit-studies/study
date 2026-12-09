@@ -35,5 +35,5 @@ test('downloads selected study configs as a zip, loading the zip code on demand'
   const zip = await readFile(zipPath);
   // Zip local file header signature.
   expect(zip.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
-  expect(zipModuleRequests.length).toBeGreaterThan(0);
+  await expect.poll(() => zipModuleRequests.length).toBeGreaterThan(0);
 });
