@@ -75,14 +75,18 @@ type LoadResult = {
 const FIREBASE_HOSTS = /(firestore|firebasestorage|identitytoolkit|securetoken|firebaseappcheck|content-firebaseappcheck)\.googleapis\.com/;
 
 async function measureLoad(page: Page, scenario: Scenario, run: number, navigate: () => Promise<unknown>): Promise<LoadResult> {
-  const requests: Request[] = [];
+  let requests: Request[] = [];
   let readyMs = 0;
-  const bytes: Promise<number>[] = [];
+  const bytes = new Map<Request, Promise<number>>();
   const onRequest = (request: Request) => {
-    if (FIREBASE_HOSTS.test(request.url())) requests.push(request);
+    // Count only the measured page's requests. A link click starts from a page
+    // whose own Firebase requests may still be going out, so drop anything
+    // seen before the new page's navigation.
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) requests = [];
+    else if (FIREBASE_HOSTS.test(request.url())) requests.push(request);
   };
   const onFinished = (request: Request) => {
-    if (FIREBASE_HOSTS.test(request.url())) bytes.push(request.sizes().then((sizes) => sizes.responseBodySize).catch(() => 0));
+    if (FIREBASE_HOSTS.test(request.url())) bytes.set(request, request.sizes().then((sizes) => sizes.responseBodySize).catch(() => 0));
   };
   page.on('request', onRequest);
   page.on('requestfinished', onFinished);
@@ -119,7 +123,7 @@ async function measureLoad(page: Page, scenario: Scenario, run: number, navigate
     firebaseRequests: requests.length,
     firestoreRequests: urls.filter((url) => url.includes('firestore.googleapis.com')).length,
     storageRequests: urls.filter((url) => url.includes('firebasestorage.googleapis.com')).length,
-    firebaseKb: Math.round((await Promise.all(bytes)).reduce((total, size) => total + size, 0) / 1024),
+    firebaseKb: Math.round((await Promise.all(requests.map((request) => bytes.get(request) ?? 0))).reduce((total, size) => total + size, 0) / 1024),
   };
 }
 
