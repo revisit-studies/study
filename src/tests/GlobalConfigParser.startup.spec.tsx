@@ -35,7 +35,7 @@ vi.mock('../storage/initialize', () => ({
   selectStudyStorageEngine: vi.fn(),
 }));
 
-vi.mock('../parser/parser', () => ({ parseGlobalConfig: vi.fn(), parseStudyConfig: vi.fn() }));
+vi.mock('../parser/parser', () => ({ parseGlobalConfig: vi.fn(), parseStudyConfig: vi.fn(), warmStudyConfigValidator: vi.fn() }));
 vi.mock('../utils/fetchConfig', () => ({
   getStudyConfig: vi.fn(),
   fetchStudyConfigs: vi.fn(),
@@ -286,7 +286,7 @@ describe('config-first study startup', () => {
     const dynamic = kind !== 'older-config';
     const restoredConfig = dynamic ? {
       ...config,
-      sequence: { order: 'fixed' as const, components: [{ id: 'adaptive', order: 'dynamic' as const, functionPath: 'unused.ts' }] },
+      sequence: { order: 'fixed' as const, components: [{ id: 'adaptive', order: 'dynamic' as const, functionPath: 'test-step-logic/func.ts' }] },
     } : config;
     const restoredSequence: Sequence = dynamic
       ? { ...sequence, components: ['adaptive', 'end'] }

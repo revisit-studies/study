@@ -1,8 +1,8 @@
 import {
-  Button, Center, Code, Image, Paper, Stack, Text, Title,
+  Button, Center, Code, Image, Paper, Stack, Text, Title, useComputedColorScheme,
 } from '@mantine/core';
 import { useEffect, useRef } from 'react';
-import { PREFIX } from '../utils/Prefix';
+import { getRevisitWordmarkUrl } from '../utils/studyLogo';
 
 export function getStartupErrorDetails(error: unknown) {
   if (error instanceof Error) {
@@ -24,6 +24,7 @@ export function StartupErrorScreen({
   actionLabel?: string;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const colorMode = useComputedColorScheme('light');
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -42,7 +43,7 @@ export function StartupErrorScreen({
       >
         <Stack align="center" gap="md">
           <Image
-            src={`${PREFIX}revisitAssets/revisitLogoSquare.svg`}
+            src={getRevisitWordmarkUrl(colorMode)}
             alt=""
             aria-hidden="true"
             w={64}

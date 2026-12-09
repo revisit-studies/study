@@ -70,26 +70,26 @@ const USER_AGENTS: Record<Transport, string> = {
 // they still complete.
 const BUDGETS: Record<string, Record<Transport, Budget>> = {
   'new participant': {
-    longPolling: { ms: 2633, requests: 30, downloadedKb: 29 },
-    streaming: { ms: 2033, requests: 30, downloadedKb: 29 },
+    longPolling: { ms: 2029, requests: 30, downloadedKb: 30 },
+    streaming: { ms: 1629, requests: 30, downloadedKb: 30 },
   },
   'returning participant in the same browser': {
-    longPolling: { ms: 1027, requests: 7, downloadedKb: 28 },
-    streaming: { ms: 727, requests: 7, downloadedKb: 28 },
+    longPolling: { ms: 927, requests: 6, downloadedKb: 29 },
+    streaming: { ms: 527, requests: 6, downloadedKb: 29 },
   },
   'returning participant in a new browser': {
-    longPolling: { ms: 1128, requests: 8, downloadedKb: 29 },
-    streaming: { ms: 828, requests: 8, downloadedKb: 29 },
+    longPolling: { ms: 1028, requests: 8, downloadedKb: 29 },
+    streaming: { ms: 728, requests: 8, downloadedKb: 29 },
   },
   'first participant after the config changes': {
-    longPolling: { ms: 4746, requests: 50, downloadedKb: 6 },
-    streaming: { ms: 3746, requests: 50, downloadedKb: 6 },
+    longPolling: { ms: 4141, requests: 54, downloadedKb: 6 },
+    streaming: { ms: 3341, requests: 54, downloadedKb: 6 },
   },
   // Contended transactions back off with seeded jitter, as the SDK does, so
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
-    longPolling: { ms: 10525, requests: 444, downloadedKb: 314 },
-    streaming: { ms: 9925, requests: 444, downloadedKb: 314 },
+    longPolling: { ms: 6839, requests: 420, downloadedKb: 312 },
+    streaming: { ms: 6439, requests: 420, downloadedKb: 312 },
   },
 };
 
@@ -299,10 +299,15 @@ describe.each(['longPolling', 'streaming'] as const)('study load budgets (%s)', 
     await runOnSimulatedNetwork(() => engine._runWithLock('relock', async () => {}));
     // @ts-expect-error Exercise the provider's actual distributed lock.
     const second = await runOnSimulatedNetwork(() => engine._runWithLock('relock', async () => {}));
-    // The first release (get and commit), then this acquire. Finding the old
-    // lease instead would add a 100ms backoff and another acquire attempt.
-    expect(second.calls.map((call) => call.kind)).toEqual(['transaction.get', 'transaction.commit', 'transaction.get', 'transaction.commit']);
-    expect(second.elapsedMs).toBeLessThan(5 * ROUND_TRIP_MS);
+    // The first release (get and commit), then this acquire, then its expiry
+    // write for older clients, each once. Finding the old lease instead would
+    // add a 100ms backoff and another acquire attempt, and a release racing an
+    // expiry write would conflict and back off for about a second.
+    expect(second.calls.map((call) => call.kind)).toEqual([
+      'transaction.get', 'transaction.commit', 'transaction.get', 'transaction.commit', 'transaction.get', 'transaction.commit',
+    ]);
+    expect(transactionStats.retries).toBe(0);
+    expect(second.elapsedMs).toBeLessThan(7 * ROUND_TRIP_MS);
   });
 
   test('finishing the study leaves no lock for a redirect to strand', async () => {

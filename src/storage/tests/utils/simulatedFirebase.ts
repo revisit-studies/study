@@ -359,6 +359,11 @@ export function createFirestoreMock() {
       await network('firestore.getDoc', ref._path, channelRoundTrips(ref), sizeOf(simulation.firestoreData[ref._path]));
       return snapshotOf(ref);
     }),
+    // The simulation has no local cache, so a server read costs the same.
+    getDocFromServer: vi.fn(async (ref: Ref) => {
+      await network('firestore.getDoc', ref._path, channelRoundTrips(ref), sizeOf(simulation.firestoreData[ref._path]));
+      return snapshotOf(ref);
+    }),
     getDocs: vi.fn(getDocs),
     getDocsFromServer: vi.fn(getDocs),
     getCountFromServer: vi.fn(async (ref: Ref) => {

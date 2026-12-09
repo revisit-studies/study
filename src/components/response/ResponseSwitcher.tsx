@@ -1,6 +1,6 @@
 import { Box, Checkbox, Divider } from '@mantine/core';
 import { useSearchParams } from 'react-router';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { GetInputPropsReturnType } from '@mantine/form/lib/types';
 import {
   CustomResponse, IndividualComponent, JsonValue, MatrixResponse, Response, SliderResponse, StoredAnswer,
@@ -23,6 +23,7 @@ import { MatrixInput } from './MatrixInput';
 import { ButtonsInput } from './ButtonsInput';
 import classes from './css/Checkbox.module.css';
 import './css/default-form.css';
+import { RecordingContext } from '../../store/hooks/useRecording';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { useStoreSelector } from '../../store/store';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
@@ -49,6 +50,7 @@ export function ResponseSwitcher({
   form,
   storedAnswer,
   answerFinalized,
+  buttonSelectionMade,
   index,
   config,
   dontKnowCheckbox,
@@ -65,6 +67,7 @@ export function ResponseSwitcher({
   form: GetInputPropsReturnType;
   storedAnswer?: StoredAnswer['answer'];
   answerFinalized?: boolean;
+  buttonSelectionMade?: boolean;
   index: number;
   config: IndividualComponent;
   dontKnowCheckbox?: GetInputPropsReturnType;
@@ -79,6 +82,7 @@ export function ResponseSwitcher({
 }) {
   const studyConfig = useStudyConfig();
   const isAnalysis = useIsAnalysis();
+  const isReadOnlyScreenVisit = useContext(RecordingContext)?.isReadOnlyScreenVisit;
 
   const sequence = useStoreSelector((state) => state.sequence);
   const flatSequence = useMemo(() => getSequenceFlatMap(sequence), [sequence]);
@@ -88,11 +92,14 @@ export function ResponseSwitcher({
 
   const completed = useStoreSelector((state) => state.completed);
   const usesStandaloneDontKnow = usesStandaloneDontKnowField(response);
+  const buttonResponseLocked = response.type === 'buttons'
+    && response.allowResponseChange === false
+    && buttonSelectionMade;
 
-  const finalStoredAnswer = isAnalysis || answerFinalized || completed ? storedAnswer : undefined;
+  const finalStoredAnswer = isAnalysis || answerFinalized || completed || isReadOnlyScreenVisit ? storedAnswer : undefined;
 
   // Don't update if we're in analysis mode
-  const ans = useMemo(() => (isAnalysis || (Object.keys(finalStoredAnswer || {}).length > 0 && !nextConfig?.previousButton) || completed ? { value: finalStoredAnswer?.[response.id], readOnly: true } : form) || { value: undefined }, [isAnalysis, finalStoredAnswer, response.id, form, nextConfig?.previousButton, completed]);
+  const ans = useMemo(() => (isAnalysis || isReadOnlyScreenVisit || (Object.keys(finalStoredAnswer || {}).length > 0 && !nextConfig?.previousButton) || completed ? { value: finalStoredAnswer?.[response.id], readOnly: true } : form) || { value: undefined }, [isAnalysis, isReadOnlyScreenVisit, finalStoredAnswer, response.id, form, nextConfig?.previousButton, completed]);
   const dontKnowValue = usesStandaloneDontKnow
     ? ((Object.keys(finalStoredAnswer || {}).length > 0 ? { checked: finalStoredAnswer![`${response.id}-dontKnow`] } : dontKnowCheckbox) || { checked: undefined })
     : { checked: undefined };
@@ -107,8 +114,7 @@ export function ResponseSwitcher({
   useFetchStylesheet(response.stylesheetPath);
 
   const isStateDisabled = useMemo(() => {
-    // Always disable if participant is completed
-    if (completed) {
+    if (completed || isReadOnlyScreenVisit) {
       return true;
     }
 
@@ -141,7 +147,7 @@ export function ResponseSwitcher({
       return inputDisabled || !!responseParam;
     }
     return inputDisabled;
-  }, [completed, currentStep, flatSequence, response.paramCapture, inputDisabled, sequence.components, nextConfig?.previousButton, searchParams]);
+  }, [completed, isReadOnlyScreenVisit, currentStep, flatSequence, response.paramCapture, inputDisabled, sequence.components, nextConfig?.previousButton, searchParams]);
   const isDisabled = isStateDisabled || isDelayedDisabled;
 
   const fieldInitialValue = useMemo(() => {
@@ -440,6 +446,8 @@ export function ResponseSwitcher({
         response={withTemplatedFields(response)}
         disabled={isDisabled || dontKnowChecked}
         answer={ans as { value: string }}
+        previousAnswer={storedAnswer}
+        responseLocked={buttonResponseLocked}
         error={responseError}
         index={index}
         enumerateQuestions={enumerateQuestions}
@@ -462,12 +470,15 @@ export function ResponseSwitcher({
       {usesStandaloneDontKnow && (
       <Checkbox
         mt="xs"
-        disabled={isDisabled}
+        disabled={isDisabled || buttonResponseLocked}
         label="I don't know"
         classNames={{ input: classes.fixDisabled, label: classes.fixDisabledLabel, icon: classes.fixDisabledIcon }}
         {...dontKnowCheckbox}
         checked={dontKnowValue.checked}
-        onChange={(event) => { dontKnowCheckbox?.onChange(event.currentTarget.checked); form.onChange(fieldInitialValue); }}
+        onChange={(event) => {
+          dontKnowCheckbox?.onChange(event.currentTarget.checked);
+          form.onChange(fieldInitialValue);
+        }}
       />
       )}
       {(response.type === 'divider' || responseDividers) && <Divider mt="xl" mb="xs" />}

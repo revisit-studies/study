@@ -35,6 +35,7 @@ import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
+import { ensureStudyConfigModules, preloadStudyConfigModules } from '../utils/studyModules';
 import type { AlertModalState, ParticipantMetadata } from '../store/types';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
@@ -498,29 +499,42 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       const initialColorMode = activeConfig.uiConfig.colorMode === 'userPreference'
         ? initialSystemColorMode : activeConfig.uiConfig.colorMode ?? 'light';
       try {
+        // Download the study's code while the storage engine starts up. It is
+        // awaited, and checked, only before the study state is built below.
+        const activeModulesReady = preloadStudyConfigModules(activeConfig);
         // Make sure that we have a study database and that the study database has a sequence array
         await storageEngine.initializeStudyDb(canonicalStudyId);
         if (!isCurrentStartup()) return;
         const studyDatabaseReadyMs = markLoadPhase('study-database-ready');
 
-        const activeHashPromise = hash(JSON.stringify(activeConfig));
+        const activeHash = await hash(JSON.stringify(activeConfig));
 
-        await storageEngine.saveConfig(activeConfig);
+        // These reads are independent, so start them together instead of paying
+        // one network round trip each. Each records when it finished.
+        let configSavedMs = 0;
+        let sequenceArrayLoadedMs = 0;
+        const [configActivated, sequenceArray, startupModes] = await Promise.all([
+          storageEngine.saveConfig(activeConfig).then((activated) => {
+            configSavedMs = markLoadPhase('config-saved');
+            return activated;
+          }),
+          storageEngine.getOrCreateSequenceArray(
+            activeHash,
+            () => generateSequenceArray(activeConfig),
+          ).then((sequences) => {
+            sequenceArrayLoadedMs = markLoadPhase('sequence-array-loaded');
+            return sequences;
+          }),
+          storageEngine.getModes(canonicalStudyId),
+        ]);
         if (!isCurrentStartup()) return;
-        const configSavedMs = markLoadPhase('config-saved');
-
-        const activeHash = await activeHashPromise;
-        const sequenceArray = await storageEngine.getOrCreateSequenceArray(
-          activeHash,
-          () => generateSequenceArray(activeConfig),
-        );
-        if (!isCurrentStartup()) return;
-        const sequenceArrayLoadedMs = markLoadPhase('sequence-array-loaded');
 
         // Get or generate participant session
         const searchParamsObject = Object.fromEntries(searchParams.entries());
 
-        const resolvedModes = await storageEngine.getModes(canonicalStudyId);
+        // Activating a new config can update the stage's condition keys, so the
+        // modes read alongside it may be stale.
+        const resolvedModes = configActivated ? await storageEngine.getModes(canonicalStudyId) : startupModes;
         if (!isCurrentStartup()) return;
         modes = resolvedModes;
 
@@ -576,6 +590,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           participantConfig,
           filteredParticipantSequence.parameters || {},
         );
+        // Templated paths in this participant's config are only resolved now, and
+        // an older participant config may name other files. Scoring, visibility
+        // rules and the first trial read study code synchronously, so wait for it.
+        await activeModulesReady;
+        await ensureStudyConfigModules(runtimeConfig);
+        if (!isCurrentStartup()) return;
         const globalProvenance = participantSession.globalStoreHead
           ? await storageEngine.getProvenance(GLOBAL_STORE_TASK, participantSession.participantId, true) : null;
         let globalGraph = globalProvenance?.globalStore;
@@ -662,9 +682,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
         if (!resolvedModes.dataCollectionEnabled) {
           finishStartup(!!participantSession.finalized);
-        } else if (newParticipant) {
-          // A participant created during this startup cannot have completed yet.
-          finishStartup(false);
         } else {
           storageEngine.getParticipantCompletionStatus(participantSession.participantId).then((participantCompleted) => {
             if (isCurrentStartup()) {

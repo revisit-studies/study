@@ -325,7 +325,7 @@
       "withSidebar": true
     },
     "N9": {
-      "description": "Store C\u2019s Sales vs Store B",
+      "description": "Store C’s Sales vs Store B",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/normal/N9.jpg",
       "nextButtonLocation": "sidebar",
@@ -336,7 +336,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Approximately, what is store C\u2019s total sales as a proportion of store B\u2019s total sales in 1995?",
+          "prompt": "Approximately, what is store C’s total sales as a proportion of store B’s total sales in 1995?",
           "options": [
             {
               "label": "40%",
@@ -499,7 +499,7 @@
           "prompt": "Which of the following is true about the education level of residents in city Z?",
           "options": [
             {
-              "label": "More than 60% of residents have a Bachelor\u2019s degree or above.",
+              "label": "More than 60% of residents have a Bachelor’s degree or above.",
               "value": "more_than_60"
             },
             {
@@ -805,7 +805,7 @@
       "withSidebar": true
     },
     "T6": {
-      "description": "Bacteria Trend 1970\u20132020",
+      "description": "Bacteria Trend 1970–2020",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T6.jpg",
       "nextButtonLocation": "sidebar",
@@ -1002,7 +1002,7 @@
       "withSidebar": true
     },
     "T12": {
-      "description": "Tree Planting Trend 1960\u20131980",
+      "description": "Tree Planting Trend 1960–1980",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T12.jpg",
       "nextButtonLocation": "sidebar",
@@ -1039,7 +1039,7 @@
       "withSidebar": true
     },
     "T13": {
-      "description": "Bookstore Trend 2000\u20132020",
+      "description": "Bookstore Trend 2000–2020",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T13.jpg",
       "nextButtonLocation": "sidebar",
@@ -2146,7 +2146,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "True or False: If the temperature gets higher than 100\u00b0F, then the bottles of water sold must be greater than 750.",
+          "prompt": "True or False: If the temperature gets higher than 100°F, then the bottles of water sold must be greater than 750.",
           "options": [
             {
               "label": "True",

@@ -113,6 +113,8 @@ export type TrialValidation = Record<
   }
 >;
 
+export type EntireScreenVerification = 'browser-verified' | 'participant-confirmed';
+
 /**
  * The StoredAnswer object is a data structure describing the participant's interaction with an individual component. It is the data structure used as values of the `answers` object of {@link ParticipantData}. The general structure for this is below:
  *
@@ -139,6 +141,8 @@ export interface StoredAnswer {
   globalStoreEntry?: GlobalStoreValues;
   /** Recording/transcription key for this accepted entry. Legacy records use identifier. */
   assetIdentifier?: string;
+  /** How the entire-monitor share for this trial's recording was verified. */
+  entireScreenVerification?: EntireScreenVerification;
   /** Object whose keys are the "id"s in the Response list of the component in the StudyConfig and whose value is the inputted value from the participant. */
   answer: Record<string, JsonValue>;
   identifier: string;
@@ -322,6 +326,7 @@ export interface Sequence {
 
 export type FormElementProvenance = {
   form: StoredAnswer['answer'];
+  selectedButtonResponses?: string[];
   showResponseErrors?: boolean;
   interactionSource?: 'keyboard' | 'click';
 };
@@ -344,6 +349,9 @@ export interface StoreState {
   alertModal: AlertModalState;
   trialValidation: TrialValidation;
   responseSubmitAttempted: Record<string, boolean>;
+  buttonAutoAdvancePending: Record<string, { responseId: string; dueAt: number } | undefined>;
+  buttonAutoAdvanceContinuationOwner: Record<string, { responseId: string; location: ResponseBlockLocation; dueAt: number } | undefined>;
+  buttonSelectionIds: Record<string, string[] | undefined>;
   stimulusSubmitAttempted: Record<string, boolean>;
   checkAnswer: Record<string, CheckAnswerState>;
   reactiveAnswers: Record<string, ValueOf<StoredAnswer['answer']>>;

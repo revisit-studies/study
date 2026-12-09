@@ -1,17 +1,24 @@
 import { useMemo } from 'react';
 import { useStudyConfig } from './useStudyConfig';
-import { useCurrentComponent } from '../../routes/utils';
+import { useCurrentComponent, useCurrentStep } from '../../routes/utils';
 import { useStoreSelector } from '../store';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
-import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
+import { getComponent } from '../../utils/handleComponentInheritance';
+import type { IndividualComponent } from '../../parser/types';
 import { getStudyRecordings } from '../../utils/useStudyRecordings';
 import type { Sequence } from '../types';
 
+function isScreenRecordingPermission(component: IndividualComponent | null) {
+  return component?.type === 'react-component'
+    && component.path === 'libraries/screen-recording/assets/ScreenRecording.tsx';
+}
+
 function getAssignedComponentNames(
+  flatSequence: string[],
   participantSequence: Sequence,
   funcSequence: Record<string, string[]>,
 ) {
-  const componentNames = new Set(getSequenceFlatMap(participantSequence));
+  const componentNames = new Set(flatSequence);
 
   const collectDynamicComponents = (sequence: Sequence) => {
     sequence.components.forEach((component) => {
@@ -39,10 +46,12 @@ export function useRecordingConfig() {
   const participantSequence = useStoreSelector((state) => state.sequence);
   const funcSequence = useStoreSelector((state) => state.funcSequence);
   const currentComponent = useCurrentComponent();
-  const stepConfig = studyConfig.components[currentComponent];
-  const resolvedStepConfig = stepConfig
-    ? studyComponentToIndividualComponent(stepConfig, studyConfig)
-    : undefined;
+  const currentStep = useCurrentStep();
+  const resolvedStepConfig = getComponent(currentComponent, studyConfig);
+  const flatSequence = useMemo(() => getSequenceFlatMap(participantSequence), [participantSequence]);
+  const firstScreenPermission = useMemo(() => flatSequence.findIndex(
+    (name) => isScreenRecordingPermission(getComponent(name, studyConfig)),
+  ), [flatSequence, studyConfig]);
 
   const {
     recordScreen,
@@ -57,8 +66,8 @@ export function useRecordingConfig() {
     hasWebcamRecording: studyHasWebcamRecording,
   } = useMemo(() => getStudyRecordings(
     studyConfig,
-    getAssignedComponentNames(participantSequence, funcSequence),
-  ), [funcSequence, participantSequence, studyConfig]);
+    [...getAssignedComponentNames(flatSequence, participantSequence, funcSequence), currentComponent],
+  ), [currentComponent, flatSequence, funcSequence, participantSequence, studyConfig]);
 
   const currentComponentHasScreenRecording = useMemo(
     () => resolvedStepConfig?.recordScreen ?? !!recordScreen,
@@ -81,6 +90,10 @@ export function useRecordingConfig() {
   );
 
   return {
+    isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
+    // Existing studies often inherit recordScreen on introductory steps before permission.
+    isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
+      && typeof currentStep === 'number' && currentStep < firstScreenPermission,
     studyHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,

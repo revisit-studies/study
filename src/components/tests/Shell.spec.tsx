@@ -21,6 +21,7 @@ import { parseStudyConfig } from '../../parser/parser';
 import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityError } from '../../storage/engines/types';
 import { useStudyColorMode } from '../AppThemeProvider';
 import type { ParticipantMetadata } from '../../store/types';
+import { StudyModuleLoadError } from '../../utils/studyModules';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -61,6 +62,12 @@ vi.mock('../../storage/storageEngineHooks', () => ({
 vi.mock('../AppThemeProvider', () => ({
   useStudyColorMode: vi.fn(),
   useAppColorMode: () => ({ colorMode: localStorage.getItem('revisit-user-color-mode') ?? 'light' }),
+}));
+
+const studyModuleMocks = vi.hoisted(() => ({ ensure: vi.fn(async () => undefined) }));
+vi.mock('../../utils/studyModules', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  ensureStudyConfigModules: studyModuleMocks.ensure,
 }));
 
 vi.mock('../../utils/handleRandomSequences', () => ({
@@ -342,10 +349,26 @@ describe('Shell', () => {
     expect(metadata.loadTimings).toHaveLength(1);
     const [timing] = metadata.loadTimings;
     expect(timing).toMatchObject({ newParticipant: true, attempt: 0 });
-    const phases = [timing.configLoadedMs, timing.storageReadyMs, timing.studyDatabaseReadyMs, timing.configSavedMs,
-      timing.sequenceArrayLoadedMs, timing.participantJoinedMs, timing.readyMs];
-    phases.forEach((phase) => expect(phase).toEqual(expect.any(Number)));
+    // Saving the config and loading the sequence array run in parallel, so only
+    // the sequential phases have a fixed order.
+    const phases = [timing.configLoadedMs, timing.storageReadyMs, timing.studyDatabaseReadyMs, timing.participantJoinedMs, timing.readyMs];
+    [...phases, timing.configSavedMs, timing.sequenceArrayLoadedMs].forEach((phase) => expect(phase).toEqual(expect.any(Number)));
     expect(phases).toEqual([...phases].sort((left, right) => left - right));
+    [timing.configSavedMs, timing.sequenceArrayLoadedMs].forEach((phase) => {
+      expect(phase).toBeGreaterThanOrEqual(timing.studyDatabaseReadyMs);
+      expect(phase).toBeLessThanOrEqual(timing.participantJoinedMs);
+    });
+  });
+
+  test('still checks completion for a participant created during this startup', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.isNewlyCreatedParticipant.mockReturnValue(true);
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    // Another tab can resume and finish the session before this check runs.
+    expect(engine.getParticipantCompletionStatus).toHaveBeenCalledWith(baseSession.participantId);
   });
 
   test.each([false, true])('keeps the initial dark preference during startup recovery (disconnected=%s)', async (disconnected) => {
@@ -768,15 +791,65 @@ describe('Shell', () => {
     expect(engine.updateStudyCondition).not.toHaveBeenCalled();
   });
 
-  test('skips the completion lookup for a participant created during this startup', async () => {
+  test('waits for the study code a participant needs before building the study', async () => {
     vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    studyModuleMocks.ensure.mockClear();
     const engine = makeStartupEngine();
-    engine.isNewlyCreatedParticipant.mockReturnValue(true);
     mockStorageEngine = engine;
     const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
     await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
-    expect(engine.isNewlyCreatedParticipant).toHaveBeenCalledWith(baseSession.participantId);
-    expect(engine.getParticipantCompletionStatus).not.toHaveBeenCalled();
+    expect(studyModuleMocks.ensure).toHaveBeenCalledTimes(1);
+    expect(studyModuleMocks.ensure.mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(studyStoreCreator).mock.invocationCallOrder.at(-1)!);
+  });
+
+  test('shows a startup error instead of a blank study when study code cannot be downloaded', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('VITE_STORAGE_ENGINE', 'firebase');
+    try {
+      vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+      studyModuleMocks.ensure.mockRejectedValueOnce(new StudyModuleLoadError(['my-study/assets/Chart.tsx']));
+      mockStorageEngine = makeStartupEngine();
+      const { findByRole } = render(<Shell globalConfig={globalConfig} />);
+      expect((await findByRole('alert')).textContent).toBe('startup fallback');
+    } finally {
+      consoleSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('starts the config save, sequence and settings reads together', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    let finishSave!: (activated: boolean) => void;
+    engine.saveConfig.mockImplementation(() => new Promise<boolean>((resolve) => { finishSave = resolve; }));
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(engine.saveConfig).toHaveBeenCalled());
+    expect(engine.getOrCreateSequenceArray).toHaveBeenCalled();
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+    await act(async () => finishSave(false));
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    // Settings read alongside an unchanged config are current.
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+  });
+
+  test('re-reads settings after activating a changed config', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.saveConfig.mockResolvedValue(true);
+    engine.getModes
+      .mockResolvedValueOnce({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'stale',
+      })
+      .mockResolvedValue({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'activated',
+      });
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.getModes).toHaveBeenCalledTimes(2);
+    expect(engine.initializeParticipantSession.mock.calls[0][4]).toMatchObject({ modesDocument: { stage: 'activated' } });
   });
 
   test('does not start metadata work when completion resolves after unmount', async () => {

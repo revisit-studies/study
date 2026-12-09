@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "This is a test for parser errors.",
+    "description": "This is a test for parser errors. Learn more about [parser errors](https://revisit.dev/docs/designing-studies/parser-errors/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -79,11 +79,31 @@
           "prompt": "Select the ink color",
           "location": "belowStimulus",
           "options": [
-            { "label": "RED", "value": "red", "key": "r" },
-            { "label": "ORANGE", "value": "orange", "key": "u" },
-            { "label": "YELLOW", "value": "yellow", "key": "t" },
-            { "label": "GREEN", "value": "green", "key": "w" },
-            { "label": "BLUE", "value": "blue", "key": "q" }
+            {
+              "label": "RED",
+              "value": "red",
+              "key": "r"
+            },
+            {
+              "label": "ORANGE",
+              "value": "orange",
+              "key": "u"
+            },
+            {
+              "label": "YELLOW",
+              "value": "yellow",
+              "key": "t"
+            },
+            {
+              "label": "GREEN",
+              "value": "green",
+              "key": "w"
+            },
+            {
+              "label": "BLUE",
+              "value": "blue",
+              "key": "q"
+            }
           ]
         },
         {
@@ -92,18 +112,39 @@
           "prompt": "Select the ink color",
           "location": "belowStimulus",
           "options": [
-            { "label": "RED", "value": "red", "key": "r" },
-            { "label": "ORANGE", "value": "orange", "key": "o" },
-            { "label": "YELLOW", "value": "yellow", "key": "y" },
-            { "label": "GREEN", "value": "green", "key": "g" },
-            { "label": "BLUE", "value": "blue", "key": "b" }
+            {
+              "label": "RED",
+              "value": "red",
+              "key": "r"
+            },
+            {
+              "label": "ORANGE",
+              "value": "orange",
+              "key": "o"
+            },
+            {
+              "label": "YELLOW",
+              "value": "yellow",
+              "key": "y"
+            },
+            {
+              "label": "GREEN",
+              "value": "green",
+              "key": "g"
+            },
+            {
+              "label": "BLUE",
+              "value": "blue",
+              "key": "b"
+            }
           ],
           "hideKeyVisual": true
-        }],
+        }
+      ],
       "type": "questionnaire",
       "nextOnEnter": true
     },
-    "math-mapper":{
+    "math-mapper": {
       "response": [
         {
           "id": "letter-response",
@@ -111,11 +152,24 @@
           "prompt": "What is 10+4",
           "location": "belowStimulus",
           "options": [
-            { "label": "14", "value": "14", "key": "14" },
-            { "label": "1", "value": "1", "key": "1" },
-            { "label": "4", "value": "4", "key": "4" }
+            {
+              "label": "14",
+              "value": "14",
+              "key": "14"
+            },
+            {
+              "label": "1",
+              "value": "1",
+              "key": "1"
+            },
+            {
+              "label": "4",
+              "value": "4",
+              "key": "4"
+            }
           ]
-        }],
+        }
+      ],
       "type": "questionnaire"
     }
   },

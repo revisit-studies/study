@@ -28,6 +28,7 @@ let mockRecordingConfig = {
 let mockCurrentComponent = 'intro';
 let mockIdentifier = 'intro_0';
 let mockGlobalStoreEnabled = false;
+let mockRequireEntireScreen = false;
 let mockCompleted = false;
 let mockGlobalRevision = 0;
 let mockGlobalStoreSubmitting = false;
@@ -121,7 +122,9 @@ function renderWithMantine(ui: React.ReactElement) {
 vi.mock('../useStudyConfig', () => ({
   useStudyConfig: () => ({
     globalVariables: mockGlobalStoreEnabled ? { budget: { initialValue: 100 } } : undefined,
-    uiConfig: { recordScreenFPS: undefined, recordAudio: false, recordWebcam: false },
+    uiConfig: {
+      recordScreenFPS: undefined, recordAudio: false, recordWebcam: false, requireEntireScreen: mockRequireEntireScreen,
+    },
     sequence: {
       id: 'root', order: 'fixed', components: ['intro', 'end'], skip: [],
     },
@@ -175,6 +178,7 @@ beforeEach(() => {
   mockCurrentComponent = 'intro';
   mockIdentifier = 'intro_0';
   mockGlobalStoreEnabled = false;
+  mockRequireEntireScreen = false;
   mockAssetOwner.trialAssetEntry = undefined;
   mockCompleted = false;
   mockGlobalRevision = 0;
@@ -284,6 +288,80 @@ describe('useRecording', () => {
 // the promise. Use waitFor to poll until the state updates settle.
 
 describe('useRecording startScreenCapture', () => {
+  test.each([
+    ['tab', 'browser', 'live', /tab or window/],
+    ['window', 'window', 'live', /tab or window/],
+    ['ended', undefined, 'ended', /sharing has stopped/],
+  ])('rejects %s capture for a whole-monitor study', async (_kind, surface, readyState, message) => {
+    mockRequireEntireScreen = true;
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    const track = { ...mockTrackFactory(), readyState, getSettings: () => ({ displaySurface: surface }) };
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(new MockMediaStream([track]) as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+
+    await waitFor(() => expect(result.current.screenRecordingError).toMatch(message));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
+  });
+
+  test('records an unreported surface only after confirmation of each share', async () => {
+    mockRequireEntireScreen = true;
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    mockAssetOwner.trialAssetEntry = { identifier: mockIdentifier, key: 'this-visit' };
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
+    const screenStream = () => new MockMediaStream([
+      { ...mockTrackFactory(), readyState: 'live', getSettings: () => ({}) } as ReturnType<typeof mockTrackFactory>,
+    ]) as unknown as MediaStream;
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockImplementation(async () => screenStream());
+    const { result } = renderHook(() => useRecording());
+
+    expect(result.current.entireScreenCompatibilityMessage).toMatch(/cannot verify .* confirm it in the preview/);
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.entireScreenConfirmationPending).toBe(true));
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
+    expect(result.current.isScreenRecording).toBe(false);
+    act(() => { result.current.confirmEntireScreen(); });
+    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
+    expect(result.current.getVisitEntireScreenVerification()).toBe('participant-confirmed');
+
+    act(() => { result.current.stopScreenCapture(); });
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.entireScreenConfirmationPending).toBe(true));
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
+    expect(result.current.isScreenRecording).toBe(false);
+    act(() => { result.current.confirmEntireScreen(); });
+    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
+    expect(result.current.getVisitEntireScreenVerification()).toBe('participant-confirmed');
+  });
+
+  test('verifies a live monitor and releases the gate in Development Mode', async () => {
+    mockRequireEntireScreen = true;
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    const track = { ...mockTrackFactory(), readyState: 'live', getSettings: () => ({ displaySurface: 'monitor' }) };
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(new MockMediaStream([track]) as unknown as MediaStream);
+    const { result, rerender } = renderHook(() => useRecording());
+
+    expect(result.current.requiresScreenCapture).toBe(true);
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.hasActiveScreenCapture()).toBe(true));
+    expect(result.current.entireScreenConfirmationPending).toBe(false);
+    expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({
+      video: expect.objectContaining({ displaySurface: 'monitor' }),
+    }));
+    expect(vi.mocked(navigator.mediaDevices.getDisplayMedia).mock.calls[0][0]).not.toHaveProperty('preferCurrentTab');
+
+    track.readyState = 'ended';
+    expect(result.current.hasActiveScreenCapture()).toBe(false);
+    mockModes.developmentModeEnabled = true;
+    rerender();
+    expect(result.current.requiresScreenCapture).toBe(false);
+  });
+
   test('success path: sets isScreenCapturing, isAudioCapturing, isMediaCapturing', async () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,

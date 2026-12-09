@@ -2,10 +2,10 @@ import {
   beforeAll, beforeEach, afterAll, afterEach, describe, expect, test, vi,
 } from 'vitest';
 import { signInAnonymously, signOut } from '@firebase/auth';
-import { getBlob, getMetadata, uploadBytes } from 'firebase/storage';
 import {
-  enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocsFromServer, setDoc,
+  enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
+import { getBlob, uploadBytes } from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
 import testConfigSimple2 from './testConfigSimple2.json';
@@ -79,6 +79,13 @@ vi.mock('firebase/storage', () => {
       storageObjects[refObj.path] = text;
       return { ref: refObj };
     }),
+    getMetadata: vi.fn((refObj: { path: string }) => {
+      const data = storageObjects[refObj.path];
+      if (data === undefined) {
+        return Promise.reject(Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }));
+      }
+      return Promise.resolve({ size: data.length });
+    }),
     getBlob: vi.fn(async (refObj: { path: string }) => {
       if (failParticipantReads && refObj.path.endsWith('_participantData')) throw new Error('Participant storage unavailable');
       if (failSequenceReads && refObj.path.endsWith('_sequenceArray')) throw new Error('Storage unavailable');
@@ -108,13 +115,6 @@ vi.mock('firebase/storage', () => {
       return Promise.resolve({ items, prefixes: [] });
     }),
     updateMetadata: vi.fn(() => Promise.resolve({})),
-    getMetadata: vi.fn((refObj: { path: string }) => {
-      const data = storageObjects[refObj.path];
-      if (data === undefined) {
-        return Promise.reject(Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }));
-      }
-      return Promise.resolve({ size: data.length });
-    }),
   };
 });
 
@@ -130,6 +130,7 @@ vi.mock('localforage', () => ({
         delete localStore[key];
         return Promise.resolve();
       }),
+      keys: vi.fn(() => Promise.resolve(Object.keys(localStore))),
       clear: vi.fn(() => {
         Object.keys(localStore).forEach((k) => delete localStore[k]);
         return Promise.resolve();
@@ -387,6 +388,7 @@ vi.mock('firebase/firestore', () => {
     doc: vi.fn(mockDoc),
     setDoc: vi.fn(mockSetDoc),
     getDoc: vi.fn(mockGetDoc),
+    getDocFromServer: vi.fn(mockGetDoc),
     getDocs: vi.fn(mockGetDocs),
     getCountFromServer: vi.fn(async (reference) => { const snapshot = await mockGetDocs(reference); return { data: () => ({ count: snapshot.docs.length }) }; }),
     getDocsFromServer: vi.fn(mockGetDocs),
@@ -475,9 +477,10 @@ beforeAll(() => {
   // Mock fetch so _getFromStorage can retrieve data stored via uploadBytes mock.
   const realFetch = globalThis.fetch.bind(globalThis);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    const urlStr = url.toString();
+    const urlStr = url instanceof Request ? url.url : url.toString();
     if (urlStr.startsWith('mock-storage://')) {
-      const path = urlStr.slice('mock-storage://'.length);
+      // Fresh reads add a cache-busting query parameter.
+      const path = urlStr.slice('mock-storage://'.length).split('?')[0];
       const data = storageObjects[path] ?? '';
       return new Response(data, { status: 200 });
     }
@@ -867,6 +870,101 @@ describe.each([
     expect(secondEntered).toBe(true);
   });
 
+  test('overlapping backend clock reads in one browser share a single request', async () => {
+    vi.mocked(setDoc).mockClear();
+    const clockWrites = () => vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data);
+    const [firstTime, secondTime] = await Promise.all([
+      // @ts-expect-error Exercise the backend clock used for leases and timeouts.
+      storageEngine._getServerTimeMs(),
+      // @ts-expect-error A second read overlaps the first one's pending write.
+      storageEngine._getServerTimeMs(),
+    ]);
+    expect(secondTime).toBe(firstTime);
+    expect(clockWrites()).toHaveLength(1);
+    // @ts-expect-error A later read starts a fresh request.
+    await storageEngine._getServerTimeMs();
+    expect(clockWrites()).toHaveLength(2);
+  });
+
+  test('taking a free lock reads no backend clock and stamps the lease on the backend', async () => {
+    vi.mocked(setDoc).mockClear();
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('free-lock')}`;
+    let stored: Record<string, unknown> | undefined;
+    // @ts-expect-error Exercise the distributed lock lease.
+    await storageEngine._runWithLock('free-lock', async () => {
+      stored = firestoreData[lockPath] as Record<string, unknown>;
+    });
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(0);
+    // The mock resolves serverTimestamp() to a number. Older clients must never treat the lock as expired.
+    expect(stored).toMatchObject({ acquiredAt: expect.any(Number), expiresAt: Number.MAX_SAFE_INTEGER });
+  });
+
+  test('a lease is measured from before the acquire', async () => {
+    const monotonic = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      // @ts-expect-error Exercise the distributed lock lease.
+      const locked = storageEngine._runWithLock('measured-lease', async () => {
+        monotonic.mockReturnValue(61_000);
+      });
+      await expect(locked).rejects.toThrow('Study update lock was lost');
+    } finally {
+      monotonic.mockRestore();
+    }
+  });
+
+  test('a lease expires when the wall clock shows the computer slept', async () => {
+    const wallStart = Date.now();
+    const monotonic = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const wall = vi.spyOn(Date, 'now');
+    try {
+      // @ts-expect-error Exercise the distributed lock lease.
+      const locked = storageEngine._runWithLock('slept-lease', async () => {
+        // The monotonic clock paused while asleep; only the wall clock moved.
+        wall.mockReturnValue(wallStart + 5 * 60_000);
+      });
+      await expect(locked).rejects.toThrow('Study update lock was lost');
+    } finally {
+      wall.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test.each([
+    ['current', (now: number) => ({ token: 'other', acquiredAt: now - 61_000, expiresAt: Number.MAX_SAFE_INTEGER })],
+    ['legacy', (now: number) => ({ token: 'other', expiresAt: now - 1_000 })],
+  ])('takes over an expired %s lock after checking the backend clock', async (_format, lock) => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('expired-lock')}`;
+    firestoreData[lockPath] = lock(Date.now());
+    vi.mocked(setDoc).mockClear();
+    let entered = false;
+    // @ts-expect-error Exercise the distributed lock lease.
+    await storageEngine._runWithLock('expired-lock', async () => { entered = true; });
+    expect(entered).toBe(true);
+    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
+  });
+
+  test.each([
+    ['current', (now: number) => ({ token: 'other', acquiredAt: now - 1_000, expiresAt: Number.MAX_SAFE_INTEGER })],
+    ['legacy', (now: number) => ({ token: 'other', expiresAt: now + 60_000 })],
+  ])('waits for a live %s lock instead of taking it over', async (_format, lock) => {
+    vi.useFakeTimers();
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('live-lock')}`;
+    firestoreData[lockPath] = lock(Date.now());
+    let entered = false;
+    // @ts-expect-error Exercise the distributed lock lease.
+    const locked = storageEngine._runWithLock('live-lock', async () => { entered = true; });
+    try {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(entered).toBe(false);
+      delete firestoreData[lockPath];
+      await vi.advanceTimersByTimeAsync(200);
+      await locked;
+      expect(entered).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('backend clock reads from different browsers write different documents', async () => {
     const second = new FirebaseStorageEngine(true);
     await second.connect();
@@ -877,17 +975,47 @@ describe.each([
     // @ts-expect-error Exercise an independent browser clock query.
     const secondTime = await second._getServerTimeMs();
     expect(firstTime).toBeGreaterThan(0);
-    // Each browser advances its own measurement locally, so two browsers agree
-    // only to within the backend timestamp's millisecond resolution.
-    expect(secondTime).toBeGreaterThanOrEqual(firstTime - 1);
+    expect(secondTime).toBeGreaterThanOrEqual(firstTime);
     const paths = vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)
       .map(([reference]) => (reference as unknown as { _path: string })._path);
     expect(paths).toHaveLength(2);
     expect(new Set(paths).size).toBe(2);
   });
 
+  test('sequence arrays and participant data are stored gzipped, configs are not', async () => {
+    const upload = vi.mocked(uploadBytes);
+    upload.mockClear();
+    // A config not saved yet, so this test uploads it.
+    const config = { ...configSimple, studyMetadata: { ...configSimple.studyMetadata, version: 'gzip' } };
+    await storageEngine.saveConfig(config);
+    await storageEngine.setSequenceArray(generateSequenceArray(config));
+    await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'gzip-participant');
+    const encodingByType = Object.fromEntries(upload.mock.calls.map(([target, , metadata]) => [
+      (target as unknown as { path: string }).path.split('_').at(-1), (metadata as { contentEncoding?: string } | undefined)?.contentEncoding,
+    ]));
+    expect(encodingByType).toMatchObject({ config: undefined, sequenceArray: 'gzip', participantData: 'gzip' });
+  });
+
+  test('reads a gzipped object that is served still compressed', async () => {
+    await storageEngine.setSequenceArray(sequenceArray);
+    const compressed = (await gzipText(JSON.stringify(sequenceArray)))!;
+    vi.mocked(getBlob).mockResolvedValueOnce(new Blob([compressed]));
+    expect(await storageEngine.getSequenceArray()).toEqual(sequenceArray);
+  });
+
+  test('reports whether the last session start created the participant', async () => {
+    const created = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
+    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(true);
+    expect(storageEngine.isNewlyCreatedParticipant('someone-else')).toBe(false);
+
+    const resumed = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
+    expect(resumed.participantId).toBe(created.participantId);
+    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(false);
+  });
+
   test('releases literal participant lock keys containing periods', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'subject.1');
+    // Releases finish after the locked operation returns.
     await storageEngine.settleLockReleases();
     expect(Object.keys(firestoreData).filter((path) => path.startsWith(`dev-${studyId}/locks/keys/`))).toEqual([]);
     await expect(storageEngine.updateParticipantMetadata(participantMetadata)).resolves.toBeUndefined();
@@ -907,11 +1035,13 @@ describe.each([
     });
     await operationStarted;
     try {
-      const originalExpiry = (firestoreData[lockPath] as { expiresAt: number }).expiresAt;
+      const originalStart = (firestoreData[lockPath] as { acquiredAt: number }).acquiredAt;
       await vi.advanceTimersByTimeAsync(20_001);
-      expect((firestoreData[lockPath] as { expiresAt: number }).expiresAt).toBeGreaterThan(originalExpiry);
+      expect((firestoreData[lockPath] as { acquiredAt: number }).acquiredAt).toBeGreaterThan(originalStart);
       release();
       await expect(result).resolves.toBe('saved');
+      // Releases finish after the locked operation returns.
+      await storageEngine.settleLockReleases();
       expect(firestoreData[lockPath]).toBeUndefined();
     } finally {
       release();
@@ -1273,7 +1403,7 @@ describe.each([
     // Inject an upload failure after append-only validation.
     vi.spyOn(storageEngine as unknown as { _pushToStorage: typeof storageEngine['_pushToStorage'] }, '_pushToStorage').mockRejectedValueOnce(new Error('config upload failed'));
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('config upload failed');
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
   });
@@ -1288,7 +1418,7 @@ describe.each([
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('Failed to activate study config');
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(original)));
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
   });
 
@@ -1620,8 +1750,8 @@ describe.each([
     await second.connect();
     await second.initializeStudyDb(studyId);
     // The backend clock stays correct while the second browser's wall clock is fast.
-    vi.spyOn(storageEngine as unknown as { _getServerTimeMs: () => Promise<number> }, '_getServerTimeMs').mockImplementation(async () => new Date().getTime());
-    vi.spyOn(second as unknown as { _getServerTimeMs: () => Promise<number> }, '_getServerTimeMs').mockImplementation(async () => new Date().getTime());
+    vi.spyOn(storageEngine as unknown as { fetchServerTimeMs: () => Promise<number> }, 'fetchServerTimeMs').mockImplementation(async () => new Date().getTime());
+    vi.spyOn(second as unknown as { fetchServerTimeMs: () => Promise<number> }, 'fetchServerTimeMs').mockImplementation(async () => new Date().getTime());
     try {
       // @ts-expect-error Exercise the provider's actual distributed lock.
       const first = storageEngine._runWithLock('clock-skew', async () => {
@@ -1882,160 +2012,241 @@ describe.each([
       .rejects.toThrow(/participant limit/);
   });
 
-  test('saving the already active config neither locks nor downloads it', async () => {
-    await storageEngine.saveConfig(configSimple);
-    const transactionMock = vi.mocked(runTransaction);
-    transactionMock.mockClear();
-    vi.mocked(getBlob).mockClear();
-    vi.mocked(getMetadata).mockClear();
-
-    await storageEngine.saveConfig(configSimple);
-    expect(transactionMock).not.toHaveBeenCalled();
-    expect(getBlob).not.toHaveBeenCalled();
-    expect(getMetadata).toHaveBeenCalledTimes(1);
+  test('a newly generated participant reads its missing record only once, under the lock', async () => {
+    const reads = vi.spyOn(
+      storageEngine as unknown as { _getFromStorage: (...args: unknown[]) => Promise<unknown> },
+      '_getFromStorage',
+    );
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const plainRecordReads = reads.mock.calls.filter(([path, type, ...rest]) => (
+      path === `participants/${participant.participantId}` && type === 'participantData' && rest.length === 0
+    ));
+    expect(plainRecordReads).toHaveLength(1);
   });
 
-  test('saving the active config activates it again when its stored copy is missing', async () => {
-    await storageEngine.saveConfig(configSimple);
-    const configPath = Object.keys(storageObjects).find((path) => path.endsWith('_config'))!;
-    delete storageObjects[configPath];
-
-    await storageEngine.saveConfig(configSimple);
-    expect(storageObjects[configPath]).toBeDefined();
+  test('a supplied participant ID still checks for an existing record before the lock', async () => {
+    const reads = vi.spyOn(
+      storageEngine as unknown as { _getFromStorage: (...args: unknown[]) => Promise<unknown> },
+      '_getFromStorage',
+    );
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'supplied');
+    const plainRecordReads = reads.mock.calls.filter(([path, type, ...rest]) => (
+      path === 'participants/supplied' && type === 'participantData' && rest.length === 0
+    ));
+    expect(plainRecordReads).toHaveLength(2);
   });
 
-  test('lock releases finish in the background', async () => {
-    const lockPath = `dev-${studyId}/locks/keys/${await hash('background-release')}`;
-    // @ts-expect-error Acquire the clock lease before holding up the release.
-    await storageEngine._runWithLock('warm-up', async () => {});
-    await storageEngine.settleLockReleases();
-    const transactionMock = vi.mocked(runTransaction);
-    const realTransaction = transactionMock.getMockImplementation()!;
-    let releaseStarted = false;
-    let finishRelease!: () => void;
-    const releaseHeld = new Promise<void>((resolve) => { finishRelease = resolve; });
-    // Let the acquire through, then hold the release until the test lets it go.
-    transactionMock
-      .mockImplementationOnce(realTransaction)
-      .mockImplementationOnce(async (...args) => {
-        releaseStarted = true;
-        await releaseHeld;
-        return realTransaction(...args);
+  test('confirming a cached session uses a server read, not a transaction', async () => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    vi.mocked(runTransaction).mockClear();
+    vi.mocked(getDocFromServer).mockClear();
+    // @ts-expect-error Exercise the cached-session confirmation directly.
+    await expect(storageEngine.confirmParticipantReservation(participant, undefined, true)).resolves.toBe(true);
+    // @ts-expect-error A cache from a different reservation is not confirmed.
+    await expect(storageEngine.confirmParticipantReservation({ ...participant, participantIndex: 99 }, undefined, true)).resolves.toBe(false);
+    expect(runTransaction).not.toHaveBeenCalled();
+    // A server read: during a connection loss getDoc could answer from a stale cache.
+    expect(getDocFromServer).toHaveBeenCalledTimes(2);
+  });
+
+  test('the reservation transaction issues its reads together', async () => {
+    const original = vi.mocked(runTransaction).getMockImplementation()!;
+    let maxInFlight = 0;
+    vi.mocked(runTransaction).mockImplementation(async (db, callback) => original(db, async (transaction) => {
+      const wrapped = Object.create(transaction) as typeof transaction;
+      let inFlight = 0;
+      wrapped.get = (async (reference: Parameters<typeof transaction.get>[0]) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await Promise.resolve();
+        try {
+          return await transaction.get(reference);
+        } finally {
+          inFlight -= 1;
+        }
+      }) as typeof transaction.get;
+      return callback(wrapped);
+    }));
+    try {
+      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+      expect(maxInFlight).toBeGreaterThanOrEqual(5);
+    } finally {
+      vi.mocked(runTransaction).mockImplementation(original);
+    }
+  });
+
+  // ── regressions found in review of the startup changes ──────────────────────
+  type ReviewEngine = {
+    setCurrentStage: (studyId: string, stage: string) => Promise<void>;
+    setMode: (studyId: string, mode: string, value: boolean) => Promise<void>;
+    _getFromStorage: (...args: unknown[]) => Promise<unknown>;
+    _storageObjectExists: (...args: unknown[]) => Promise<boolean>;
+    _getCurrentConfigHash: () => Promise<string | null>;
+    configRepair: Promise<void>;
+    settleLockReleases: () => Promise<void>;
+    _runWithLock: <T>(key: string, operation: () => Promise<T>) => Promise<T>;
+  };
+  const review = (engine: StorageEngine) => engine as unknown as ReviewEngine;
+
+  test('enabling data collection after startup read settings still reserves a slot', async () => {
+    await review(storageEngine).setCurrentStage(studyId, 'ACTIVE');
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', false);
+    const modesDocument = await storageEngine.getModes(studyId);
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', true);
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
+    expect(await storageEngine.getSequenceAssignment(studyId, 'joining')).toBeTruthy();
+  });
+
+  test('a stage set after startup read settings is not overwritten by admission', async () => {
+    const modesDocument = await storageEngine.getModes(studyId);
+    expect(modesDocument.stage).toBeUndefined();
+    await review(storageEngine).setCurrentStage(studyId, 'LIVE');
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
+    expect((await storageEngine.getModes(studyId)).stage?.currentStage.stageName).toBe('LIVE');
+  });
+
+  test('the first completion check sees a completion committed by another tab', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    await other.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    expect(await other.finalizeParticipant()).toMatchObject({ status: 'complete' });
+    expect(await storageEngine.getParticipantCompletionStatus('shared')).toBe(true);
+  });
+
+  test('confirming a cached session never trusts a stale cached assignment', async () => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
+    const path = Object.keys(firestoreData).find((key) => key.endsWith('/sequenceAssignment/shared'))!;
+    const cached = structuredClone(firestoreData[path]);
+    (firestoreData[path] as { creationIndex: number }).creationIndex = participant.participantIndex;
+    vi.mocked(getDoc).mockImplementationOnce(async () => ({
+      exists: () => true,
+      data: () => cached,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    }) as unknown as Awaited<ReturnType<typeof getDoc>>);
+    // @ts-expect-error Exercise cached confirmation against a stale cached snapshot.
+    expect(await storageEngine.confirmParticipantReservation(participant, undefined, true)).toBe(false);
+  });
+
+  // Pauses the repair's check for the stored config object.
+  function gateNextStorageRead(engine: StorageEngine) {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const read = review(engine)._storageObjectExists.bind(engine);
+    vi.spyOn(review(engine), '_storageObjectExists').mockImplementationOnce(async (...args: unknown[]) => {
+      const result = await read(...args);
+      entered();
+      await gate;
+      return result;
+    });
+    return { started, release };
+  }
+
+  test('repairing a missing config object never undoes a newer activation', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const originalHash = await hash(JSON.stringify(configSimple));
+    delete storageObjects[Object.keys(storageObjects).find((path) => path.endsWith(`${originalHash}_config`))!];
+    const { started, release } = gateNextStorageRead(storageEngine);
+    expect(await storageEngine.saveConfig(configSimple)).toBe(false);
+    await started;
+    await storageEngine.saveConfig(configSimple2);
+    release();
+    await review(storageEngine).configRepair;
+    expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(configSimple2)));
+    // The missing object itself is restored.
+    expect(Object.keys(storageObjects).some((path) => path.endsWith(`${originalHash}_config`))).toBe(true);
+  });
+
+  test('a config repair stays in the study it started in', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const hashA = await hash(JSON.stringify(configSimple));
+    const hashB = await hash(JSON.stringify(configSimple2));
+    const objectA = Object.keys(storageObjects).find((path) => path.endsWith(`${hashA}_config`))!;
+    delete storageObjects[objectA];
+    const otherStudy = `${studyId}-second`;
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(otherStudy);
+    await other.saveConfig(configSimple2);
+
+    const { started, release } = gateNextStorageRead(storageEngine);
+    await storageEngine.saveConfig(configSimple);
+    await started;
+    await storageEngine.initializeStudyDb(otherStudy);
+    release();
+    await review(storageEngine).configRepair;
+    expect(await other.getCurrentConfigHash(otherStudy)).toBe(hashB);
+    expect(storageObjects[objectA]).toBeDefined();
+    expect(Object.keys(storageObjects).some((path) => path.includes(otherStudy) && path.endsWith(`${hashA}_config`))).toBe(false);
+  });
+
+  test('a config repair targets the study saveConfig started in, even if the switch happens during the hash read', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const hashA = await hash(JSON.stringify(configSimple));
+    const objectA = Object.keys(storageObjects).find((path) => path.endsWith(`${hashA}_config`))!;
+    delete storageObjects[objectA];
+    const otherStudy = `${studyId}-second`;
+
+    const readHash = review(storageEngine)._getCurrentConfigHash.bind(storageEngine);
+    vi.spyOn(review(storageEngine), '_getCurrentConfigHash').mockImplementationOnce(async () => {
+      const result = await readHash();
+      await storageEngine.initializeStudyDb(otherStudy);
+      return result;
+    });
+    expect(await storageEngine.saveConfig(configSimple)).toBe(false);
+    await review(storageEngine).configRepair;
+    expect(storageObjects[objectA]).toBeDefined();
+    expect(Object.keys(storageObjects).some((path) => path.includes(otherStudy))).toBe(false);
+  });
+
+  test('a cached session is refreshed when collection was enabled and the session finished after startup read settings', async () => {
+    const config = { ...configSimple, globalVariables: { budget: 0 } } as StudyConfig;
+    await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'shared');
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', false);
+    const modesDocument = await storageEngine.getModes(studyId);
+    await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', true);
+    // The mocks share one local store, so keep this tab's cache as it was
+    // while another tab finishes the session.
+    const thisTabCache = structuredClone(localStore);
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    await other.initializeParticipantSession({}, config, participantMetadata, 'shared');
+    expect(await other.finalizeParticipant()).toMatchObject({ status: 'complete' });
+    Object.keys(localStore).forEach((key) => delete localStore[key]);
+    Object.assign(localStore, thisTabCache);
+
+    const resumed = await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'shared', { modesDocument, sequenceArray });
+    expect(resumed.finalized).toBeTruthy();
+  });
+
+  test('a save that waited for a concurrent activation reports that settings may have changed', async () => {
+    const other = new FirebaseStorageEngine(true);
+    await other.connect();
+    await other.initializeStudyDb(studyId);
+    const unchanged = review(other)._getCurrentConfigHash.bind(other);
+    // Both sessions start before either activates the config.
+    vi.spyOn(review(other), '_getCurrentConfigHash').mockImplementationOnce(async () => null).mockImplementation(unchanged);
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(true);
+    await expect(other.saveConfig(configSimple)).resolves.toBe(true);
+  });
+
+  test('a lock whose release is lost still expires for clients from before acquiredAt', async () => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('participant-assignment')}`;
+    await review(storageEngine)._runWithLock('participant-assignment', async () => {
+      // The expiry write started when the lock was taken; fail only the release.
+      vi.mocked(runTransaction).mockImplementationOnce(async () => {
+        throw new Error('network dropped during release');
       });
-
-    // @ts-expect-error Exercise the provider's actual distributed lock.
-    await expect(storageEngine._runWithLock('background-release', async () => 'done')).resolves.toBe('done');
-    expect(releaseStarted).toBe(true);
-    expect(firestoreData[lockPath]).toBeDefined();
-
-    let settled = false;
-    const settling = storageEngine.settleLockReleases().then(() => { settled = true; });
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    finishRelease();
-    await settling;
-    expect(firestoreData[lockPath]).toBeUndefined();
-  });
-
-  test('sequence arrays and participant data are stored gzipped, configs are not', async () => {
-    const upload = vi.mocked(uploadBytes);
-    upload.mockClear();
-    // A config not saved yet, so this test uploads it.
-    const config = { ...configSimple, studyMetadata: { ...configSimple.studyMetadata, version: 'gzip' } };
-    await storageEngine.saveConfig(config);
-    await storageEngine.setSequenceArray(generateSequenceArray(config));
-    await storageEngine.initializeParticipantSession({}, config, participantMetadata, 'gzip-participant');
-    const encodingByType = Object.fromEntries(upload.mock.calls.map(([target, , metadata]) => [
-      (target as unknown as { path: string }).path.split('_').at(-1), (metadata as { contentEncoding?: string } | undefined)?.contentEncoding,
-    ]));
-    expect(encodingByType).toMatchObject({ config: undefined, sequenceArray: 'gzip', participantData: 'gzip' });
-  });
-
-  test('reads a gzipped object that is served still compressed', async () => {
-    await storageEngine.setSequenceArray(sequenceArray);
-    const compressed = (await gzipText(JSON.stringify(sequenceArray)))!;
-    vi.mocked(getBlob).mockResolvedValueOnce(new Blob([compressed]));
-    expect(await storageEngine.getSequenceArray()).toEqual(sequenceArray);
-  });
-
-  test('the backend clock is measured once for repeated leases', async () => {
-    vi.mocked(setDoc).mockClear();
-    // @ts-expect-error Exercise the provider's actual distributed lock.
-    await storageEngine._runWithLock('clock-a', async () => {});
-    // @ts-expect-error Exercise the provider's actual distributed lock.
-    await storageEngine._runWithLock('clock-b', async () => {});
-    const clockWrites = vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data);
-    expect(clockWrites).toHaveLength(1);
-  });
-
-  test('the backend clock is measured again once it is old', async () => {
-    // @ts-expect-error Exercise the backend clock used for leases and timeouts.
-    const first = await storageEngine._getServerTimeMs();
-    vi.mocked(setDoc).mockClear();
-    const realPerformanceNow = performance.now.bind(performance);
-    const later = vi.spyOn(performance, 'now').mockImplementation(() => realPerformanceNow() + 6 * 60_000);
-    try {
-      // @ts-expect-error Exercise the backend clock used for leases and timeouts.
-      expect(await storageEngine._getServerTimeMs()).toBeGreaterThanOrEqual(first - 1);
-    } finally {
-      later.mockRestore();
-    }
-    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
-  });
-
-  test('reports whether the last session start created the participant', async () => {
-    const created = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
-    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(true);
-    expect(storageEngine.isNewlyCreatedParticipant('someone-else')).toBe(false);
-
-    const resumed = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'created-now');
-    expect(resumed.participantId).toBe(created.participantId);
-    expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(false);
-  });
-
-  test('the backend clock is measured again after the monotonic clock pauses', async () => {
-    // @ts-expect-error Exercise the backend clock used for leases and timeouts.
-    const first = await storageEngine._getServerTimeMs();
-    vi.mocked(setDoc).mockClear();
-    // A sleeping device can stop performance.now() while the wall clock moves on.
-    const realDateNow = Date.now.bind(Date);
-    const slept = vi.spyOn(Date, 'now').mockImplementation(() => realDateNow() + 10 * 60_000);
-    try {
-      // @ts-expect-error Exercise the backend clock used for leases and timeouts.
-      expect(await storageEngine._getServerTimeMs()).toBeGreaterThanOrEqual(first - 1);
-    } finally {
-      slept.mockRestore();
-    }
-    expect(vi.mocked(setDoc).mock.calls.filter(([, data]) => 'readAt' in data)).toHaveLength(1);
-  });
-
-  test('reusing a completed assignment does not report a newly created participant', async () => {
-    const createAssignment = (
-      storageEngine as unknown as {
-        _createSequenceAssignment: (
-          participantId: string,
-          assignment: SequenceAssignment,
-          withServerTimestamp: boolean,
-        ) => Promise<void>;
-      }
-    )._createSequenceAssignment.bind(storageEngine);
-    await createAssignment('completed-orphan', {
-      participantId: 'completed-orphan',
-      timestamp: 1,
-      rejected: false,
-      claimed: false,
-      completed: 2,
-      createdTime: 1,
-      total: 0,
-      answered: [],
-      isDynamic: false,
-      stage: 'DEFAULT',
-    }, false);
-
-    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'completed-orphan');
-    expect(participant.participantId).toBe('completed-orphan');
-    expect(storageEngine.isNewlyCreatedParticipant('completed-orphan')).toBe(false);
-    expect(await storageEngine.getParticipantCompletionStatus('completed-orphan')).toBe(true);
+    });
+    await review(storageEngine).settleLockReleases();
+    const stored = firestoreData[lockPath] as Record<string, unknown> | undefined;
+    expect(stored).toBeDefined();
+    // dev's acquire treats a lock as held while expiresAt > its server time.
+    expect(stored!.expiresAt).toBe((stored!.acquiredAt as number) + 60_000);
   });
 
   test('fresh participant startup does not scan all sequence assignments', async () => {
@@ -2051,8 +2262,9 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).toHaveBeenCalledTimes(4);
     expect(getDocsMock).toHaveBeenCalledTimes(2);
-    // Includes creating the study's default settings once.
-    expect(transactionMock).toHaveBeenCalledTimes(9);
+    // Includes creating the study's default settings once, and the background
+    // expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(11);
 
     const getDocMock = vi.mocked(getDoc);
     getDocMock.mockClear();
@@ -2084,7 +2296,8 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).not.toHaveBeenCalled();
     expect(getDocsMock).toHaveBeenCalledTimes(2);
-    expect(transactionMock).toHaveBeenCalledTimes(6);
+    // Includes the background expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(8);
   });
 
   test('returning legacy assignment derives its indexes without an assignment scan', async () => {
@@ -2129,8 +2342,9 @@ describe.each([
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).toHaveBeenCalledTimes(3);
     expect(getDocsMock).not.toHaveBeenCalled();
-    // Includes creating the study's default settings once.
-    expect(transactionMock).toHaveBeenCalledTimes(7);
+    // Includes creating the study's default settings once, and the background
+    // expiry write for older clients after each of the two locks.
+    expect(transactionMock).toHaveBeenCalledTimes(9);
   });
 
   test.each([false, true])('legacy mixed timestamps preserve the sequence slot (returning: %s)', async (returning) => {

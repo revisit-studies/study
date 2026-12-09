@@ -7,7 +7,7 @@ import {
   deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
 } from 'firebase/storage';
 import {
-  CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
+  CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
 } from 'firebase/firestore';
 import { ReCaptchaV3Provider, ReCaptchaEnterpriseProvider, initializeAppCheck } from '@firebase/app-check';
 import {
@@ -26,6 +26,9 @@ import { Sequence } from '../../store/types';
 import { ParticipantData } from '../types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
+import {
+  LOCK_LEASE_MS, LockHolder, isSameLockHolder, parseLockHolder, startLeaseClock,
+} from './utils/lockLease';
 
 type FirebaseStageAllocation = StageAllocation & { hasUnkeyedAssignments?: boolean };
 
@@ -41,6 +44,8 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   protected override hasAtomicSequenceReservation = true;
 
   private readonly serverClockId = uuidv4();
+
+  private serverClockRead: Promise<{ serverNow: number; requestedAt: number }> | undefined;
 
   private assignmentReference(participantId: string) {
     return doc(collection(doc(this.studyCollection, 'sequenceAssignment'), 'sequenceAssignment'), participantId);
@@ -109,9 +114,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const reservationToken = uuidv4();
     const assignments = collection(doc(this.studyCollection, 'sequenceAssignment'), 'sequenceAssignment');
     const allocatorReference = doc(this.studyCollection, 'sequenceAssignmentAllocator');
-    // The caller usually just read this assignment while preparing the reservation.
-    const existing = bootstrapData.existingAssignment !== undefined
-      ? bootstrapData.existingAssignment : await this._getSequenceAssignment(participantId);
+    const existing = await this._getSequenceAssignment(participantId);
     if (existing && !existing.rejected && !existing.initialization) {
       const allocation = await this._allocateSequenceAssignment(participantId, existing);
       const prefix = `${participantConfigHash}:`;
@@ -122,11 +125,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     }
     let attempt = 0;
     return retrySequenceAllocation(async () => {
-      // The first attempt uses the stage the caller just read. The transaction
-      // rereads the modes, and a stale stage only causes a retry, which rereads.
+      // The first attempt can use the stage read moments ago at startup: the
+      // transaction below re-reads modes and the stage allocation, so this is
+      // only a hint for which documents to prepare. Retries read it afresh.
       attempt += 1;
       const { stageData } = attempt === 1 ? bootstrapData : await this.getModesAndStageData(this.studyId!);
-      // These reads are independent, so they share one round trip.
       const [, allocatorSnapshot, candidates] = await Promise.all([
         this.getStageAllocation(stageData.currentStage.stageName, conditionKeys),
         getDoc(allocatorReference),
@@ -148,13 +151,17 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       const legacyIndex = sourceData && sourceData.sequenceIndex === undefined && sourceData.reusableSequenceIndex === undefined
         ? await this.getLegacySequenceIndex(assignments, sourceData.timestamp) : undefined;
       return runTransaction(this.firestore, async (transaction) => {
-        // Independent reads run together; each sequential read is a round trip.
         const modesReference = doc(this.studyCollection, 'modes');
-        const [revision, modesSnapshot, ownSnapshot, allocatorSnapshotInTransaction, sourceSnapshot] = await Promise.all([
+        // Read everything in one round trip. The stage allocation is read for the
+        // expected stage; if modes name another stage, read that one too. Every
+        // read joins the transaction, so a concurrent change still forces a retry.
+        const expectedStageName = stageData.currentStage.stageName;
+        const [revision, modesSnapshot, ownSnapshot, allocatorSnapshotInTransaction, expectedStageSnapshot, sourceSnapshot] = await Promise.all([
           transaction.get(doc(this.studyCollection, 'allocation')),
           transaction.get(modesReference),
           transaction.get(this.assignmentReference(participantId)),
           transaction.get(allocatorReference),
+          transaction.get(this.stageAllocationReference(expectedStageName)),
           candidate ? transaction.get(this.assignmentReference(candidate.id)) : Promise.resolve(undefined),
         ]);
         const modes = modesSnapshot.data();
@@ -163,7 +170,8 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
         const stage = stages.allStages.find((item) => item.stageName === stages.currentStage.stageName)!;
         const own = ownSnapshot.data() as SequenceAssignment | undefined;
         const allocator = (allocatorSnapshotInTransaction.data() ?? seed) as SequenceAllocator;
-        const stageSnapshot = await transaction.get(this.stageAllocationReference(stage.stageName));
+        const stageSnapshot = stage.stageName === expectedStageName
+          ? expectedStageSnapshot : await transaction.get(this.stageAllocationReference(stage.stageName));
         const source = sourceSnapshot?.data() as SequenceAssignment | undefined;
         if (!stageSnapshot.exists()) return null;
         const state = { rowCounts: {}, ...stageSnapshot.data() } as FirebaseStageAllocation;
@@ -253,6 +261,17 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   protected override async confirmParticipantReservation(participant: ParticipantData, reservationToken?: string, fromCache = false) {
+    if (fromCache) {
+      // Confirming a cached session never writes, so a single read is enough and
+      // saves the transaction's commit round trip.
+      // Read from the server: during a connection loss getDoc can answer from
+      // the local cache, which may not show a reservation that has changed.
+      const assignment = (await getDocFromServer(this.assignmentReference(participant.participantId))).data() as SequenceAssignment | undefined;
+      if (!assignment?.initialization) return true;
+      if (assignment.creationIndex === undefined || assignment.creationIndex + 1 !== participant.participantIndex) return false;
+      // A cached first write does not prove that its upload succeeded.
+      return assignment.initialization.complete;
+    }
     return runTransaction(this.firestore, async (transaction) => {
       const reference = this.assignmentReference(participant.participantId);
       const assignment = (await transaction.get(reference)).data() as SequenceAssignment | undefined;
@@ -303,9 +322,8 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     // by 30-50s and hanging the end-of-study upload for exactly 30s. Forcing
     // long-polling closes the request as soon as the backend sends data, but
     // each new listen or write then costs an extra round trip to reopen the
-    // channel (about nine extra on a new participant's load; see
-    // loadPerformance.spec.ts). Other engines stream the response, so
-    // they keep the default transport. Note this cannot be combined with
+    // channel (see loadPerformance.spec.ts). Other engines stream the response,
+    // so they keep the default transport. Note this cannot be combined with
     // experimentalAutoDetectLongPolling, which is enabled by default and does not
     // prevent the stall.
     this.firestore = initializeFirestore(firebaseApp, {
@@ -365,10 +383,10 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     return storageObj;
   }
 
-  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>) {
+  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>, studyId?: string) {
     const storageRef = ref(
       this.storage,
-      `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
+      `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
     );
 
     if (objectToUpload instanceof Blob) {
@@ -402,18 +420,18 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     await deleteObject(storageRef);
   }
 
-  protected override async _storageObjectExists<T extends StorageObjectType>(prefix: string, type: T) {
+  protected override async _storageObjectExists<T extends StorageObjectType>(prefix: string, type: T, studyId?: string) {
     const storageRef = ref(
       this.storage,
-      `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
+      `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
     );
     try {
       return (await getMetadata(storageRef)).size > 0;
     } catch (error) {
       if ((error as { code?: string } | null)?.code === 'storage/object-not-found') return false;
       // Fall back to reading the object rather than reporting it missing, since
-      // a missing config makes the caller activate it again.
-      return super._storageObjectExists(prefix, type);
+      // a missing config is uploaded again.
+      return super._storageObjectExists(prefix, type, studyId);
     }
   }
 
@@ -641,6 +659,40 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     } as SequenceAssignment;
   }
 
+  // Releases still in flight, by lock key. A later acquire of the same key in
+  // this browser waits for its release instead of polling the held lock.
+  private lockReleases = new Map<string, Promise<void>>();
+
+  // Background writes of lock expiries for older clients, still in flight.
+  private lockExpiryWrites = new Set<Promise<void>>();
+
+  /** Resolves once every lock release and expiry write this engine started has finished. */
+  override async settleLockReleases() {
+    await Promise.all([...this.lockReleases.values(), ...this.lockExpiryWrites]);
+  }
+
+  /**
+   * Writes the lease's real expiry, derived from the committed acquiredAt, for
+   * clients from before acquiredAt existed. Without it, a lock whose release
+   * never arrives (a closed tab) would block those clients until a current
+   * client took it over. Runs in the background, so taking the lock still costs
+   * no extra round trips, and only touches the lease it was started for.
+   */
+  private publishLegacyLockExpiry(lockDocument: ReturnType<typeof doc>, token: string): Promise<void> {
+    const write = runTransaction(this.firestore, async (transaction) => {
+      const data = (await transaction.get(lockDocument)).data() as { token?: string; acquiredAt?: unknown } | undefined;
+      const holder = parseLockHolder(data);
+      if (!holder || data?.token !== token || data.acquiredAt === undefined) return;
+      transaction.update(lockDocument, { expiresAt: holder.expiresAt });
+    }).catch((error) => {
+      console.warn('Failed to publish the study lock expiry for older clients:', error);
+    }).finally(() => {
+      this.lockExpiryWrites.delete(write);
+    });
+    this.lockExpiryWrites.add(write);
+    return write;
+  }
+
   protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
     if (this.studyId === undefined) {
       throw new Error('Study ID is not set');
@@ -649,51 +701,63 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     // Equal keys still coordinate across browsers; unrelated keys must not
     // invalidate one another's Firestore transactions.
     const lockDocument = doc(collection(doc(this.studyCollection, 'locks'), 'keys'), sha256(lockKey).toString());
-    // Our own release of this key may still be in flight. Wait for it rather
-    // than finding our old lease and backing off.
-    await this.pendingLockReleases.get(lockDocument.path);
     const token = uuidv4();
-    const expiresInMs = 60_000;
-    // Backend time governs shared expiry; a monotonic clock bounds our local lease.
-    let lockExpiresAt = 0;
-    const acquireLock = async (attempt: number): Promise<void> => {
-      const leaseStartedAt = performance.now();
-      const now = await this._getServerTimeMs();
-      try {
-        await runTransaction(this.firestore, async (transaction) => {
-          const snapshot = await transaction.get(lockDocument);
-          const existingLock = snapshot.data() as {
-            token?: string;
-            expiresAt?: number;
-          } | undefined;
-          if (existingLock?.expiresAt && existingLock.expiresAt > now) {
-            throw new Error('Study lock is held');
-          }
+    const lockData = () => ({
+      token,
+      // The backend stamps the lease start at commit, so taking or renewing a
+      // lock needs no clock reads.
+      acquiredAt: serverTimestamp(),
+      // Older clients only understand expiresAt. Until the real expiry is
+      // published below, give them one that never passes, so they cannot take
+      // over a live lock. New clients ignore it in favor of acquiredAt.
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    });
+    // Our lease starts before the transaction that commits acquiredAt, so it
+    // always ends before the backend lease that other browsers check.
+    let leaseStartedAt = startLeaseClock();
+    const leaseExpired = () => leaseStartedAt() >= LOCK_LEASE_MS;
 
-          transaction.set(lockDocument, { token, expiresAt: now + expiresInMs });
-        });
-        lockExpiresAt = leaseStartedAt + expiresInMs;
-      } catch (error) {
-        if (!(error instanceof Error) || error.message !== 'Study lock is held') {
-          throw error;
-        }
-        if (attempt >= 299) {
-          throw new Error('Timed out while waiting for a study update to finish');
-        }
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 100);
-        });
-        await acquireLock(attempt + 1);
+    await this.lockReleases.get(lockKey);
+    // Takes the lock if it is free. Otherwise reports the holder, so the
+    // caller can check its lease against the server clock outside the transaction.
+    const tryAcquire = (staleHolder?: LockHolder) => runTransaction(this.firestore, async (transaction) => {
+      const holder = parseLockHolder((await transaction.get(lockDocument)).data());
+      if (holder && !(staleHolder && isSameLockHolder(holder, staleHolder))) return holder;
+      transaction.set(lockDocument, lockData());
+      return null;
+    });
+
+    for (let attempt = 0; ; attempt += 1) {
+      leaseStartedAt = startLeaseClock();
+      // eslint-disable-next-line no-await-in-loop
+      const holder = await tryAcquire();
+      if (!holder) break;
+      // Someone holds the lock. Read the server clock only now: a stamp taken
+      // before our commit can only make the expiry check more cautious.
+      // eslint-disable-next-line no-await-in-loop
+      const { serverNow } = await this.readServerClock();
+      if (holder.expiresAt <= serverNow) {
+        leaseStartedAt = startLeaseClock();
+        // The takeover only commits if the holder did not renew in the meantime.
+        // eslint-disable-next-line no-await-in-loop
+        if (!await tryAcquire(holder)) break;
       }
-    };
-
-    await acquireLock(0);
+      if (attempt >= 299) {
+        throw new Error('Timed out while waiting for a study update to finish');
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 100);
+      });
+    }
+    // The release waits for this write: two transactions on the lock document
+    // at once would conflict, and the loser backs off for about a second.
+    let expiryWrite = this.publishLegacyLockExpiry(lockDocument, token);
 
     let lockRefreshError: unknown;
     let lockLost = false;
     const refreshLock = async () => {
-      const leaseStartedAt = performance.now();
-      const now = await this._getServerTimeMs();
+      const refreshStartedAt = startLeaseClock();
       await runTransaction(this.firestore, async (transaction) => {
         const snapshot = await transaction.get(lockDocument);
         const existingLock = snapshot.data() as { token?: string } | undefined;
@@ -701,55 +765,44 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
           lockLost = true;
           throw new Error('Study update lock was lost');
         }
-        transaction.set(lockDocument, { token, expiresAt: now + expiresInMs });
+        transaction.set(lockDocument, lockData());
       });
-      lockExpiresAt = leaseStartedAt + expiresInMs;
+      leaseStartedAt = refreshStartedAt;
       lockRefreshError = undefined;
+      expiryWrite = this.publishLegacyLockExpiry(lockDocument, token);
     };
     const refreshTimer = setInterval(() => {
       refreshLock().catch((error) => {
         lockRefreshError ??= error;
       });
-    }, expiresInMs / 3);
+    }, LOCK_LEASE_MS / 3);
 
     try {
-      if (performance.now() >= lockExpiresAt) throw new Error('Study update lock expired before the operation started');
+      if (leaseExpired()) throw new Error('Study update lock expired before the operation started');
       const result = await operation();
       // A transient refresh failure does not undo a successful operation while
       // our last acknowledged lease is still valid. Confirmed loss still fails.
-      if (lockLost || performance.now() >= lockExpiresAt) {
+      if (lockLost || leaseExpired()) {
         throw lockRefreshError || new Error('Study update lock was lost');
       }
       return result;
     } finally {
       clearInterval(refreshTimer);
-      // The operation is complete, so the caller need not wait for the release.
-      // Other browsers see the lock until it commits, or until it expires if
-      // the release fails, exactly as when the caller waited.
-      const release = runTransaction(this.firestore, async (transaction) => {
+      // Release without making the caller wait for it. Other browsers see the
+      // lock free one round trip later; a lost release still expires with its lease.
+      const release = expiryWrite.then(() => runTransaction(this.firestore, async (transaction) => {
         const snapshot = await transaction.get(lockDocument);
         const existingLock = snapshot.data() as { token?: string } | undefined;
         if (existingLock?.token === token) {
           transaction.delete(lockDocument);
         }
-      }).catch((error) => {
+      })).catch((error) => {
         console.warn('Failed to release study update lock:', error);
+      }).finally(() => {
+        if (this.lockReleases.get(lockKey) === release) this.lockReleases.delete(lockKey);
       });
-      // A lost lease can let a second holder release while the first release
-      // is still pending, so keep waiting for both.
-      const previous = this.pendingLockReleases.get(lockDocument.path);
-      const pending: Promise<void> = (previous ? Promise.all([previous, release]).then(() => undefined) : release).finally(() => {
-        if (this.pendingLockReleases.get(lockDocument.path) === pending) this.pendingLockReleases.delete(lockDocument.path);
-      });
-      this.pendingLockReleases.set(lockDocument.path, pending);
+      this.lockReleases.set(lockKey, release);
     }
-  }
-
-  // Lock releases still committing, by lock document path.
-  private readonly pendingLockReleases = new Map<string, Promise<void>>();
-
-  override async settleLockReleases() {
-    await Promise.all(this.pendingLockReleases.values());
   }
 
   protected async _completeCurrentParticipantRealtime() {
@@ -885,58 +938,37 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     });
   }
 
-  // The server time at `measuredAt` (performance.now) and `wallAt` (Date.now),
-  // read at the same instant.
-  private serverClock: { serverMs: number; measuredAt: number; wallAt: number } | undefined;
+  protected async _getServerTimeMs(): Promise<number> {
+    return (await this.readServerClock()).serverNow;
+  }
 
-  private serverClockMeasurement: Promise<void> | undefined;
+  // Concurrent callers share one clock read. A read overlapping another
+  // unacknowledged clock write from this browser sees that write's pending
+  // serverTimestamp() as null. Joiners get a slightly older time, so leases
+  // start when the shared request began, not when the caller joined.
+  private readServerClock() {
+    if (!this.serverClockRead) {
+      const requestedAt = performance.now();
+      this.serverClockRead = this.fetchServerTimeMs()
+        .then((serverNow) => ({ serverNow, requestedAt }))
+        .finally(() => { this.serverClockRead = undefined; });
+    }
+    return this.serverClockRead;
+  }
 
-  private static readonly SERVER_CLOCK_MAX_AGE_MS = 5 * 60_000;
-
-  // How far the monotonic and wall clocks may disagree before the cached
-  // measurement is distrusted.
-  private static readonly SERVER_CLOCK_MAX_DRIFT_MS = 1_000;
-
-  // Firestore has no clock to query, so stamp a document with the server's
-  // time and read the committed value back. Each engine uses its own document
-  // so independent browsers don't write one study-wide clock hotspot.
-  private async measureServerClock() {
+  private async fetchServerTimeMs(): Promise<number> {
+    await this.verifyStudyDatabase();
+    // Firestore has no clock to query, so stamp a document with the server's
+    // time and read the committed value back. Each engine uses its own document
+    // so independent browsers don't write one study-wide clock hotspot.
     const serverTimeDocument = doc(collection(doc(this.studyCollection, 'serverTime'), 'clients'), this.serverClockId);
-    // Anchor at the send: the server stamps the write after this instant, so
-    // the cached time never runs behind the server and a lease written from it
-    // cannot outlive its own local expiry.
-    const measuredAt = performance.now();
-    const wallAt = Date.now();
     await setDoc(serverTimeDocument, { readAt: serverTimestamp() }, { merge: true });
     const snapshot = await getDoc(serverTimeDocument);
     const readAt = snapshot.data()?.readAt;
     if (!(readAt instanceof Timestamp)) {
       throw new Error('Failed to read the server clock');
     }
-    this.serverClock = { serverMs: readAt.toMillis(), measuredAt, wallAt };
-  }
-
-  // Measuring costs a write and a read, so measure once and advance the result
-  // with the monotonic clock. Some platforms pause performance.now() while the
-  // device sleeps, which would leave the cached time behind the server, so
-  // re-measure whenever the wall clock has advanced differently.
-  protected async _getServerTimeMs(): Promise<number> {
-    await this.verifyStudyDatabase();
-    const clock = this.serverClock;
-    const elapsed = clock ? performance.now() - clock.measuredAt : 0;
-    if (
-      !clock
-      || elapsed > FirebaseStorageEngine.SERVER_CLOCK_MAX_AGE_MS
-      || Math.abs((Date.now() - clock.wallAt) - elapsed) > FirebaseStorageEngine.SERVER_CLOCK_MAX_DRIFT_MS
-    ) {
-      // Concurrent callers share one measurement.
-      this.serverClockMeasurement ??= this.measureServerClock().finally(() => {
-        this.serverClockMeasurement = undefined;
-      });
-      await this.serverClockMeasurement;
-    }
-    const measured = this.serverClock!;
-    return measured.serverMs + (performance.now() - measured.measuredAt);
+    return readAt.toMillis();
   }
 
   // The timeout transaction rechecks the settings and retries if they change, so

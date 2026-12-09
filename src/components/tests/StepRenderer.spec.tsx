@@ -162,8 +162,12 @@ vi.mock('../../store/hooks/useGamepad', () => ({
   useGamepad: (options: UseGamepadOptions) => { gamepadMocks.options = options; return { device: null, connected: false }; },
 }));
 
+const recordingMocks = vi.hoisted(() => ({
+  value: { isRejected: false } as Record<string, unknown>,
+}));
+
 vi.mock('../../store/hooks/useRecording', () => ({
-  useRecording: () => ({ isRejected: false }),
+  useRecording: () => recordingMocks.value,
   RecordingContext: { Provider: ({ children }: { children: ReactNode }) => <span>{children}</span> },
 }));
 
@@ -267,6 +271,7 @@ vi.mock('@mantine/core', () => ({
   Flex: forwardRef<HTMLDivElement, { children: ReactNode }>(function Flex({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <div ref={ref} data-pdf-export-root>{children}</div>;
   }),
+  Text: ({ children, c }: { children: ReactNode; c?: string }) => <p data-color={c}>{children}</p>,
   Menu: Object.assign(
     ({ children }: { children: ReactNode }) => <div>{children}</div>,
     {
@@ -310,6 +315,7 @@ describe('StepRenderer', () => {
     mockShowTitleBar = true;
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
+    recordingMocks.value = { isRejected: false };
     mockStorageEngine = {
       subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
     };
@@ -448,6 +454,40 @@ describe('StepRenderer', () => {
   test('renders outlet (study content area)', async () => {
     const { getAllByTestId } = await act(async () => render(<StepRenderer />));
     expect(getAllByTestId('outlet').length).toBeGreaterThan(0);
+  });
+
+  test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
+    const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
+      isRejected: false,
+      requiresScreenCapture: true,
+      isScreenPermission: false,
+      hasActiveScreenCapture: () => false,
+      screenRecordingError,
+      audioRecordingError,
+    });
+    recordingMocks.value = blocked(null, null);
+
+    const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
+    const alert = getByRole('alert');
+    const lines = () => Array.from(alert.children);
+    const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {
+      recordingMocks.value = blocked(screenRecordingError, audioRecordingError);
+      await act(async () => rerender(<StepRenderer />));
+      expect(getByRole('alert')).toBe(alert);
+    };
+
+    expect(queryByTestId('outlet')).toBeNull();
+    expect(alert.textContent).toBe('');
+
+    await update('Recording permission denied', null);
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied']);
+
+    await update('Recording permission denied', 'Microphone permission denied');
+    expect(lines().map((line) => line.textContent)).toEqual(['Recording permission denied', 'Microphone permission denied']);
+    lines().forEach((line) => expect(line.getAttribute('data-color')).toBe('red'));
+
+    await update(null, null);
+    expect(alert.textContent).toBe('');
   });
 
   test('exports the current study content', async () => {
