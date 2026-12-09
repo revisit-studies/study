@@ -105,7 +105,7 @@ export function AppAside() {
             mt={1}
           />
         </Flex>
-        <Flex direction="row" justify="space-between" align="center" mt="xs" opacity={0.7}>
+        <Flex direction="row" justify="space-between" align="center" mt="xs">
           <Text size="sm">
             Study Status:
             {' '}
@@ -135,7 +135,7 @@ export function AppAside() {
             )}
             {hasWebcamRecording && (
               <Tooltip label="Webcam recording enabled" withinPortal position="bottom">
-                <IconCamera size={16} color="orange" />
+                <IconCamera size={16} color="var(--mantine-color-orange-text)" />
               </Tooltip>
             )}
             {modes?.dataSharingEnabled

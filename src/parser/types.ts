@@ -51,12 +51,21 @@ export type GlobalStoreNumber = number | `{{globalVariables.${string}}}`;
 export interface GlobalConfig {
   /** A required json schema property. This should point to the GitHub link for the version of the schema you would like. See examples in the public folder for more information. */
   $schema: string;
+  /** An optional path to a Markdown file that explains what this set of studies is about. This should be a relative path from the public folder or an absolute URL. When provided, the document is shown on the left side of the landing page and the studies are shown as cards on the right. */
+  introductionPath?: string;
   /** Landing-page tabs in display order. Unassigned studies use the configured Studies tab, or a default Studies tab appended after configured tabs. If omitted or empty, all studies appear in Studies. */
   tabs?: {
     /** A unique, non-blank tab name. Study assignments and the tab URL parameter reference this exact label. */
     label: string;
     /** An optional Markdown description displayed above the studies in this tab. */
     description?: string;
+    /** Optional sections within this tab, in display order. When present, studies are shown under group headings with side navigation; studies without a group appear in a trailing "Other" group. */
+    groups?: {
+      /** A unique, non-blank group name within this tab. Study assignments reference this exact label. */
+      label: string;
+      /** An optional Markdown description displayed under the group heading. */
+      description?: string;
+    }[];
   }[];
   /** A required property that specifies the options for the configList property. */
   configs: {
@@ -68,6 +77,8 @@ export interface GlobalConfig {
       test?: boolean;
       /** The exact label of a configured tab. Unassigned studies appear in the default Studies tab. */
       tab?: string;
+      /** The exact label of a group defined on this study's tab. Ungrouped studies in a grouped tab appear in a trailing "Other" group. */
+      group?: string;
     };
   };
   /** A required property that is used to generate the list of available studies in the UI. This list is displayed on the landing page when running the app. */
@@ -108,6 +119,8 @@ export interface StudyMetadata {
   description: string;
   /** The organizations that are associated with your study. */
   organizations: string[];
+  /** An optional preview image of your study, shown at the top of its landing-page card. This should be a relative path from the public folder or an absolute URL. */
+  thumbnail?: string;
 }
 
 /**
@@ -344,8 +357,10 @@ export interface UIConfig {
   recordAudio?: boolean;
   /** Enables a click-and-hold microphone button instead of continuous recording. When true, audio is muted by default and is recorded only while the button is held. When false, recording starts immediately and can be paused/resumed via the microphone button. Defaults to false. */
   clickToRecord?: boolean;
-  /** Whether or not we want to utilize screen recording feature. If true, will record audio on all components unless deactivated on individual components. This must be set to true if you want to record audio on any component in your study. Defaults to false. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before any component that you want to record the screen on to ensure permissions are granted and screen capture has started. */
+  /** Record the screen by default. Individual components can override this setting. Defaults to false. Include $screen-recording.components.screenRecordingPermission for a dedicated setup step. Otherwise, the first screen-recorded task prompts participants to share. */
   recordScreen?: boolean;
+  /** Require an entire-monitor share for recorded tasks. When the browser does not report the capture source type, participants confirm their share in the preview. Use studyRules.browsers.allowed to restrict which browsers can participate. Requires recordScreen: true. Defaults to false. */
+  requireEntireScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If true, will record webcam video on all components unless deactivated on individual components. Defaults to false. Studies using webcam without screen capture should include the webcam permission component before any recorded component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
   /** Desired fps for recording screen. If possible, this value will be used, but if it's not possible, the user agent will use the closest possible match. */
@@ -1226,6 +1241,12 @@ export interface ButtonsResponse extends BaseResponse {
   optionOrder?: 'fixed' | 'random';
   /** Set to true to hide keybinding indicators on buttons. Defaults to false when keymapping is active, else false. */
   hideKeyVisual?: boolean;
+  /** Automatically submit and advance after a button is selected. Defaults to false. */
+  autoAdvanceToNextStep?: boolean;
+  /** Delay in milliseconds before submitting after a button is selected. Must be non-negative; defaults to 300. @minimum 0 */
+  autoAdvanceDelay?: number;
+  /** Whether the participant may change or clear a selected button. Defaults to true. */
+  allowResponseChange?: boolean;
 }
 
 /**
@@ -1401,6 +1422,8 @@ export interface BaseIndividualComponent {
   nextButtonDisableTime?: number;
   /** The time in milliseconds after which the participant is automatically advanced to the next component without saving answers from the current component. */
   nextButtonAutoAdvanceTime?: number;
+  /** Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed. */
+  hideNextButton?: boolean;
   /** The time in milliseconds before auto-advance when the warning message is shown. Defaults to 30000. */
   nextButtonAutoAdvanceWarningTime?: number;
   /** The warning message shown before auto-advance. Include `{seconds}` to interpolate the remaining number and `{unit}` to interpolate `second`/`seconds`. */
@@ -1421,7 +1444,7 @@ export interface BaseIndividualComponent {
   recordAudio?: boolean;
   /** Enables a click-and-hold microphone button instead of continuous recording. When true, audio is muted by default and is recorded only while the button is held. When false, recording starts immediately and can be paused/resumed via the microphone button. Defaults to false. */
   clickToRecord?: boolean;
-  /** Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started. */
+  /** Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing. */
   recordScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If present, will override the record webcam setting in the uiConfig. Studies using webcam without screen capture should include the webcam permission component before this component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
@@ -2423,7 +2446,7 @@ export interface LibraryConfig {
   baseComponents?: BaseComponents;
 }
 
-export type ErrorWarningCategory = 'invalid-config' | 'invalid-library-config' | 'undefined-library' | 'undefined-base-component' | 'undefined-component' | 'sequence-validation' | 'skip-validation' | 'unused-component' | 'disabled-sidebar' | 'empty-sidebar' | 'default-contact-email' | 'default-firebase-config' | 'default-supabase-config';
+export type ErrorWarningCategory = 'invalid-config' | 'invalid-library-config' | 'undefined-library' | 'undefined-base-component' | 'undefined-component' | 'sequence-validation' | 'response-validation' | 'skip-validation' | 'unused-component' | 'disabled-sidebar' | 'empty-sidebar' | 'default-contact-email' | 'default-firebase-config' | 'default-supabase-config' | 'local-storage-deployment';
 
 /**
  * @ignore

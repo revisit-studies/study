@@ -16,6 +16,7 @@ import {
 } from '../../utils/recordingWarnings';
 import { useStartupInteractionBlocked } from '../../components/StartupContext';
 import { useStoreSelector } from '../store';
+import type { EntireScreenVerification } from '../types';
 
 const SCREEN_PERMISSION_COMPONENT = '$screen-recording.components.screenRecordingPermission';
 const WEBCAM_PERMISSION_COMPONENT = '$webcam-recording.components.webcamRecordingPermission';
@@ -41,7 +42,9 @@ function stopRecorder(recorder: MediaRecorder | null) {
 export function useRecording() {
   const studyConfig = useStudyConfig();
 
-  const { recordScreenFPS, recordAudio } = studyConfig.uiConfig;
+  const {
+    recordScreenFPS, recordAudio, requireEntireScreen,
+  } = studyConfig.uiConfig;
 
   const recordVideoRef = useRef<HTMLVideoElement>(null);
   const webcamVideoRef = useRef<HTMLVideoElement>(null);
@@ -53,6 +56,7 @@ export function useRecording() {
   const [screenWithAudioRecording, setScreenWithAudioRecording] = useState(false);
   const [mediaCaptureStarted, setMediaCaptureStarted] = useState(false);
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
+  const [entireScreenConfirmation, setEntireScreenConfirmation] = useState<'pending' | 'participant-confirmed' | null>(null);
   const [isAudioCapturing, setIsAudioCapturing] = useState(false);
   const [isWebcamCapturing, setIsWebcamCapturing] = useState(false);
   const [isMediaCapturing, setIsMediaCapturing] = useState(false);
@@ -76,15 +80,16 @@ export function useRecording() {
   const isMounted = useRef(true);
 
   const currentTrialName = useRef<string | null>(null);
-  const assetIdentifier = useTrialAssetIdentifier();
+  const visitEntireScreenVerification = useRef<EntireScreenVerification | undefined>(undefined);
   const identifier = useCurrentIdentifier();
   const status = useStoredAnswer();
   const isAnalysis = useIsAnalysis();
   const startupInteractionBlocked = useStartupInteractionBlocked();
 
   const { storageEngine } = useStorageEngine();
-  const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
+  const { dataCollectionEnabled, developmentModeEnabled } = useStoreSelector((state) => state.modes);
   const completed = useStoreSelector((state) => state.completed);
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
   const completedRef = useRef(completed);
   completedRef.current = completed;
 
@@ -93,6 +98,8 @@ export function useRecording() {
   const [pageTitle] = useState(document.title);
 
   const {
+    isScreenRecordingPermission,
+    isBeforeScreenRecordingPermission,
     studyHasScreenRecording,
     studyHasAudioRecording,
     studyHasWebcamRecording,
@@ -101,6 +108,47 @@ export function useRecording() {
     currentComponentHasWebcamRecording,
     currentComponentHasClickToRecord,
   } = useRecordingConfig();
+
+  const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
+  const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
+  const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
+    || (studyHasScreenRecording && clickedPrevious);
+  const requiresScreenCapture = canRecordScreenVisit && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
+    && !isAnalysis && !completed && currentComponent !== 'end'
+    && dataCollectionEnabled && !developmentModeEnabled;
+  const getEntireScreenVerification = useCallback((): EntireScreenVerification | undefined => {
+    const videoTrack = screenMediaStream.current?.getVideoTracks()[0];
+    if (!requireEntireScreen || videoTrack?.readyState !== 'live') return undefined;
+    const { displaySurface } = videoTrack.getSettings();
+    if (displaySurface === 'monitor') return 'browser-verified';
+    if (displaySurface === undefined && entireScreenConfirmation === 'participant-confirmed') {
+      return 'participant-confirmed';
+    }
+    return undefined;
+  }, [entireScreenConfirmation, requireEntireScreen]);
+  const hasActiveScreenCapture = useCallback(() => (
+    isScreenCapturing && !isStartingCapture.current && screenMediaStream.current?.getVideoTracks()[0]?.readyState === 'live'
+    && (!requireEntireScreen || !!getEntireScreenVerification())
+  ), [getEntireScreenVerification, isScreenCapturing, requireEntireScreen]);
+  const getVisitEntireScreenVerification = useCallback(
+    () => (currentTrialName.current === identifier ? visitEntireScreenVerification.current : undefined),
+    [identifier],
+  );
+  const confirmEntireScreen = useCallback(() => {
+    const track = screenMediaStream.current?.getVideoTracks()[0];
+    if (entireScreenConfirmation === 'pending' && track?.readyState === 'live' && track.getSettings().displaySurface === undefined) {
+      setEntireScreenConfirmation('participant-confirmed');
+      setMediaCaptureStarted(true);
+    }
+  }, [entireScreenConfirmation]);
+  const entireScreenConfirmationPending = entireScreenConfirmation === 'pending';
+  const entireScreenCompatibilityMessage = requireEntireScreen && !navigator.mediaDevices?.getSupportedConstraints?.().displaySurface
+    ? 'This browser cannot verify that you are sharing an entire monitor. Make sure you choose an entire monitor, not a window or tab, then confirm it in the preview.'
+    : null;
+  const hasVisitRecording = useCallback(
+    () => currentTrialName.current === identifier && !!currentMediaRecorder.current,
+    [identifier],
+  );
 
   useLayoutEffect(() => {
     setIsMuted(currentComponentHasClickToRecord);
@@ -127,6 +175,7 @@ export function useRecording() {
       webcamVideoRef.current.srcObject = null;
     }
     setIsScreenCapturing(false);
+    setEntireScreenConfirmation(null);
     setIsAudioCapturing(false);
     setIsWebcamCapturing(false);
     setIsMediaCapturing(false);
@@ -150,6 +199,8 @@ export function useRecording() {
     analysisAudioStream.current = null;
     setAnalysisStreamReady(false);
     currentMediaRecorder.current = null;
+    currentTrialName.current = null;
+    visitEntireScreenVerification.current = undefined;
     webcamMediaRecorder.current = null;
     audioMediaRecorder.current = null;
 
@@ -200,7 +251,7 @@ export function useRecording() {
     if (completedRef.current || !dataCollectionEnabled || !(wantsScreen || wantsAudio || wantsWebcam)) {
       return;
     }
-    if ((wantsScreen && !screenMediaStream.current)
+    if ((wantsScreen && (!screenMediaStream.current || (requireEntireScreen && !getEntireScreenVerification())))
       || (wantsWebcam && !webcamMediaStream.current)
       || (wantsAudio && !audioMediaStream.current)) {
       return;
@@ -212,7 +263,9 @@ export function useRecording() {
       });
     }
 
+    visitEntireScreenVerification.current = undefined;
     if (wantsScreen && screenMediaStream.current) {
+      visitEntireScreenVerification.current = getEntireScreenVerification();
       const screenStream = new MediaStream([
         ...screenMediaStream.current.getVideoTracks(),
         ...(wantsAudio ? audioMediaStream.current?.getAudioTracks() ?? [] : []),
@@ -263,6 +316,8 @@ export function useRecording() {
     setIsWebcamRecording(wantsWebcam);
   }, [
     attachSaveHandler,
+    getEntireScreenVerification,
+    requireEntireScreen,
     currentComponentHasAudioRecording,
     currentComponentHasClickToRecord,
     currentComponentHasScreenRecording,
@@ -304,8 +359,7 @@ export function useRecording() {
   }, []);
 
   useEffect(() => {
-    const isPermissionComponent = currentComponent === SCREEN_PERMISSION_COMPONENT
-      || currentComponent === WEBCAM_PERMISSION_COMPONENT;
+    const isPermissionComponent = isScreenPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
     const missingRequiredCapture = (studyHasScreenRecording && !isScreenCapturing)
       || (studyHasWebcamRecording && !isWebcamCapturing)
       || ((studyHasScreenRecording || studyHasWebcamRecording) && studyHasAudioRecording && !isAudioCapturing);
@@ -317,6 +371,7 @@ export function useRecording() {
     currentComponent,
     isAudioCapturing,
     isScreenCapturing,
+    isScreenPermission,
     isWebcamCapturing,
     mediaCaptureStarted,
     studyHasAudioRecording,
@@ -416,7 +471,7 @@ export function useRecording() {
 
   // For studies with screen or webcam recording.
   useEffect(() => {
-    if (startupInteractionBlocked || completed || !studyConfig || !(studyHasScreenRecording || studyHasWebcamRecording) || !storageEngine || (status && status.endTime > 0 && !studyConfig.globalVariables) || isAnalysis) {
+    if (startupInteractionBlocked || completed || !studyConfig || !(studyHasScreenRecording || studyHasWebcamRecording) || !storageEngine || isAnalysis) {
       return;
     }
 
@@ -425,7 +480,7 @@ export function useRecording() {
       currentTrialName.current = null;
     }
 
-    if (assetIdentifier && currentComponent !== 'end' && isMediaCapturing && currentTrialName.current !== identifier && (currentComponentHasAudioRecording || currentComponentHasScreenRecording || currentComponentHasWebcamRecording)) {
+    if (canRecordScreenVisit && assetIdentifier && currentComponent !== 'end' && isMediaCapturing && !entireScreenConfirmationPending && currentTrialName.current !== identifier && (currentComponentHasAudioRecording || currentComponentHasScreenRecording || currentComponentHasWebcamRecording)) {
       currentTrialName.current = identifier;
       startScreenRecording(assetIdentifier);
     }
@@ -435,7 +490,7 @@ export function useRecording() {
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, currentComponentHasScreenRecording, currentComponentHasWebcamRecording, isMediaCapturing, completed]);
+  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, currentComponentHasScreenRecording, currentComponentHasWebcamRecording, isMediaCapturing, entireScreenConfirmationPending, completed, canRecordScreenVisit]);
 
   // Start persistent capture. Per-trial recording begins in the navigation effect above.
   const startMediaCapture = useCallback(async ({
@@ -461,6 +516,7 @@ export function useRecording() {
     let screenStream: MediaStream | null = null;
     let webcamStream: MediaStream | null = null;
     let micStream: MediaStream | null = null;
+    let needsEntireScreenConfirmation = false;
 
     const isCurrentAttempt = () => !completedRef.current && isMounted.current && captureAttempt.current === attempt;
     const hasLiveTracks = (stream: MediaStream | null) => !!stream
@@ -486,15 +542,37 @@ export function useRecording() {
     try {
       setRecordingError(null);
       setAudioRecordingError(null);
+      if (includeScreen && requireEntireScreen && !navigator.mediaDevices?.getDisplayMedia) {
+        setRecordingError('This browser does not support whole-monitor sharing.');
+        return;
+      }
 
       screenStream = includeScreen ? await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'browser', ...(recordScreenFPS ? { frameRate: { ideal: recordScreenFPS } } : {}) },
+        video: {
+          displaySurface: requireEntireScreen ? 'monitor' : 'browser',
+          ...(recordScreenFPS ? { frameRate: { ideal: recordScreenFPS } } : {}),
+        },
         audio: false,
         // @ts-expect-error: experimental (selfBrowserSurface and preferCurrentTab are not yet standardized)
         // https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia#selfbrowsersurface
-        selfBrowserSurface: 'include',
-        preferCurrentTab: true,
+        selfBrowserSurface: requireEntireScreen ? 'exclude' : 'include',
+        ...(!requireEntireScreen && { preferCurrentTab: true }),
       }) : null;
+      if (includeScreen && requireEntireScreen && isCurrentAttempt()) {
+        const track = screenStream?.getVideoTracks()[0];
+        const surface = track?.getSettings().displaySurface;
+        const live = track?.readyState === 'live';
+        needsEntireScreenConfirmation = surface === undefined;
+        if (!live || (surface !== 'monitor' && !needsEntireScreenConfirmation)) {
+          stopAcquiredStreams();
+          if (!live) {
+            setRecordingError('Screen sharing has stopped. Please share an entire monitor again.');
+          } else {
+            setRecordingError('Please share an entire monitor. A tab or window cannot be used for this study.');
+          }
+          return;
+        }
+      }
       attachEndedHandler(screenStream);
       if (!isCurrentAttempt() || (includeScreen && !hasLiveTracks(screenStream))) {
         stopAcquiredStreams();
@@ -541,12 +619,6 @@ export function useRecording() {
         setAnalysisStreamReady(true);
       }
 
-      if (recordVideoRef.current) {
-        recordVideoRef.current.srcObject = screenStream;
-        if (screenStream) {
-          recordVideoRef.current.play().catch(() => undefined);
-        }
-      }
       if (webcamVideoRef.current) {
         webcamVideoRef.current.srcObject = webcamStream;
         if (webcamStream) {
@@ -555,10 +627,13 @@ export function useRecording() {
       }
 
       setIsScreenCapturing(!!screenStream);
+      setEntireScreenConfirmation(needsEntireScreenConfirmation ? 'pending' : null);
       setIsWebcamCapturing(!!webcamStream);
       setIsAudioCapturing(!!micStream);
       setIsMediaCapturing(!!(screenStream || webcamStream || micStream));
-      setMediaCaptureStarted(true);
+      if (!needsEntireScreenConfirmation) {
+        setMediaCaptureStarted(true);
+      }
       setScreenWithAudioRecording(!!(screenStream && micStream && recordAudio));
       setIsRejected(false);
     } catch (err) {
@@ -574,7 +649,15 @@ export function useRecording() {
       }
       document.title = pageTitle;
     }
-  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, stopScreenCapture]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, stopScreenCapture]);
+
+  useEffect(() => {
+    const video = recordVideoRef.current;
+    if (video && video.srcObject !== screenMediaStream.current) {
+      video.srcObject = screenMediaStream.current;
+      if (video.srcObject) video.play().catch(() => undefined);
+    }
+  }, [entireScreenConfirmationPending, isScreenCapturing, identifier]);
 
   const startScreenCapture = useCallback(() => {
     startMediaCapture({
@@ -688,6 +771,15 @@ export function useRecording() {
     setIsMuted,
     recordAudio,
     startScreenCapture,
+    requiresScreenCapture,
+    isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
+    isScreenPermission,
+    hasActiveScreenCapture,
+    hasVisitRecording,
+    getVisitEntireScreenVerification,
+    entireScreenConfirmationPending,
+    entireScreenCompatibilityMessage,
+    confirmEntireScreen,
     startWebcamCapture,
     stopScreenCapture,
     startScreenRecording,

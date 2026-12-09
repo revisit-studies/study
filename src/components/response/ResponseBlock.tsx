@@ -3,11 +3,11 @@ import {
 } from '@mantine/core';
 
 import React, {
-  useEffect, useMemo, useCallback, useRef,
+  useEffect, useMemo, useCallback, useRef, useState,
 } from 'react';
 import isEqual from 'lodash.isequal';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { Registry } from '@trrack/core';
 import { useGlobalStore } from '../../store/hooks/useGlobalStore';
 import {
@@ -49,6 +49,7 @@ import {
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
+import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
 import { useManagedTrrack } from '../../store/hooks/useRevisitTrrack';
 import { useTrialProvenance } from '../../store/hooks/useTrialProvenance';
@@ -95,6 +96,8 @@ export function ResponseBlock({
   const storeDispatch = useStoreDispatch();
   const {
     clearResponseAnswers, updateProvenance, updateResponseBlockValidation, saveIncorrectAnswer, saveTrialAnswer, setResponseSubmitAttempt, setStimulusSubmitAttempt, setCheckAnswerResult,
+    setButtonAutoAdvancePending, clearButtonAutoAdvancePending, setButtonSelection,
+    setButtonAutoAdvanceContinuationOwner, clearButtonAutoAdvanceContinuationOwner,
   } = useStoreActions();
 
   const currentStep = useCurrentStep();
@@ -108,9 +111,11 @@ export function ResponseBlock({
     : undefined), [retainedProvenance]);
   const storedAnswer = useMemo(() => currentProvenance?.form ?? restoredForm ?? status?.answer, [currentProvenance, restoredForm, status]);
   const storedAnswerData = useStoredAnswer();
+  const answerFinalized = !!status && status.endTime !== -1;
   const formOrders: Record<string, string[]> = useMemo(() => storedAnswerData?.formOrder || {}, [storedAnswerData]);
 
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const allResponses = useMemo(() => (formOrders?.response
     ? formOrders.response
@@ -120,6 +125,12 @@ export function ResponseBlock({
   ), [config?.response, formOrders]);
 
   const responses = useMemo(() => allResponses.filter((r) => (r.location ? r.location === location : location === 'belowStimulus')), [allResponses, location]);
+  const trackedButtonResponseIds = useMemo(() => new Set(responses
+    .filter((response) => response.type === 'buttons' && (response.autoAdvanceToNextStep === true || response.allowResponseChange === false))
+    .map((response) => response.id)), [responses]);
+  const getTrackedButtonSelections = useCallback((state: FormElementProvenance) => (
+    state.selectedButtonResponses?.filter((id) => trackedButtonResponseIds.has(id)) ?? []
+  ), [trackedButtonResponseIds]);
 
   const responsesWithDefaults = useMemo(() => responses.map((response) => {
     if (response.type !== 'textOnly' && response.type !== 'divider') {
@@ -142,12 +153,15 @@ export function ResponseBlock({
   }), [allResponses]);
   // Set up trrack to store provenance graph of the answerValidator status
   const lastInteractionSourceRef = useRef<'keyboard' | 'click'>('click');
+  const pendingDontKnowSelectionRef = useRef<string | null>(null);
   const { actions, registry } = useMemo(() => {
     const reg = Registry.create();
 
-    const updateFormAction = reg.register('update', (state, payload: { values: StoredAnswer['answer']; interactionSource: 'keyboard' | 'click' }) => {
+    const updateFormAction = reg.register('update', (state, payload: { values: StoredAnswer['answer']; interactionSource: 'keyboard' | 'click'; selectedButtonResponses: string[] }) => {
       state.form = payload.values;
       state.interactionSource = payload.interactionSource;
+      if (payload.selectedButtonResponses.length) state.selectedButtonResponses = payload.selectedButtonResponses;
+      else delete state.selectedButtonResponses;
       return state;
     });
     const updateShowResponseErrorsAction = reg.register('show-response-errors', (state, payload: boolean) => {
@@ -179,6 +193,17 @@ export function ResponseBlock({
       interactionSource: 'click',
     },
   }, reportProvenance, identifier, isAnalysis ? undefined : retainedProvenance);
+  const [selectedButtonResponses, setSelectedButtonResponses] = useState<string[]>(
+    () => getTrackedButtonSelections(trrack.getState() as unknown as FormElementProvenance),
+  );
+  const restoredButtonSelectionsRef = useRef<string[]>([]);
+  const restoredAutoAdvanceResponseIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const restoredSelections = getTrackedButtonSelections(trrack.getState() as unknown as FormElementProvenance);
+    setSelectedButtonResponses(restoredSelections);
+    restoredButtonSelectionsRef.current = restoredSelections;
+    restoredSelections.forEach((responseId) => storeDispatch(setButtonSelection({ identifier, responseId, selected: true })));
+  }, [getTrackedButtonSelections, identifier, storeDispatch, trrack, setButtonSelection]);
 
   const reactiveAnswers = useStoreSelector((state) => state.reactiveAnswers);
 
@@ -187,7 +212,11 @@ export function ResponseBlock({
 
   const trialValidation = useStoreSelector((state) => state.trialValidation);
   const analysisProvState = useStoreSelector((state) => state.analysisProvState);
-  const { goToNextStep } = useNextStep(config.response, config.correctAnswer);
+  const buttonAutoAdvancePending = useStoreSelector((state) => state.buttonAutoAdvancePending[identifier]);
+  const buttonAutoAdvanceContinuationOwner = useStoreSelector((state) => state.buttonAutoAdvanceContinuationOwner[identifier]);
+  const globalStoreError = useStoreSelector((state) => state.globalStoreError);
+  const buttonSelectionIds = useStoreSelector((state) => state.buttonSelectionIds[identifier]);
+  const { goToNextStep, getNextStepTiming, isNextDisabled } = useNextStep(config.response, config.correctAnswer);
 
   const studyConfig = useStudyConfig();
 
@@ -198,10 +227,83 @@ export function ResponseBlock({
   );
   const allowFailedTraining = useMemo(() => config?.allowFailedTraining ?? studyConfig.uiConfig.allowFailedTraining ?? true, [config, studyConfig]);
   const trainingAttempts = useMemo(() => config?.trainingAttempts ?? studyConfig.uiConfig.trainingAttempts ?? 2, [config, studyConfig]);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const autoAdvanceTimerOwnerRef = useRef<{ identifier: string; responseId: string; location: ResponseBlockLocation } | undefined>(undefined);
+  const autoAdvanceIdentifierRef = useRef(identifier);
+  const autoAdvanceTriggeredRef = useRef(false);
+  const pendingAutoAdvanceAttemptRef = useRef<number | null>(null);
+  const autoAdvanceContinuationDueAtRef = useRef<number | null>(null);
+  const autoAdvanceContinuationOwnerRef = useRef<string | null>(null);
+  const setAutoAdvanceContinuationDueAt = useCallback((dueAt: number | null, responseId?: string) => {
+    autoAdvanceContinuationDueAtRef.current = dueAt;
+    if (dueAt === null) {
+      storeDispatch(clearButtonAutoAdvanceContinuationOwner(identifier));
+      autoAdvanceContinuationOwnerRef.current = null;
+    } else if (responseId) {
+      storeDispatch(setButtonAutoAdvanceContinuationOwner({
+        identifier,
+        responseId,
+        location,
+        dueAt,
+      }));
+      autoAdvanceContinuationOwnerRef.current = responseId;
+    }
+  }, [clearButtonAutoAdvanceContinuationOwner, identifier, location, setButtonAutoAdvanceContinuationOwner, storeDispatch]);
+  const restoredContinuationStartedRef = useRef<string | null>(null);
+  const [autoAdvanceGradeFailed, setAutoAdvanceGradeFailed] = useState(false);
+  const autoAdvanceActionRef = useRef<() => void>(() => {});
+  const autoAdvanceRunnerRef = useRef<() => void>(() => {});
+  const autoAdvanceContinuationRef = useRef<() => void>(() => {});
+
+  useEffect(() => () => {
+    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+    const timerOwner = autoAdvanceTimerOwnerRef.current;
+    const continuationOwner = autoAdvanceContinuationOwnerRef.current;
+    autoAdvanceTimerRef.current = undefined;
+    autoAdvanceTimerOwnerRef.current = undefined;
+    autoAdvanceContinuationDueAtRef.current = null;
+    if (timerOwner?.identifier === identifier && timerOwner.location === location) {
+      storeDispatch(clearButtonAutoAdvancePending(timerOwner.identifier));
+    }
+    if (continuationOwner) storeDispatch(clearButtonAutoAdvanceContinuationOwner(identifier));
+  }, [clearButtonAutoAdvanceContinuationOwner, clearButtonAutoAdvancePending, identifier, location, storeDispatch]);
+  useEffect(() => {
+    if (autoAdvanceIdentifierRef.current === identifier) return;
+    const previousIdentifier = autoAdvanceIdentifierRef.current;
+    autoAdvanceIdentifierRef.current = identifier;
+    storeDispatch(clearButtonAutoAdvanceContinuationOwner(previousIdentifier));
+    autoAdvanceTriggeredRef.current = false;
+    pendingAutoAdvanceAttemptRef.current = null;
+    autoAdvanceContinuationDueAtRef.current = null;
+    restoredContinuationStartedRef.current = null;
+    restoredAutoAdvanceResponseIdRef.current = null;
+    setAutoAdvanceGradeFailed(false);
+  }, [clearButtonAutoAdvanceContinuationOwner, identifier, storeDispatch]);
+  useEffect(() => {
+    const owner = buttonAutoAdvanceContinuationOwner;
+    if (owner?.location === location) {
+      autoAdvanceContinuationOwnerRef.current = owner.responseId;
+      if (autoAdvanceContinuationDueAtRef.current === null) {
+        autoAdvanceContinuationDueAtRef.current = owner.dueAt;
+      }
+      return;
+    }
+    if (autoAdvanceContinuationOwnerRef.current !== null) {
+      autoAdvanceContinuationDueAtRef.current = null;
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+    }
+    autoAdvanceContinuationOwnerRef.current = null;
+  }, [buttonAutoAdvanceContinuationOwner, location]);
   const savedSubmitAttempt = storedAnswerData?.responseSubmitAttempted ?? status?.responseSubmitAttempted ?? false;
   const currentSubmitAttempt = useStoreSelector((state) => state.responseSubmitAttempted[identifier]);
   const liveErrors = currentSubmitAttempt ?? savedSubmitAttempt;
   const savedCheckAnswer = storedAnswerData?.checkAnswer ?? status?.checkAnswer;
+  const restoredCheckAnswerRef = useRef({ identifier, checkAnswer: savedCheckAnswer });
+  if (restoredCheckAnswerRef.current.identifier !== identifier) {
+    restoredCheckAnswerRef.current = { identifier, checkAnswer: savedCheckAnswer };
+  }
   const currentCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
   const storeAnswers = useStoreSelector((state) => state.answers);
   const dataCollectionEnabled = useStoreSelector((state) => state.modes.dataCollectionEnabled);
@@ -246,6 +348,8 @@ export function ResponseBlock({
     [allResponsesWithDefaults],
   );
 
+  // Re-read the modules if one finishes loading after this block first renders.
+  const studyModulesVersion = useStudyModules();
   const customResponseModules = useMemo(() => Object.fromEntries(
     customResponses.map((response) => [response.id, {
       response,
@@ -254,7 +358,8 @@ export function ResponseBlock({
   ) as Record<string, {
     response: (typeof customResponses)[number];
     module: ReturnType<typeof getCustomResponseModule>;
-  }>, [customResponses]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }>, [customResponses, studyModulesVersion]);
 
   const customResponseValidators = useMemo(
     () => Object.fromEntries(
@@ -304,6 +409,9 @@ export function ResponseBlock({
   const checkAnswerScores = currentCheckAnswer?.scores;
   // Unlock Next after a correct answer, or once attempts run out if failed training is allowed.
   const canContinueAfterFeedback = attemptsUsed > 0 && (hasCorrectAnswer || (allowFailedTraining && usedAllAttempts));
+  const restoredCheckAnswer = restoredCheckAnswerRef.current.checkAnswer;
+  const restoredCanContinue = !!restoredCheckAnswer && restoredCheckAnswer.attemptsUsed > 0
+    && (restoredCheckAnswer.correct || (allowFailedTraining && trainingAttempts >= 0 && restoredCheckAnswer.attemptsUsed >= trainingAttempts));
   const bypassValidationForFailedTraining = hasCorrectAnswerFeedback && allowFailedTraining && usedAllAttempts;
   const disabledAttempts = hasCorrectAnswerFeedback && (usedAllAttempts || hasCorrectAnswer);
   const persistedVisibilityScores = isAnalysis
@@ -335,6 +443,137 @@ export function ResponseBlock({
     ...answerValidator.values,
   }, {}, config.correctAnswer, persistedVisibilityScores, globalStore);
   const applicableResponses = allResponsesWithDefaults.filter((response) => visibleIds.has(response.id));
+  const autoAdvanceButtons = applicableResponses.filter((response) => !response.hidden && response.type === 'buttons' && response.autoAdvanceToNextStep);
+  const autoAdvanceButtonsEnabled = autoAdvanceButtons.length > 0;
+  const uncapturedAutoAdvanceButtons = autoAdvanceButtons.filter((response) => !response.paramCapture || !searchParams.get(response.paramCapture));
+  const selectedButtonResponseIds = useMemo(
+    () => new Set([...(buttonSelectionIds ?? []), ...selectedButtonResponses]),
+    [buttonSelectionIds, selectedButtonResponses],
+  );
+  const selectedAutoAdvanceResponse = autoAdvanceButtons.find((response) => selectedButtonResponseIds.has(response.id));
+  const hasUnansweredOptionalAutoAdvanceButton = uncapturedAutoAdvanceButtons.some((response) => (
+    response.required === false
+    && !selectedButtonResponseIds.has(response.id)
+  ));
+  const hasPendingAutoAdvance = !!buttonAutoAdvancePending || !!buttonAutoAdvanceContinuationOwner;
+  const needsManualContinuation = canContinueAfterFeedback && !hasPendingAutoAdvance && !selectedAutoAdvanceResponse;
+  // Auto-advance trials need a manual path when they cannot start or resume a timer.
+  const hideNextButton = !!config.hideNextButton && (!autoAdvanceButtonsEnabled
+    || (!answerFinalized && uncapturedAutoAdvanceButtons.length > 0
+      && !needsManualContinuation
+      && (!hasUnansweredOptionalAutoAdvanceButton || hasPendingAutoAdvance)));
+  useEffect(() => {
+    if (!buttonAutoAdvanceContinuationOwner) return;
+    const response = allResponsesWithDefaults.find((candidate) => candidate.id === buttonAutoAdvanceContinuationOwner.responseId);
+    if (!response || response.type !== 'buttons') return;
+    const responseLocation = response.location ?? 'belowStimulus';
+    if (!trialValidation[identifier]?.[responseLocation]?.initialized) return;
+    const value = combinedValues[response.id];
+    if ((value === undefined || value === '') && combinedValues[`${response.id}-dontKnow`] !== true) {
+      setAutoAdvanceContinuationDueAt(null);
+    }
+  }, [allResponsesWithDefaults, buttonAutoAdvanceContinuationOwner, combinedValues, identifier, setAutoAdvanceContinuationDueAt, trialValidation]);
+  const hasLockedAutoAdvanceSelection = applicableResponses.some((response) => (
+    response.type === 'buttons'
+    && response.autoAdvanceToNextStep
+    && response.allowResponseChange === false
+    && selectedButtonResponseIds.has(response.id)
+  ));
+  autoAdvanceRunnerRef.current = () => {
+    if (autoAdvanceTriggeredRef.current) return;
+    const pending = buttonAutoAdvancePending;
+    const response = pending && allResponses.find((candidate) => candidate.id === pending.responseId);
+    if (response && (response.location ?? 'belowStimulus') !== location) {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+      return;
+    }
+    const hasSelection = !!response && selectedButtonResponseIds.has(response.id);
+    if (!pending || !response || response.hidden || !visibleIds.has(response.id) || !hasSelection) {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+      if (pending) storeDispatch(clearButtonAutoAdvancePending(identifier));
+      return;
+    }
+
+    const selectionDelayRemaining = pending.dueAt - Date.now();
+    if (selectionDelayRemaining > 0) {
+      autoAdvanceTimerOwnerRef.current = { identifier, responseId: response.id, location };
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        autoAdvanceTimerRef.current = undefined;
+        autoAdvanceRunnerRef.current();
+      }, selectionDelayRemaining);
+      return;
+    }
+
+    if (isNextDisabled) return;
+
+    const timing = getNextStepTiming();
+    if (!timing.eligible) {
+      if (timing.retryAfterMs !== undefined) {
+        autoAdvanceTimerOwnerRef.current = { identifier, responseId: response.id, location };
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          autoAdvanceTimerRef.current = undefined;
+          autoAdvanceRunnerRef.current();
+        }, timing.retryAfterMs);
+      } else {
+        autoAdvanceTimerRef.current = undefined;
+        autoAdvanceTimerOwnerRef.current = undefined;
+        storeDispatch(clearButtonAutoAdvancePending(identifier));
+      }
+      return;
+    }
+
+    autoAdvanceTriggeredRef.current = true;
+    autoAdvanceActionRef.current();
+  };
+  useEffect(() => {
+    if (!isNextDisabled && buttonAutoAdvancePending && !autoAdvanceTimerRef.current) autoAdvanceRunnerRef.current();
+  }, [buttonAutoAdvancePending, isNextDisabled]);
+  useEffect(() => {
+    if (!buttonAutoAdvancePending) return;
+    const response = allResponses.find((candidate) => candidate.id === buttonAutoAdvancePending.responseId);
+    if (response && (response.location ?? 'belowStimulus') !== location) {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+      return;
+    }
+    if (response && !response.hidden && visibleIds.has(response.id)) return;
+    if (response && (response.location ?? 'belowStimulus') === location && autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+    }
+    storeDispatch(clearButtonAutoAdvancePending(identifier));
+  }, [allResponses, buttonAutoAdvancePending, identifier, location, storeDispatch, clearButtonAutoAdvancePending, visibleIds]);
+  useEffect(() => {
+    const hiddenSelections = responses.filter((response) => (
+      response.type === 'buttons'
+      && trackedButtonResponseIds.has(response.id)
+      && response.visibleIf
+      && (!visibleIds.has(response.id)
+        || ((answerValidator.values[response.id] === undefined || answerValidator.values[response.id] === '')
+          && answerValidator.values[`${response.id}-dontKnow`] !== true))
+      && ((buttonSelectionIds ?? []).includes(response.id) || selectedButtonResponses.includes(response.id))
+    ));
+    if (!hiddenSelections.length) return;
+
+    const hiddenIds = new Set(hiddenSelections.map((response) => response.id));
+    setSelectedButtonResponses((previous) => previous.filter((id) => !hiddenIds.has(id)));
+    hiddenSelections.forEach((response) => storeDispatch(setButtonSelection({ identifier, responseId: response.id, selected: false })));
+    if (buttonAutoAdvanceContinuationOwner && hiddenIds.has(buttonAutoAdvanceContinuationOwner.responseId)) {
+      setAutoAdvanceContinuationDueAt(null);
+    }
+    if (buttonAutoAdvancePending && hiddenIds.has(buttonAutoAdvancePending.responseId)) {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+    }
+  }, [responses, trackedButtonResponseIds, visibleIds, answerValidator.values, buttonSelectionIds, selectedButtonResponses, buttonAutoAdvanceContinuationOwner, buttonAutoAdvancePending, identifier, setAutoAdvanceContinuationDueAt, storeDispatch, setButtonSelection, clearButtonAutoAdvancePending]);
   useEffect(() => {
     if (isAnalysis) return;
     const hiddenIds = responses.filter((response) => response.visibleIf && !visibleIds.has(response.id))
@@ -462,7 +701,59 @@ export function ResponseBlock({
       ? value.target.value
       : value;
     answerValidator.setFieldValue(responseId, targetValue as never);
-  }, [answerValidator]);
+    const response = allResponses.find((candidate) => candidate.id === responseId);
+    const ownsRestoredContinuation = restoredAutoAdvanceResponseIdRef.current === responseId;
+    const ownsPendingSelection = buttonAutoAdvancePending?.responseId === responseId;
+    const ownsContinuation = buttonAutoAdvanceContinuationOwner?.responseId === responseId;
+    const replacesContinuation = response?.type === 'buttons'
+      && response.autoAdvanceToNextStep
+      && !!targetValue
+      && !!buttonAutoAdvanceContinuationOwner
+      && !ownsContinuation;
+    const ownsContinuationTimer = (ownsContinuation || replacesContinuation)
+      && buttonAutoAdvanceContinuationOwner?.location === location;
+    const ownsSelectionTimer = autoAdvanceTimerOwnerRef.current?.identifier === identifier
+      && autoAdvanceTimerOwnerRef.current.responseId === responseId
+      && autoAdvanceTimerOwnerRef.current.location === location;
+    if (ownsRestoredContinuation || ownsContinuation || replacesContinuation) {
+      restoredAutoAdvanceResponseIdRef.current = null;
+      setAutoAdvanceContinuationDueAt(null);
+    }
+    if (ownsContinuationTimer || ownsSelectionTimer) {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = undefined;
+      autoAdvanceTimerOwnerRef.current = undefined;
+    }
+    if (response?.type === 'buttons' && trackedButtonResponseIds.has(responseId)) {
+      const isDontKnowSelection = pendingDontKnowSelectionRef.current === responseId;
+      pendingDontKnowSelectionRef.current = null;
+      const selected = !!targetValue || isDontKnowSelection;
+      setSelectedButtonResponses((previous) => (selected
+        ? [...new Set([...previous, responseId])]
+        : previous.filter((id) => id !== responseId)));
+      storeDispatch(setButtonSelection({ identifier, responseId, selected }));
+
+      if (response.autoAdvanceToNextStep) {
+        if (selected || ownsPendingSelection) {
+          if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+          autoAdvanceTimerRef.current = undefined;
+          autoAdvanceTimerOwnerRef.current = undefined;
+          autoAdvanceTriggeredRef.current = false;
+          if (selected) {
+            const delay = response.autoAdvanceDelay ?? 300;
+            storeDispatch(setButtonAutoAdvancePending({ identifier, responseId, dueAt: Date.now() + delay }));
+            autoAdvanceTimerOwnerRef.current = { identifier, responseId, location };
+            autoAdvanceTimerRef.current = setTimeout(() => {
+              autoAdvanceTimerRef.current = undefined;
+              autoAdvanceRunnerRef.current();
+            }, delay);
+          } else {
+            storeDispatch(clearButtonAutoAdvancePending(identifier));
+          }
+        }
+      }
+    }
+  }, [allResponses, answerValidator, buttonAutoAdvanceContinuationOwner, buttonAutoAdvancePending, clearButtonAutoAdvancePending, identifier, location, setAutoAdvanceContinuationDueAt, setButtonAutoAdvancePending, setButtonSelection, storeDispatch, trackedButtonResponseIds]);
   const revealResponseErrors = useCallback(() => {
     storeDispatch(setResponseSubmitAttempt({ identifier, attempted: true }));
     answerValidator.validate();
@@ -531,10 +822,13 @@ export function ResponseBlock({
     if (isAnalysis) return;
     const interactionSource = lastInteractionSourceRef.current;
     lastInteractionSourceRef.current = 'click';
-    if (!isEqual(trrack.getState().form, answerValidator.values)) {
+    const currentFormState = trrack.getState() as unknown as FormElementProvenance;
+    if (!isEqual(currentFormState.form, answerValidator.values)
+      || !isEqual(getTrackedButtonSelections(currentFormState), selectedButtonResponses)) {
       trrack.apply(`Update form field (${interactionSource})`, actions.updateFormAction({
         values: structuredClone(answerValidator.values),
         interactionSource,
+        selectedButtonResponses,
       }));
     }
 
@@ -548,7 +842,7 @@ export function ResponseBlock({
       }),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answerValidator.values, validationIsValid, identifier, location, storeDispatch, updateResponseBlockValidation]);
+  }, [answerValidator.values, validationIsValid, getTrackedButtonSelections, identifier, location, storeDispatch, updateResponseBlockValidation, selectedButtonResponses]);
   useEffect(() => {
     if (isAnalysis || !liveErrors || hasRecordedShowErrorsRef.current) {
       return;
@@ -648,12 +942,12 @@ export function ResponseBlock({
   const checkAnswerProvideFeedback = useCallback(() => {
     if (hasStimulusIssue) {
       revealStimulusErrors();
-      return;
+      return false;
     }
 
     if (hasResponseIssues) {
       revealResponseErrors();
-      return;
+      return false;
     }
 
     const newAttemptsUsed = attemptsUsed + 1;
@@ -695,7 +989,7 @@ export function ResponseBlock({
         message: `The scoring configuration could not be loaded for: ${scoringErrors.join(', ')}. Please contact the study administrator.`,
         color: 'red',
       });
-      return;
+      return false;
     }
     const responseCorrectness: Record<string, boolean> = Object.fromEntries(
       applicableCorrectAnswers.map((configCorrectAnswer) => {
@@ -753,7 +1047,7 @@ export function ResponseBlock({
         message: `The scoring configuration could not be loaded for: ${[...new Set(scoringErrors)].join(', ')}. Please contact the study administrator.`,
         color: 'red',
       });
-      return;
+      return false;
     }
     const allCorrect = Object.values(responseCorrectness).every((isCorrect) => isCorrect);
 
@@ -776,7 +1070,26 @@ export function ResponseBlock({
       ...(Object.keys(scores).length > 0 ? { scores, answerSnapshot: structuredClone(allAnswers) } : {}),
       checkedAnswers: structuredClone(allAnswers),
     }));
+    return true;
   }, [globalStore, allResponsesWithDefaults, attemptsUsed, config, currentCheckAnswer, hasCorrectAnswerFeedback, hasResponseIssues, hasStimulusIssue, identifier, revealResponseErrors, revealStimulusErrors, saveIncorrectAnswer, setCheckAnswerResult, storeDispatch, trialValidation]);
+
+  const checkAnswerManually = useCallback(() => {
+    if (usedAllAttempts || pendingAutoAdvanceAttemptRef.current !== null || autoAdvanceContinuationDueAtRef.current !== null) return;
+    if (!checkAnswerProvideFeedback() || !autoAdvanceButtonsEnabled || (answerFinalized && !buttonAutoAdvancePending)) return;
+    const pendingResponseId = buttonAutoAdvancePending
+      && selectedButtonResponseIds.has(buttonAutoAdvancePending.responseId)
+      ? buttonAutoAdvancePending.responseId
+      : selectedAutoAdvanceResponse?.id;
+    setAutoAdvanceGradeFailed(false);
+    if (!pendingResponseId) return;
+    setAutoAdvanceContinuationDueAt(buttonAutoAdvancePending?.dueAt ?? Date.now(), pendingResponseId);
+    pendingAutoAdvanceAttemptRef.current = attemptsUsed;
+    autoAdvanceTriggeredRef.current = true;
+    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+    autoAdvanceTimerRef.current = undefined;
+    autoAdvanceTimerOwnerRef.current = undefined;
+    if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
+  }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, buttonAutoAdvancePending, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, identifier, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, storeDispatch, usedAllAttempts]);
 
   const nextButtonText = useMemo(() => config?.nextButtonText ?? studyConfig.uiConfig.nextButtonText ?? 'Next', [config, studyConfig]);
 
@@ -847,19 +1160,210 @@ export function ResponseBlock({
     return () => clearTimeout(timer);
   }, [allowFailedTraining, currentCheckAnswer, hasCorrectAnswer, hasCorrectAnswerFeedback, isAnalysis, navigate, showBtnsInLocation, usedAllAttempts]);
 
-  const handleNextClick = useCallback(() => {
+  const handleNextClick = useCallback((enforceTimeRestrictions?: boolean) => {
     if (hasStimulusIssue) {
       revealStimulusErrors();
       return;
     }
 
     if (bypassValidationForFailedTraining || !hasResponseIssues) {
-      goToNextStep();
+      if (buttonAutoAdvanceContinuationOwner) {
+        setAutoAdvanceContinuationDueAt(null);
+      }
+      if (buttonAutoAdvancePending || buttonAutoAdvanceContinuationOwner) {
+        if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = undefined;
+        autoAdvanceTimerOwnerRef.current = undefined;
+      }
+      if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
+      goToNextStep(true, enforceTimeRestrictions);
       return;
     }
 
     revealResponseErrors();
-  }, [bypassValidationForFailedTraining, goToNextStep, hasResponseIssues, hasStimulusIssue, revealResponseErrors, revealStimulusErrors]);
+  }, [bypassValidationForFailedTraining, buttonAutoAdvanceContinuationOwner, buttonAutoAdvancePending, clearButtonAutoAdvancePending, goToNextStep, hasResponseIssues, hasStimulusIssue, identifier, revealResponseErrors, revealStimulusErrors, setAutoAdvanceContinuationDueAt, storeDispatch]);
+
+  autoAdvanceContinuationRef.current = () => {
+    const dueAt = autoAdvanceContinuationDueAtRef.current;
+    if (dueAt === null) return;
+    if (isNextDisabled) return;
+    const delay = dueAt - Date.now();
+    const timing = getNextStepTiming();
+    const retryAfter = delay > 0 ? delay : timing.retryAfterMs;
+    if (retryAfter !== undefined) {
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        autoAdvanceTimerRef.current = undefined;
+        autoAdvanceContinuationRef.current();
+      }, retryAfter);
+      return;
+    }
+    const checkedAnswers = currentCheckAnswer?.checkedAnswers ?? savedCheckAnswer?.checkedAnswers ?? status?.answer;
+    const currentAnswerSnapshot = getPersistedAnswerValues(
+      combinedValues,
+      allResponsesWithDefaults,
+      config.correctAnswer,
+      currentCheckAnswer ?? savedCheckAnswer,
+      globalStore,
+    );
+    if (checkedAnswers && !isEqual(checkedAnswers, currentAnswerSnapshot)) {
+      if (buttonAutoAdvancePending) {
+        setAutoAdvanceContinuationDueAt(null);
+        return;
+      }
+      if (usedAllAttempts) {
+        if (allowFailedTraining) {
+          setAutoAdvanceContinuationDueAt(null);
+          handleNextClick(true);
+        }
+        return;
+      }
+      pendingAutoAdvanceAttemptRef.current = attemptsUsed;
+      if (checkAnswerProvideFeedback()) {
+        setAutoAdvanceContinuationDueAt(null);
+        setAutoAdvanceGradeFailed(false);
+      } else {
+        pendingAutoAdvanceAttemptRef.current = null;
+        setAutoAdvanceContinuationDueAt(null);
+        setAutoAdvanceGradeFailed(true);
+      }
+      return;
+    }
+    if (hasStimulusIssue || hasResponseIssues) {
+      handleNextClick(true);
+      return;
+    }
+    setAutoAdvanceContinuationDueAt(null);
+    if (timing.eligible) handleNextClick(true);
+  };
+  useEffect(() => {
+    const restoredSelections = restoredButtonSelectionsRef.current;
+    if (restoredSelections.length === 0) return;
+    restoredButtonSelectionsRef.current = [];
+    if (answerFinalized || isAnalysis || restoredCanContinue) return;
+    const response = applicableResponses.find((candidate) => (
+      restoredSelections.includes(candidate.id)
+      && candidate.type === 'buttons'
+      && candidate.autoAdvanceToNextStep
+      && candidate.allowResponseChange === false
+    ));
+    if (!response || response.type !== 'buttons') return;
+    restoredAutoAdvanceResponseIdRef.current = response.id;
+    storeDispatch(setButtonAutoAdvancePending({
+      identifier,
+      responseId: response.id,
+      dueAt: Date.now() + (response.autoAdvanceDelay ?? 300),
+    }));
+  }, [answerFinalized, applicableResponses, identifier, isAnalysis, restoredCanContinue, setButtonAutoAdvancePending, storeDispatch]);
+  useEffect(() => {
+    if (!isNextDisabled && autoAdvanceContinuationDueAtRef.current !== null && !autoAdvanceTimerRef.current) autoAdvanceContinuationRef.current();
+  }, [isNextDisabled]);
+  useEffect(() => {
+    if (!hasStimulusIssue && !hasResponseIssues && autoAdvanceContinuationDueAtRef.current !== null && !autoAdvanceTimerRef.current) {
+      autoAdvanceContinuationRef.current();
+    }
+  }, [combinedValues, hasResponseIssues, hasStimulusIssue]);
+
+  autoAdvanceActionRef.current = () => {
+    if (hasStimulusIssue || hasResponseIssues) {
+      autoAdvanceTriggeredRef.current = false;
+      handleNextClick(true);
+      return;
+    }
+    if (!hasCorrectAnswerFeedback) {
+      restoredAutoAdvanceResponseIdRef.current = null;
+      handleNextClick(true);
+      return;
+    }
+    const pendingResponseId = buttonAutoAdvancePending?.responseId;
+    const checkedAnswers = currentCheckAnswer?.checkedAnswers ?? savedCheckAnswer?.checkedAnswers;
+    const isRestoredSelection = pendingResponseId !== undefined
+      && restoredAutoAdvanceResponseIdRef.current === pendingResponseId;
+    const currentAnswerSnapshot = getPersistedAnswerValues(
+      combinedValues,
+      allResponsesWithDefaults,
+      config.correctAnswer,
+      currentCheckAnswer ?? savedCheckAnswer,
+      globalStore,
+    );
+    const alreadyChecked = isRestoredSelection && attemptsUsed > 0 && (checkedAnswers === undefined
+      || isEqual(checkedAnswers, currentAnswerSnapshot));
+    if (isRestoredSelection) restoredAutoAdvanceResponseIdRef.current = null;
+    if (usedAllAttempts) {
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+      if (allowFailedTraining || (hasCorrectAnswer && checkedAnswers && isEqual(checkedAnswers, currentAnswerSnapshot))) handleNextClick(true);
+      return;
+    }
+    if (alreadyChecked) {
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+      if (canContinueAfterFeedback) {
+        restoredAutoAdvanceResponseIdRef.current = pendingResponseId ?? null;
+        setAutoAdvanceContinuationDueAt(buttonAutoAdvancePending?.dueAt ?? Date.now(), pendingResponseId);
+        autoAdvanceContinuationRef.current();
+      }
+      return;
+    }
+    pendingAutoAdvanceAttemptRef.current = attemptsUsed;
+    if (checkAnswerProvideFeedback()) {
+      setAutoAdvanceGradeFailed(false);
+    } else {
+      pendingAutoAdvanceAttemptRef.current = null;
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+      setAutoAdvanceGradeFailed(true);
+    }
+  };
+  useEffect(() => {
+    if (!hasStimulusIssue && !hasResponseIssues && buttonAutoAdvancePending && !autoAdvanceTimerRef.current) {
+      autoAdvanceRunnerRef.current();
+    }
+  }, [buttonAutoAdvancePending, hasResponseIssues, hasStimulusIssue]);
+
+  useEffect(() => {
+    const pendingAttempt = pendingAutoAdvanceAttemptRef.current;
+    if (pendingAttempt === null || attemptsUsed <= pendingAttempt) return;
+    pendingAutoAdvanceAttemptRef.current = null;
+    if (canContinueAfterFeedback) {
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+      autoAdvanceTimerOwnerRef.current = undefined;
+      if (autoAdvanceContinuationDueAtRef.current === null) {
+        setAutoAdvanceContinuationDueAt(Date.now(), buttonAutoAdvancePending?.responseId);
+      }
+      autoAdvanceContinuationRef.current();
+    } else {
+      storeDispatch(clearButtonAutoAdvancePending(identifier));
+      autoAdvanceTimerOwnerRef.current = undefined;
+      setAutoAdvanceContinuationDueAt(null);
+    }
+  }, [attemptsUsed, buttonAutoAdvancePending, canContinueAfterFeedback, clearButtonAutoAdvancePending, identifier, location, setAutoAdvanceContinuationDueAt, storeDispatch]);
+
+  useEffect(() => {
+    if (answerFinalized || isAnalysis || !showBtnsInLocation || !restoredCanContinue || !canContinueAfterFeedback
+      || currentCheckAnswer?.attemptsUsed !== restoredCheckAnswer?.attemptsUsed
+      || restoredContinuationStartedRef.current === identifier || autoAdvanceTriggeredRef.current) return;
+    const response = applicableResponses.find((candidate) => (
+      !candidate.hidden
+      && candidate.type === 'buttons'
+      && candidate.autoAdvanceToNextStep
+      && selectedButtonResponseIds.has(candidate.id)
+    ));
+    if (!response || response.type !== 'buttons') return;
+    restoredContinuationStartedRef.current = identifier;
+    restoredAutoAdvanceResponseIdRef.current = response.id;
+    autoAdvanceTriggeredRef.current = true;
+    setAutoAdvanceContinuationDueAt(Date.now() + (response.autoAdvanceDelay ?? 300), response.id);
+    autoAdvanceContinuationRef.current();
+  }, [answerFinalized, applicableResponses, canContinueAfterFeedback, combinedValues, currentCheckAnswer, identifier, isAnalysis, restoredCanContinue, restoredCheckAnswer, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, showBtnsInLocation]);
+
+  const showLockedTrainingRetry = showBtnsInLocation
+    && autoAdvanceButtonsEnabled
+    && hideNextButton
+    && hasCorrectAnswerFeedback
+    && !buttonAutoAdvancePending
+    && !isAnalysis
+    && (autoAdvanceGradeFailed || (config.hideCheckAnswerButton
+      && hasLockedAutoAdvanceSelection
+      && !canContinueAfterFeedback
+      && !disabledAttempts))
+    && !globalStoreSubmitting;
 
   let index = 0;
   return (
@@ -893,7 +1397,8 @@ export function ResponseBlock({
                       {(isDelayedDisabled: boolean) => (
                         <ResponseSwitcher
                           storedAnswer={storedAnswer}
-                          answerFinalized={!!status && status.endTime !== -1}
+                          answerFinalized={answerFinalized}
+                          buttonSelectionMade={selectedButtonResponseIds.has(response.id)}
                           form={{
                             ...answerValidator.getInputProps(response.id),
                             onChange: (value: unknown, source: 'keyboard' | 'click' = 'click') => trackInputChange(response.id, value, source),
@@ -901,6 +1406,12 @@ export function ResponseBlock({
                           dontKnowCheckbox={usesStandaloneDontKnowField(response)
                             ? {
                               ...answerValidator.getInputProps(`${response.id}-dontKnow`, { type: 'checkbox' }),
+                              onChange: (checked: boolean) => {
+                                if (trackedButtonResponseIds.has(response.id)) {
+                                  pendingDontKnowSelectionRef.current = checked ? response.id : null;
+                                }
+                                answerValidator.getInputProps(`${response.id}-dontKnow`, { type: 'checkbox' }).onChange(checked);
+                              },
                             }
                             : undefined}
                           otherInput={{
@@ -992,11 +1503,12 @@ export function ResponseBlock({
           config={config}
           location={location}
           onNext={handleNextClick}
-          onCheckAnswer={!isAnalysis && hasCorrectAnswerFeedback && !disabledAttempts ? checkAnswerProvideFeedback : undefined}
+          hideNextButton={hideNextButton}
+          onCheckAnswer={!isAnalysis && hasCorrectAnswerFeedback && !disabledAttempts ? checkAnswerManually : undefined}
           checkAnswer={hasCorrectAnswerFeedback && !config.hideCheckAnswerButton ? (
             <Button
               disabled={isAnalysis || disabledAttempts || !!globalStoreSubmitting}
-              onClick={checkAnswerProvideFeedback}
+              onClick={checkAnswerManually}
               aria-label="Check Answer"
               rightSection={(config.nextOnEnter ?? studyConfig.uiConfig.nextOnEnter) ? <Kbd size="xs" aria-hidden="true">↵ Enter</Kbd> : undefined}
             >
@@ -1004,6 +1516,12 @@ export function ResponseBlock({
             </Button>
           ) : undefined}
         />
+      )}
+      {showBtnsInLocation && globalStoreError && autoAdvanceButtonsEnabled && hideNextButton && (
+        <Button onClick={() => handleNextClick(true)}>Retry submission</Button>
+      )}
+      {showLockedTrainingRetry && (
+        <Button onClick={checkAnswerManually} aria-label="Try again">Try again</Button>
       )}
     </>
   );

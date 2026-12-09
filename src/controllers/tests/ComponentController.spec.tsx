@@ -51,8 +51,6 @@ let mockStoreActions = {
 
 vi.mock('../../components/interface/RestorationError', () => ({ RestorationError: () => <div>Restoration error</div> }));
 
-vi.mock('../../components/interface/RestorationWarning', () => ({ RestorationWarning: () => null }));
-
 // ── mocks ────────────────────────────────────────────────────────────────────
 
 // Stimulus discovery imports every editor; these host tests do not exercise the drawing engine.
@@ -71,7 +69,7 @@ vi.mock('@mantine/core', () => ({
 }));
 
 vi.mock('@tabler/icons-react', () => ({
-  IconPlugConnectedX: () => <span>icon-plug-x</span>,
+  IconPlugConnectedX: ({ color }: { color?: string }) => <span data-color={color}>icon-plug-x</span>,
 }));
 
 vi.mock('../../ResourceNotFound', () => ({
@@ -522,14 +520,19 @@ describe('VideoController', () => {
   test('clears force-completion validation when a video fails to load', async () => {
     vi.mocked(getStaticAssetByPath).mockResolvedValueOnce('video-data');
     const { container } = render(<VideoController currentConfig={{ ...videoConfig, forceCompletion: true }} />);
-    await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
-    expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: false }));
+    // The validation effect runs after the video commits, so wait for both together.
+    await waitFor(() => {
+      expect(container.querySelector('video')).toBeTruthy();
+      expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: false }));
+    });
 
     fireEvent.error(container.querySelector('video')!);
 
-    await waitFor(() => expect(container.textContent).toContain('ResourceNotFound'));
-    expect(mockStoreActions.setAssetStatus).toHaveBeenLastCalledWith({ identifier: 'trial1_0', status: 'missing' });
-    expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: true, values: {} }));
+    await waitFor(() => {
+      expect(container.textContent).toContain('ResourceNotFound');
+      expect(mockStoreActions.setAssetStatus).toHaveBeenLastCalledWith({ identifier: 'trial1_0', status: 'missing' });
+      expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: true, values: {} }));
+    });
   });
 
   test('clears force-completion validation when a video file is missing', async () => {
@@ -624,6 +627,7 @@ describe('ComponentController', () => {
     });
     const html = renderToStaticMarkup(<ComponentController />);
     expect(html).toContain('Database Disconnected');
+    expect(html).toContain('data-color="var(--mantine-color-red-text)"');
   });
 });
 
@@ -659,6 +663,8 @@ describe('ComponentController — effect coverage (render-based)', () => {
     vi.mocked(useCurrentStep).mockReturnValue(0);
     vi.mocked(useIsAnalysis).mockReturnValue(false);
     vi.mocked(useRecordingConfig).mockReturnValue({
+      isScreenRecordingPermission: false,
+      isBeforeScreenRecordingPermission: false,
       studyHasScreenRecording: false,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: false,
@@ -883,6 +889,8 @@ describe('ComponentController — effect coverage (render-based)', () => {
       setStorageEngine: vi.fn(),
     });
     vi.mocked(useRecordingConfig).mockReturnValue({
+      isScreenRecordingPermission: false,
+      isBeforeScreenRecordingPermission: false,
       studyHasScreenRecording: true,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: false,
@@ -908,6 +916,8 @@ describe('ComponentController — effect coverage (render-based)', () => {
       setStorageEngine: vi.fn(),
     });
     vi.mocked(useRecordingConfig).mockReturnValue({
+      isScreenRecordingPermission: false,
+      isBeforeScreenRecordingPermission: false,
       studyHasScreenRecording: false,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: true,

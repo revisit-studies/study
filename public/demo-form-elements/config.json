@@ -7,11 +7,12 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A demo of form elements in reVISit.",
+    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
-    ]
+    ],
+    "thumbnail": "demo-form-elements/assets/thumbnail.png"
   },
   "uiConfig": {
     "colorMode": "userPreference",
@@ -49,7 +50,7 @@
           "prompt": "## Numerical Inputs",
           "restartEnumeration": true
         },
-                {
+        {
           "id": "q-numerical-delayed",
           "prompt": "Delayed numerical example",
           "secondaryText": "A numeric example that is required to complete and has an option to say 'Don't know'. It will be enabled after a 5 second delay.",
@@ -277,11 +278,31 @@
           "secondaryText": "Buttons with keymappings, can be controlled with the corresponding key.",
           "infoText": "Choose the option that best represents your answer.",
           "options": [
-            { "label": "RED", "value": "red", "key": "r" },
-            { "label": "ORANGE", "value": "orange", "key": "o" },
-            { "label": "YELLOW", "value": "yellow", "key": "y" },
-            { "label": "GREEN", "value": "green", "key": "g" },
-            { "label": "BLUE", "value": "blue", "key": "b" }
+            {
+              "label": "RED",
+              "value": "red",
+              "key": "r"
+            },
+            {
+              "label": "ORANGE",
+              "value": "orange",
+              "key": "o"
+            },
+            {
+              "label": "YELLOW",
+              "value": "yellow",
+              "key": "y"
+            },
+            {
+              "label": "GREEN",
+              "value": "green",
+              "key": "g"
+            },
+            {
+              "label": "BLUE",
+              "value": "blue",
+              "key": "b"
+            }
           ]
         },
         {
@@ -357,6 +378,41 @@
             },
             "Platypus"
           ]
+        }
+      ]
+    },
+    "Auto-Advance Buttons": {
+      "type": "questionnaire",
+      "response": [
+        {
+          "id": "autoAdvanceTitle",
+          "type": "textOnly",
+          "prompt": "# Button Auto-Advance\n\nSelecting an option submits this component and advances after a one-second delay. You can change your choice during the delay; each selection restarts it."
+        },
+        {
+          "id": "autoAdvanceChoice",
+          "type": "buttons",
+          "prompt": "Choose an option",
+          "options": [
+            {
+              "label": "A",
+              "value": "a",
+              "key": "a"
+            },
+            {
+              "label": "B",
+              "value": "b",
+              "key": "b"
+            },
+            {
+              "label": "C",
+              "value": "c",
+              "key": "c"
+            }
+          ],
+          "autoAdvanceToNextStep": true,
+          "autoAdvanceDelay": 1000,
+          "allowResponseChange": true
         }
       ]
     },
@@ -475,8 +531,14 @@
           "prompt": "In which semester did you graduate?",
           "required": true,
           "options": [
-            { "label": "Summer", "value": "summer" },
-            { "label": "Winter", "value": "winter" }
+            {
+              "label": "Summer",
+              "value": "summer"
+            },
+            {
+              "label": "Winter",
+              "value": "winter"
+            }
           ],
           "visibleIf": {
             "responseId": "graduationYear",
@@ -1451,7 +1513,7 @@
             "D"
           ]
         },
-        { 
+        {
           "id": "checkbox-multiple",
           "type": "checkbox",
           "prompt": "What is the square root of 16?",
@@ -1557,11 +1619,27 @@
         {
           "id": "checkbox-matrix",
           "answer": [
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail", "Is taller than a human"],
-            ["Has wings", "Has tail"]
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail",
+              "Is taller than a human"
+            ],
+            [
+              "Has wings",
+              "Has tail"
+            ]
           ],
           "feedback": {
             "correctText": "All five rows match the accepted traits.",
@@ -1627,6 +1705,7 @@
     "components": [
       "Introduction",
       "Form Elements",
+      "Auto-Advance Buttons",
       "Conditional Responses",
       "Next Button Alignment",
       "Text Validation",

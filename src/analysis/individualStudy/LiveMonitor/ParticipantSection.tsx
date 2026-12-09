@@ -6,10 +6,11 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { SequenceAssignment } from '../../../storage/engines/types';
 import { ParticipantStatus } from '../../../storage/participantStatus';
 import { ProgressHeatmap } from './ProgressHeatmap';
+import { participantColors, participantForeground } from '../../../utils/colors';
 
 interface ParticipantSectionProps {
   title: string;
-  titleColor: string;
+  status: ParticipantStatus;
   participants: Array<{
     assignment: SequenceAssignment;
     progress: number;
@@ -18,20 +19,19 @@ interface ParticipantSectionProps {
   showProgressHeatmap?: boolean;
   showDynamicBadge?: boolean;
   progressValue: (assignment: SequenceAssignment, progress: number) => number;
-  progressColor: string;
-  progressLabel: React.ComponentType<{ assignment: SequenceAssignment; progress: number }>;
+  progressLabel: React.ComponentType<{ assignment: SequenceAssignment; progress: number; color: string }>;
 }
 
 export function ParticipantSection({
   title,
-  titleColor,
+  status,
   participants,
   showProgressHeatmap = false,
   showDynamicBadge = false,
   progressValue,
-  progressColor,
   progressLabel,
 }: ParticipantSectionProps) {
+  const color = participantColors[status];
   const [isOpen, setIsOpen] = useState(true);
 
   return (
@@ -39,12 +39,13 @@ export function ParticipantSection({
       <Group gap="xs" style={{ cursor: 'pointer' }} onClick={() => setIsOpen(!isOpen)}>
         <ActionIcon
           variant="subtle"
-          color={titleColor}
+          color={color}
+          c={color}
           size="sm"
         >
           {isOpen ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
         </ActionIcon>
-        <Title order={5} c={titleColor}>
+        <Title order={5} c={color}>
           {title}
           {' '}
           (
@@ -93,9 +94,9 @@ export function ParticipantSection({
                       thickness={6}
                       sections={[{
                         value: progressValue(assignment, progress),
-                        color: progressColor,
+                        color: participantForeground(status),
                       }]}
-                      label={React.createElement(progressLabel, { assignment, progress })}
+                      label={React.createElement(progressLabel, { assignment, progress, color })}
                     />
                   </Group>
                 </Card>

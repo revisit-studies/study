@@ -45,6 +45,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@mantine/core', () => ({
+  useComputedColorScheme: () => 'dark',
   Button: ({ children, onClick, leftSection }: { children: ReactNode; onClick?: () => void; leftSection?: ReactNode }) => (
     <button type="button" onClick={onClick}>
       {leftSection}
@@ -107,6 +108,11 @@ describe('Login', () => {
   test('does not show loading overlay initially', () => {
     const html = renderToStaticMarkup(<Login />);
     expect(html).not.toContain('data-testid="loading"');
+  });
+
+  test('pins the logo to the app color mode', () => {
+    const html = renderToStaticMarkup(<Login />);
+    expect(html).toContain('src="/revisitAssets/revisitLogoSquare.svg#dark"');
   });
 });
 

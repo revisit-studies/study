@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import {
-  beforeEach, describe, expect, test, vi,
+  beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { parseTrialOrder } from '../../utils/parseTrialOrder';
 import { getComponent } from '../../utils/handleComponentInheritance';
@@ -12,6 +12,17 @@ import { makeStudyConfig } from '../../tests/utils';
 import {
   useStudyId, useCurrentStep, useCurrentComponent, useCurrentIdentifier,
 } from '../utils';
+import { getStudyModuleStatus, loadStudyModule, preloadStudyModules } from '../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'demo-dynamic/assets/dynamic.tsx',
+    'demo-dynamic/assets/HSL.tsx',
+    'test-step-logic/func.ts',
+    'test-step-logic/Example.tsx',
+  ]);
+});
 
 // Stimulus discovery imports every editor; these host tests do not exercise the drawing engine.
 vi.mock('../../public/libraries/drawing/assets/DrawingEditor', () => ({ default: () => null }));
@@ -154,6 +165,21 @@ describe('useCurrentStep', () => {
 });
 
 describe('useCurrentComponent', () => {
+  test('a dynamic child resolves when its function code arrives after the first render', async () => {
+    const functionPath = 'libraries/berlin-num/assets/dynamic.tsx';
+    expect(getStudyModuleStatus(functionPath)).not.toBe('loaded');
+    mockParams = { studyId: 'test-study', index: '0', funcIndex: '0' };
+    mockFlatSequence = ['myFunc', 'end'];
+    vi.mocked(getComponent).mockReturnValue(null);
+    vi.mocked(findFuncBlock).mockReturnValue({
+      id: 'myFunc', order: 'dynamic', functionPath, components: [],
+    } as never);
+    const { result } = renderHook(() => useCurrentComponent());
+    expect(result.current).toBe('__dynamicLoading');
+    await act(async () => { await loadStudyModule(functionPath); });
+    expect(result.current).toBe('$berlin-num.components.q1-choir-probability');
+  });
+
   test('returns "end" when flatSequence[currentStep] is "end"', async () => {
     mockParams = { studyId: 'test-study', index: '1' };
     mockFlatSequence = ['intro', 'end'];

@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Flex, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -28,6 +28,7 @@ import { studyComponentToIndividualComponent } from '../utils/handleComponentInh
 import { useCurrentComponent } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
+import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
 import { ReplayContext, useReplay } from '../store/hooks/useReplay';
@@ -72,6 +73,9 @@ export function StepRenderer() {
   const replay = useReplay();
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
+  const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
+  const isScreenShareBlocked = screenRecording.requiresScreenCapture
+    && !screenRecording.isScreenPermission && !screenRecording.hasActiveScreenCapture();
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -373,7 +377,9 @@ export function StepRenderer() {
               </Menu>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected && <ScreenRecordingRejection />}
+            {isScreenRecordingUserRejected
+              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
+              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -415,7 +421,7 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && (
+                {!startupInteractionBlocked && !isScreenShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
@@ -454,7 +460,23 @@ export function StepRenderer() {
                     }}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && <Outlet />}
+                    {!startupInteractionBlocked && !isScreenShareBlocked && <Outlet />}
+                    {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
+                      <div>
+                        <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
+                        {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
+                        {screenRecording.entireScreenConfirmationPending ? (
+                          <>
+                            <ScreenSharePreview />
+                            <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
+                          </>
+                        ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
+                        <div role="alert">
+                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>

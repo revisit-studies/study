@@ -325,7 +325,7 @@
       "withSidebar": true
     },
     "N9": {
-      "description": "Store C\u2019s Sales vs Store B",
+      "description": "Store C’s Sales vs Store B",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/normal/N9.jpg",
       "nextButtonLocation": "sidebar",
@@ -336,7 +336,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Approximately, what is store C\u2019s total sales as a proportion of store B\u2019s total sales in 1995?",
+          "prompt": "Approximately, what is store C’s total sales as a proportion of store B’s total sales in 1995?",
           "options": [
             {
               "label": "40%",
@@ -499,7 +499,7 @@
           "prompt": "Which of the following is true about the education level of residents in city Z?",
           "options": [
             {
-              "label": "More than 60% of residents have a Bachelor\u2019s degree or above.",
+              "label": "More than 60% of residents have a Bachelor’s degree or above.",
               "value": "more_than_60"
             },
             {
@@ -805,7 +805,7 @@
       "withSidebar": true
     },
     "T6": {
-      "description": "Bacteria Trend 1970\u20132020",
+      "description": "Bacteria Trend 1970–2020",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T6.jpg",
       "nextButtonLocation": "sidebar",
@@ -840,7 +840,8 @@
       "correctAnswer": [
         {
           "id": "q1",
-          "answer": "inadequate"
+          "answer": "inadequate",
+          "acceptableAnswers": ["increasing"]
         }
       ],
       "withSidebar": true
@@ -857,7 +858,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "What is the total number of visitors at amusement park B as a proportion of that at amusement park C from May to December?",
+          "prompt": "Approximately, what is the total number of visitors at amusement park B as a proportion of that at amusement park C from May to December?",
           "options": [
             {
               "label": "33%",
@@ -939,7 +940,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Predatory species Z is more prevalent in NC than in AZ.",
+          "prompt": "True or False: Predatory species Z is more prevalent in NC than in AZ.",
           "options": [
             {
               "label": "True",
@@ -976,7 +977,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "WY has a higher risk of bacteria Z infection than ND.",
+          "prompt": "True or False: WY has a higher risk of bacteria Z infection than ND.",
           "options": [
             {
               "label": "True",
@@ -1002,7 +1003,7 @@
       "withSidebar": true
     },
     "T12": {
-      "description": "Tree Planting Trend 1960\u20131980",
+      "description": "Tree Planting Trend 1960–1980",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T12.jpg",
       "nextButtonLocation": "sidebar",
@@ -1013,7 +1014,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "The annual number of trees planted in town Z has been increasing from 1960 to 1980.",
+          "prompt": "True or False: The annual number of trees planted in town Z has been increasing from 1960 to 1980.",
           "options": [
             {
               "label": "True",
@@ -1039,7 +1040,7 @@
       "withSidebar": true
     },
     "T13": {
-      "description": "Bookstore Trend 2000\u20132020",
+      "description": "Bookstore Trend 2000–2020",
       "type": "image",
       "path": "https://raw.githubusercontent.com/revisit-studies/library-assets/v1/calvi/questions/trick/T13.jpg",
       "nextButtonLocation": "sidebar",
@@ -1366,7 +1367,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Which statement about rainfall (mm) is true for the past 14 days?",
+          "prompt": "Assuming today is May 10 and given the chart below, which statement about rainfall (mm) is true for the past 14 days?",
           "options": [
             {
               "label": "The amount of rainfall peaked at the end of the past 14 days.",
@@ -2105,7 +2106,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Which of the following is true?",
+          "prompt": "Assuming today is May 01, and half of the votes from each state for a favorite ice cream brand have been counted. The color of each state corresponds to the brand that has received the most votes in that state so far. The brand with the most number of colored states will be the most popular brand, and the results will be finalized on May 15. Which of the following is true?",
           "options": [
             {
               "label": "A will be the most popular brand of ice cream.",
@@ -2146,7 +2147,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "True or False: If the temperature gets higher than 100\u00b0F, then the bottles of water sold must be greater than 750.",
+          "prompt": "True or False: If the temperature gets higher than 100°F, then the bottles of water sold must be greater than 750.",
           "options": [
             {
               "label": "True",
@@ -2220,7 +2221,7 @@
           "type": "radio",
           "required": true,
           "location": "sidebar",
-          "prompt": "Which of the following is true?",
+          "prompt": "The residents of town Y are voting on a favorite hiking trail, and half of the votes have been counted. The poll closes on Sep 01, 2022. Which of the following is true?",
           "options": [
             {
               "label": "Hiking trail A will be voted as the favorite trail.",

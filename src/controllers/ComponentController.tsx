@@ -226,9 +226,11 @@ export function ComponentController() {
 
   const { funcIndex } = useParams();
 
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
+
   // Automatically forward a user to their last completed trial if they are returning to the study
   useEffect(() => {
-    if (!startupInteractionBlocked && !studyConfig.globalVariables && status && status.endTime > 0 && !isAnalysis && !modes.developmentModeEnabled && currentComponent !== 'end' && !currentComponent.startsWith('__') && typeof currentStep === 'number') {
+    if (!startupInteractionBlocked && !studyConfig.globalVariables && status && status.endTime > 0 && !isAnalysis && !modes.developmentModeEnabled && !(studyHasScreenRecording && clickedPrevious) && currentComponent !== 'end' && !currentComponent.startsWith('__') && typeof currentStep === 'number') {
       let lastAnsweredTrialOrder = '0';
       Object.values(answers).forEach((a) => {
         if (a.endTime > 0) {
@@ -243,7 +245,7 @@ export function ComponentController() {
         navigate(`/${studyId}/${encryptIndex(indexNumber)}${funcIndexNumber !== undefined ? `/${encryptIndex(funcIndexNumber)}` : ''}${window.location.search}`);
       }
     }
-  }, [startupInteractionBlocked, studyConfig.globalVariables, answers, currentComponent, currentStep, funcIndex, isAnalysis, modes.developmentModeEnabled, navigate, status, studyId]);
+  }, [startupInteractionBlocked, studyConfig.globalVariables, answers, currentComponent, currentStep, funcIndex, isAnalysis, modes.developmentModeEnabled, navigate, status, studyId, studyHasScreenRecording, clickedPrevious]);
 
   const templateData = useMemo(
     () => ({
@@ -284,7 +286,7 @@ export function ComponentController() {
   if (!startupInteractionBlocked && !storageEngine?.isConnected()) {
     return (
       <Center style={{ height: '80vh', flexDirection: 'column', textAlign: 'center' }}>
-        <IconPlugConnectedX size={48} stroke={1.5} color="var(--mantine-color-orange-text)" />
+        <IconPlugConnectedX size={48} stroke={1.5} color="var(--mantine-color-red-text)" />
         <Title mt="md" order={4}>Database Disconnected</Title>
         <Text mt="md">Please check your network connection or disable your adblocker for this site, then refresh the page.</Text>
       </Center>
@@ -323,6 +325,7 @@ export function ComponentController() {
       <Box
         inert={!!globalStoreSubmitting && !isAnalysis}
         id={currentComponent}
+        data-trial-identifier={currentIdentifier}
         className={`stimulus ${currentConfig.type}`}
         style={stimulusContainerStyle}
       >

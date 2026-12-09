@@ -3,6 +3,7 @@ import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 
+import { useCurrentStep } from '../../../routes/utils';
 import { useStudyConfig } from '../useStudyConfig';
 import { useRecordingConfig } from '../useRecordingConfig';
 import { makeStudyConfig } from '../../../tests/utils';
@@ -28,6 +29,7 @@ vi.mock('../useStudyConfig', () => ({
 
 vi.mock('../../../routes/utils', () => ({
   useCurrentComponent: vi.fn(() => 'trial1'),
+  useCurrentStep: vi.fn(() => 0),
 }));
 
 vi.mock('../../store', () => ({
@@ -56,6 +58,36 @@ describe('useRecordingConfig', () => {
     vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({ uiConfig: { recordScreen: true } }));
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.studyHasScreenRecording).toBe(true);
+  });
+
+  test.each([[0, true], [1, false], [2, false]])('finds the permission step relative to study position %i', (step, beforePermission) => {
+    mockStoreState.sequence.components = ['intro', 'permissionAlias', 'trial1'];
+    vi.mocked(useCurrentStep).mockReturnValueOnce(step);
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      uiConfig: { recordScreen: true },
+      baseComponents: {
+        permission: { type: 'react-component', path: 'libraries/screen-recording/assets/ScreenRecording.tsx' },
+      },
+      components: { permissionAlias: { baseComponent: 'permission' } },
+    }));
+
+    expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
+  });
+
+  test('does not exempt a recorded task when an unused permission component and a dynamic block exist', () => {
+    mockStoreState.sequence.components = ['intro', 'trial1', { order: 'dynamic', id: 'dynamicBlock', components: [] }];
+    vi.mocked(useCurrentStep).mockReturnValueOnce(1);
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      uiConfig: { recordScreen: true },
+      baseComponents: {
+        permission: { type: 'react-component', path: 'libraries/screen-recording/assets/ScreenRecording.tsx' },
+      },
+      components: { permissionAlias: { baseComponent: 'permission' } },
+    }));
+
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.isBeforeScreenRecordingPermission).toBe(false);
+    expect(result.current.currentComponentHasScreenRecording).toBe(true);
   });
 
   test('resolves recording options inherited by a component', () => {
@@ -94,6 +126,17 @@ describe('useRecordingConfig', () => {
       makeStudyConfig({ components: { dynamicTrial: { recordAudio: true } } }),
     );
     const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.studyHasAudioRecording).toBe(true);
+  });
+
+  test('includes recording options for a restored dynamic component', () => {
+    mockStoreState.sequence.components = [{ order: 'dynamic', id: 'dynamicBlock', components: [] }];
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      components: { trial1: { recordScreen: true, recordAudio: true } },
+    }));
+
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.studyHasScreenRecording).toBe(true);
     expect(result.current.studyHasAudioRecording).toBe(true);
   });
 
