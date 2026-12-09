@@ -13,4 +13,19 @@ test.describe('analysis route fallbacks', () => {
     await page.goto('/analysis/stats/');
     await expect(page.getByText(emptyStateMessage)).toBeVisible({ timeout: emptyStateTimeout });
   });
+
+  test('offers a reload when the analysis page code fails to download', async ({ page }) => {
+    const analysisModule = /\/StudyAnalysisTabs[.-][^/]*$/;
+    await page.route(analysisModule, (route) => route.abort('failed'));
+
+    await page.goto('/analysis/stats/');
+
+    const alert = page.getByRole('alert');
+    await expect(alert.getByRole('heading', { name: 'ReVISit could not load' })).toBeVisible();
+
+    await page.unroute(analysisModule);
+    await alert.getByRole('button', { name: 'Reload' }).click();
+
+    await expect(page.getByText(emptyStateMessage)).toBeVisible({ timeout: emptyStateTimeout });
+  });
 });

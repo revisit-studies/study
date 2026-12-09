@@ -200,3 +200,23 @@ test('Vega Previous restores and keeps chart selections and confidence edits', a
   await expect(selected).toHaveText('E');
   await expect(confidence).toHaveAttribute('aria-valuenow', '100');
 });
+
+test('offers a reload when the Vega stimulus code fails to download', async ({ page }) => {
+  const vegaControllerModule = /\/VegaController[.-][^/]*$/;
+  await page.route(vegaControllerModule, (route) => route.abort('failed'));
+
+  await page.goto('/demo-vega');
+  await expect(page.getByRole('heading', { name: 'Vega Stimuli Demo' })).toBeVisible();
+  await nextClick(page);
+
+  const alert = page.getByRole('main').getByRole('alert').filter({ hasText: 'This part of the page could not load' });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('ReVISit could not download the Vega stimulus.');
+
+  await page.unroute(vegaControllerModule);
+  await alert.getByRole('button', { name: 'Reload' }).click();
+
+  await expect(page.getByText('Click on the bar with the highest value.')).toBeVisible();
+  await expect(page.locator('main .vega-embed:visible canvas.marks').first()).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
