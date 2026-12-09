@@ -180,7 +180,8 @@ export interface StageData {
 export type ModesAndStageData = {
   modes: StudyModes;
   stageData: StageData;
-  sequenceArray?: Sequence[];
+  // Only reserving a new slot needs it, so startup may pass it still loading.
+  sequenceArray?: Sequence[] | Promise<Sequence[]>;
   // The participant's assignment as read under the admission lock, or null
   // when it has none. Undefined means the engine must read it.
   existingAssignment?: SequenceAssignment | null;
@@ -190,7 +191,8 @@ export type ModesAndStageData = {
 // under its own lock rather than trusting the earlier modes snapshot.
 export type ParticipantSessionBootstrapData = {
   modesDocument: Record<REVISIT_MODE, boolean> & { stage?: StageData };
-  sequenceArray: Sequence[];
+  // May still be loading: a returning participant never waits for it.
+  sequenceArray: Sequence[] | Promise<Sequence[]>;
 };
 
 export interface ConditionData {
@@ -1525,7 +1527,7 @@ export abstract class StorageEngine {
     if (!this.currentParticipantId || !this.studyId) throw new Error('Participant not initialized');
     const { modes, stageData } = bootstrapData;
     const stage = stageData.allStages.find((item) => item.stageName === stageData.currentStage.stageName)!;
-    const sequences = bootstrapData.sequenceArray
+    const sequences = (await bootstrapData.sequenceArray)
       ?? await this.getSequenceArray(await this._getCurrentConfigHash() ? participantConfigHash : undefined);
     if (!sequences?.length) throw new Error('Latin square not initialized');
     const existing = modes.dataCollectionEnabled ? await this._getSequenceAssignment(this.currentParticipantId) : null;

@@ -49,8 +49,8 @@ export interface ParticipantLoadTiming {
   studyDatabaseReadyMs: number;
   /** The config was saved, or found already saved. */
   configSavedMs: number;
-  /** The sequence array was loaded or created. */
-  sequenceArrayLoadedMs: number;
+  /** The sequence array was loaded or created. Absent when the load finished first: a returning participant does not wait for it. */
+  sequenceArrayLoadedMs?: number;
   /** The participant was created or resumed. */
   participantJoinedMs: number;
   /** The first trial could be shown. */

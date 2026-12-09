@@ -1106,6 +1106,29 @@ describe.each([
     expect(await storageEngine.getParticipantCompletionStatus('completed-orphan')).toBe(true);
   });
 
+  test('a new participant waits for a sequence array that is still loading', async () => {
+    let resolveSequences!: (sequences: Sequence[]) => void;
+    const loading = new Promise<Sequence[]>((resolve) => { resolveSequences = resolve; });
+    const modesDocument = await storageEngine.getModes(studyId);
+    let joined = false;
+    const joining = storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'waits-for-orders', {
+      modesDocument, sequenceArray: loading,
+    }).then((participant) => { joined = true; return participant; });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(joined).toBe(false);
+    resolveSequences(sequenceArray);
+    expect((await joining).sequence).toBeDefined();
+  });
+
+  test('a returning participant never waits for the sequence array', async () => {
+    const modesDocument = await storageEngine.getModes(studyId);
+    const created = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'returning-now', { modesDocument, sequenceArray });
+    const resumed = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'returning-now', {
+      modesDocument, sequenceArray: new Promise<Sequence[]>(() => {}),
+    });
+    expect(resumed.participantIndex).toBe(created.participantIndex);
+  });
+
   test('releases literal participant lock keys containing periods', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'subject.1');
     // Releases finish after the locked operation returns.

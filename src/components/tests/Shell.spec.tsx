@@ -296,7 +296,8 @@ describe('Shell', () => {
     await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ colorMode: expectedMode, ip: '1.2.3.4' }),
     ));
-    expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: expectedMode }), undefined, expect.objectContaining({ sequenceArray: ['seq1'] }));
+    expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: expectedMode }), undefined, expect.objectContaining({ sequenceArray: expect.any(Promise) }));
+    await expect(mockStorageEngine!.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['seq1']);
     mockSystemColorMode = 'light';
     view.rerender(<Shell globalConfig={globalConfig} />);
     expect(useStudyColorMode).toHaveBeenLastCalledWith(expectedMode);
@@ -311,7 +312,7 @@ describe('Shell', () => {
 
     const view = render(<Shell globalConfig={globalConfig} />);
 
-    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: systemMode }), undefined, expect.objectContaining({ sequenceArray: ['seq1'] })));
+    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: systemMode }), undefined, expect.objectContaining({ sequenceArray: expect.any(Promise) })));
     await waitFor(() => expect(useStudyColorMode).toHaveBeenLastCalledWith(systemMode));
     expect(localStorage.getItem('revisit-user-color-mode')).toBe(appPreference);
     mockSystemColorMode = appPreference;
@@ -358,6 +359,34 @@ describe('Shell', () => {
       expect(phase).toBeGreaterThanOrEqual(timing.studyDatabaseReadyMs);
       expect(phase).toBeLessThanOrEqual(timing.participantJoinedMs);
     });
+  });
+
+  test('a returning participant does not wait for the sequence array', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    // Never resolves: only reserving a new slot needs it.
+    engine.getOrCreateSequenceArray.mockReturnValue(new Promise(() => {}));
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.initializeParticipantSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ sequenceArray: expect.any(Promise) }),
+    );
+  });
+
+  test('a failed sequence array download does not stop a returning participant', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.getOrCreateSequenceArray.mockRejectedValue(new Error('storage unavailable'));
+    mockStorageEngine = engine;
+    const { queryByTestId, getByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.initializeParticipantSession).toHaveBeenCalled();
+    expect(getByTestId('study-interface').getAttribute('aria-busy')).toBe('false');
   });
 
   test('still checks completion for a participant created during this startup', async () => {
@@ -721,9 +750,10 @@ describe('Shell', () => {
           dataSharingEnabled: false,
           dataCollectionEnabled: true,
         },
-        sequenceArray: ['seq1'],
+        sequenceArray: expect.any(Promise),
       },
     );
+    await expect(mockStorageEngine.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['seq1']);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull(), { timeout: 3000 });
     expect(getByTestId('study-interface').getAttribute('aria-busy')).toBe('false');
@@ -975,7 +1005,8 @@ describe('Shell', () => {
     };
 
     render(<Shell globalConfig={globalConfig} />);
-    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: ['saved-order'] }));
+    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: expect.any(Promise) }));
+    await expect(mockStorageEngine!.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['saved-order']);
     expect(mockStorageEngine!.getOrCreateSequenceArray).toHaveBeenCalledWith(expect.any(String), expect.any(Function));
   });
 

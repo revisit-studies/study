@@ -71,15 +71,15 @@ const USER_AGENTS: Record<Transport, string> = {
 const BUDGETS: Record<string, Record<Transport, Budget>> = {
   'new participant': {
     longPolling: { ms: 1806, requests: 33, downloadedKb: 30 },
-    streaming: { ms: 1428, requests: 32, downloadedKb: 30 },
+    streaming: { ms: 1406, requests: 32, downloadedKb: 30 },
   },
   'returning participant in the same browser': {
     longPolling: { ms: 603, requests: 6, downloadedKb: 29 },
-    streaming: { ms: 325, requests: 6, downloadedKb: 29 },
+    streaming: { ms: 303, requests: 6, downloadedKb: 29 },
   },
   'returning participant in a new browser': {
     longPolling: { ms: 704, requests: 8, downloadedKb: 29 },
-    streaming: { ms: 526, requests: 8, downloadedKb: 29 },
+    streaming: { ms: 504, requests: 8, downloadedKb: 29 },
   },
   'first participant after the config changes': {
     longPolling: { ms: 3719, requests: 58, downloadedKb: 7 },
@@ -89,7 +89,7 @@ const BUDGETS: Record<string, Record<Transport, Budget>> = {
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
     longPolling: { ms: 6616, requests: 432, downloadedKb: 316 },
-    streaming: { ms: 6238, requests: 431, downloadedKb: 316 },
+    streaming: { ms: 6216, requests: 431, downloadedKb: 316 },
   },
 };
 
@@ -150,9 +150,11 @@ function newEngine(browser: string) {
 async function loadStudy(engine: FirebaseStorageEngine, studyConfig: StudyConfig, urlParticipantId?: string) {
   await engine.initializeStudyDb(studyId);
   const activeHash = await hash(JSON.stringify(studyConfig));
-  const [configActivated, sequenceArray, startupModes] = await Promise.all([
+  // Shell only waits for the sequence array when the session reserves a slot.
+  const sequenceArray = engine.getOrCreateSequenceArray(activeHash, () => generateSequenceArray(studyConfig));
+  sequenceArray.catch(() => {});
+  const [configActivated, startupModes] = await Promise.all([
     engine.saveConfig(studyConfig),
-    engine.getOrCreateSequenceArray(activeHash, () => generateSequenceArray(studyConfig)),
     engine.getModes(studyId),
   ]);
   const modes = configActivated ? await engine.getModes(studyId) : startupModes;

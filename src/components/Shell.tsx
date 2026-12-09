@@ -512,18 +512,22 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         // These reads are independent, so start them together instead of paying
         // one network round trip each. Each records when it finished.
         let configSavedMs = 0;
-        let sequenceArrayLoadedMs = 0;
-        const [configActivated, sequenceArray, startupModes] = await Promise.all([
+        let sequenceArrayLoadedMs: number | undefined;
+        // Only reserving a new participant's slot needs the sequence array, so
+        // the participant session waits for it only then. A returning participant
+        // never waits for its download, and its failure only fails a new join.
+        const sequenceArray = storageEngine.getOrCreateSequenceArray(
+          activeHash,
+          () => generateSequenceArray(activeConfig),
+        ).then((sequences) => {
+          sequenceArrayLoadedMs = markLoadPhase('sequence-array-loaded');
+          return sequences;
+        });
+        sequenceArray.catch(() => {});
+        const [configActivated, startupModes] = await Promise.all([
           storageEngine.saveConfig(activeConfig).then((activated) => {
             configSavedMs = markLoadPhase('config-saved');
             return activated;
-          }),
-          storageEngine.getOrCreateSequenceArray(
-            activeHash,
-            () => generateSequenceArray(activeConfig),
-          ).then((sequences) => {
-            sequenceArrayLoadedMs = markLoadPhase('sequence-array-loaded');
-            return sequences;
           }),
           storageEngine.getModes(canonicalStudyId),
         ]);
