@@ -1,6 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
 } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { useStudyConfig } from './useStudyConfig';
 import { useCurrentComponent, useCurrentIdentifier } from '../../routes/utils';
@@ -102,6 +103,7 @@ export function useRecording() {
   const isStoppingCapture = useRef(false);
   const captureAttempt = useRef(0);
   const audioCaptureAttempt = useRef(0);
+  const audioRecordingVisit = useRef<{ trialName: string; savedSegments: number } | null>(null);
   const isStartingCapture = useRef(false);
   const isMounted = useRef(true);
 
@@ -435,6 +437,8 @@ export function useRecording() {
       });
 
       const recorder = new MediaRecorder(s);
+      const activeVisit = audioRecordingVisit.current;
+      const visit = activeVisit?.trialName === trialName ? activeVisit : { trialName, savedSegments: 0 };
 
       let chunks: Blob[] = [];
 
@@ -449,9 +453,13 @@ export function useRecording() {
       });
 
       recorder.addEventListener('stop', () => {
+        if (chunks.length === 0) return;
         const { mimeType } = recorder;
         const blob = new Blob(chunks, { type: mimeType });
-        storageEngine?.saveAudioRecording(blob, trialName).catch((error) => {
+        visit.savedSegments += 1;
+        // Give the first nonempty segment the existing playback key.
+        const recordingKey = visit.savedSegments === 1 ? trialName : `${trialName}__audio_segment_${visit.savedSegments}_${uuidv4()}`;
+        storageEngine?.saveAudioRecording(blob, recordingKey).catch((error) => {
           console.error('Error saving audio recording:', error);
         });
       });
@@ -466,6 +474,7 @@ export function useRecording() {
       recorder.addEventListener('error', handleLostMicrophone);
 
       recorder.start();
+      audioRecordingVisit.current = visit;
       audioMediaStream.current = s;
       analysisAudioStream.current = analysisStream;
       setAnalysisStreamReady(!!analysisStream);

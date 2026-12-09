@@ -37,6 +37,7 @@ let mockStorageEngine: Record<string, ReturnType<typeof vi.fn>> | null = null;
 let mockStoredAnswer: { endTime: number } | null = null;
 let mockModes = { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false };
 const mockRecorderStartAudioStates: boolean[][] = [];
+const mockRecorderInstances: MockMediaRecorder[] = [];
 
 // ── media mocks ────────────────────────────────────────────────────────────────
 
@@ -75,7 +76,10 @@ class MockMediaRecorder {
 
   private _listeners: Record<string, ((event: Partial<{ data: Blob }>) => void)> = {};
 
-  constructor(s: MockMediaStream) { this.stream = s; }
+  constructor(s: MockMediaStream) {
+    this.stream = s;
+    mockRecorderInstances.push(this);
+  }
 
   start = vi.fn(() => {
     mockRecorderStartAudioStates.push(this.stream.getAudioTracks().map((track) => track.enabled));
@@ -188,6 +192,7 @@ beforeEach(() => {
   mockStoredAnswer = null;
   mockModes = { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false };
   mockRecorderStartAudioStates.length = 0;
+  mockRecorderInstances.length = 0;
 
   vi.stubGlobal('MediaStream', MockMediaStream);
   vi.stubGlobal('MediaRecorder', MockMediaRecorder);
@@ -1004,12 +1009,50 @@ describe('useRecording audio recording effect', () => {
       expect(result.current.isAudioRecording).toBe(true);
       const ended = vi.mocked(stream.getAudioTracks()[0].addEventListener).mock.calls.find(([event]) => event === 'ended')![1] as () => void;
 
+      mockRecorderInstances[0].triggerEvent('dataavailable', new Blob(['recorded audio']));
       await act(async () => { ended(); });
 
       expect(result.current.isAudioRecording).toBe(false);
       expect(result.current.isMicrophoneBlocked).toBe(true);
       expect(result.current.audioRecordingError).toBe('Your microphone disconnected. Reconnect it, then click Try again.');
       expect(mockStorageEngine!.saveAudioRecording).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([false, true])('preserves nonempty segments across audio retries (empty first take: %s)', async (emptyFirstTake) => {
+      const streams = [new MockMediaStream(), new MockMediaStream(), new MockMediaStream()];
+      streams.forEach((stream) => {
+        vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValueOnce(stream as unknown as MediaStream);
+      });
+
+      const { result, unmount } = renderHook(() => useRecording());
+      const saveAudio = mockStorageEngine!.saveAudioRecording;
+      await act(async () => { /* let recording start */ });
+      const disconnect = (stream: MockMediaStream) => {
+        const ended = vi.mocked(stream.getAudioTracks()[0].addEventListener).mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+        ended();
+      };
+
+      mockRecorderInstances[0].triggerEvent('dataavailable', new Blob(emptyFirstTake ? [] : ['before disconnect']));
+      await act(async () => { disconnect(streams[0]); });
+      if (emptyFirstTake) {
+        expect(saveAudio).not.toHaveBeenCalled();
+      } else {
+        expect(saveAudio).toHaveBeenNthCalledWith(1, expect.objectContaining({ size: 17 }), 'trial_1');
+      }
+
+      await act(async () => { result.current.retryAudioRecording(); });
+      mockRecorderInstances[1].triggerEvent('dataavailable', new Blob(['first continuation']));
+      await act(async () => { disconnect(streams[1]); });
+      const segmentsSoFar = emptyFirstTake ? 1 : 2;
+      const firstContinuationKey = emptyFirstTake ? 'trial_1' : expect.stringMatching(/^trial_1__audio_segment_2_/);
+      expect(saveAudio).toHaveBeenNthCalledWith(segmentsSoFar, expect.objectContaining({ size: 18 }), firstContinuationKey);
+
+      await act(async () => { result.current.retryAudioRecording(); });
+      mockRecorderInstances[2].triggerEvent('dataavailable', new Blob(['second continuation']));
+      unmount();
+      const segmentCount = segmentsSoFar + 1;
+      expect(saveAudio).toHaveBeenNthCalledWith(segmentCount, expect.objectContaining({ size: 19 }), expect.stringContaining(`trial_1__audio_segment_${segmentCount}_`));
+      expect(saveAudio).toHaveBeenCalledTimes(segmentCount);
     });
 
     test('excludes microphone recovery from the task clock and starts a fresh clock for the next visit', async () => {
@@ -1393,6 +1436,7 @@ test('destination audio waits for acceptance and saves under the shared visit ke
   await act(async () => { mockGlobalRevision = 1; hook.rerender(); });
   await waitFor(() => expect(hook.result.current.isAudioRecording).toBe(true));
   const { key } = mockAssetOwner.trialAssetEntry!;
+  mockRecorderInstances[1].triggerEvent('dataavailable', new Blob(['destination audio']));
   act(() => {
     mockCurrentComponent = 'end';
     mockIdentifier = 'end_2';
