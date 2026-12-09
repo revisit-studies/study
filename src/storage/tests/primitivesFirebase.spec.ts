@@ -335,6 +335,7 @@ vi.mock('firebase/firestore', () => {
     doc: vi.fn(mockDoc),
     setDoc: vi.fn(mockSetDoc),
     getDoc: vi.fn(mockGetDoc),
+    getDocFromServer: vi.fn(mockGetDoc),
     getDocs: vi.fn(mockGetDocs),
     getDocsFromServer: vi.fn(mockGetDocs),
     FieldPath: class { constructor(public key: string) {} },

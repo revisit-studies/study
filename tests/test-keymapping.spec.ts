@@ -43,16 +43,16 @@ test('mapped ArrowLeft still selects its option when another radio card is focus
   await expect(firstOption).toBeVisible();
   await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false');
   await advanceStudyStep(page, () => page.keyboard.press('j'), page.getByRole('radio', { name: 'A', exact: true }));
-  await expect(page.getByText('Change your answer before it advances')).toBeVisible();
-  await advanceStudyStep(page, () => page.getByRole('radio', { name: 'A', exact: true }).click(), page.getByText('Required before continuing'));
+  await expect(page.getByText('Change your answer before it advances', { exact: true })).toBeVisible();
+  await advanceStudyStep(page, () => page.getByRole('radio', { name: 'A', exact: true }).click(), page.getByText('Required before continuing', { exact: true }));
 
-  await expect(page.getByText('Required before continuing')).toBeVisible();
+  await expect(page.getByText('Required before continuing', { exact: true })).toBeVisible();
   await advanceStudyStep(page, async () => {
     await page.getByRole('textbox').fill('ready');
     await page.getByRole('radio', { name: /First \(1\)/ }).click();
-  }, page.getByText('What is 7 × 8?'));
+  }, page.getByText('What is 7 × 8?', { exact: true }));
 
-  await expect(page.getByText('What is 7 × 8?')).toBeVisible();
+  await expect(page.getByText('What is 7 × 8?', { exact: true })).toBeVisible();
   await advanceStudyStep(page, () => page.getByRole('radio', { name: /56/ }).click(), page.getByRole('radio', { name: 'Left', exact: true }));
 
   const leftOption = page.getByRole('radio', { name: 'Left' });

@@ -49,6 +49,7 @@ import {
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
+import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
 import { useManagedTrrack } from '../../store/hooks/useRevisitTrrack';
 import { useTrialProvenance } from '../../store/hooks/useTrialProvenance';
@@ -347,6 +348,8 @@ export function ResponseBlock({
     [allResponsesWithDefaults],
   );
 
+  // Re-read the modules if one finishes loading after this block first renders.
+  const studyModulesVersion = useStudyModules();
   const customResponseModules = useMemo(() => Object.fromEntries(
     customResponses.map((response) => [response.id, {
       response,
@@ -355,7 +358,8 @@ export function ResponseBlock({
   ) as Record<string, {
     response: (typeof customResponses)[number];
     module: ReturnType<typeof getCustomResponseModule>;
-  }>, [customResponses]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }>, [customResponses, studyModulesVersion]);
 
   const customResponseValidators = useMemo(
     () => Object.fromEntries(

@@ -8,6 +8,7 @@ import {
   GlobalConfig, LibraryConfig, ParsedConfig, StudyConfig, ParserErrorWarning, IndividualComponent, ResponseVisibilityCondition,
 } from './types';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
+import { memoizeValidator } from './memoizeValidator';
 import {
   compileFactorBlocks, expandLibrarySequences, loadLibrariesParseNamespace, validateBetweenSubjects, verifyLibraryUsage,
 } from './libraryParser';
@@ -39,22 +40,36 @@ import { responseValueKeys, visibilityControllerTypes } from '../utils/responseV
 import { getDropdownOptions } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
 import { hasResponseScorer } from '../utils/correctAnswer';
+import {
+  collectStudyModulePaths, getStudyModuleStatus, hasStudyModule, preloadStudyModules,
+} from '../utils/studyModules';
 
-const modules = import.meta.glob(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: false }, // the parser only checks if the path exists
+// Compiling the schemas takes 100-200 ms of main-thread time, several times
+// that on slow devices. Compile each on first use instead of while the app's
+// code loads, so it no longer delays the first config request.
+const getGlobalValidate = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(globalSchema);
+  return ajv.getSchema<GlobalConfig>('#/definitions/GlobalConfig')!;
+});
+
+const getStudyAjv = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(configSchema);
+  return ajv;
+});
+const getStudyValidate = memoizeValidator(() => getStudyAjv().getSchema<StudyConfig>('#/definitions/StudyConfig')!);
+const getVisibilityConditionValidate = memoizeValidator(
+  () => getStudyAjv().getSchema<ResponseVisibilityCondition>('#/definitions/ResponseVisibilityCondition')!,
 );
-const ajv1 = new Ajv({ allowUnionTypes: true });
-ajv1.addSchema(globalSchema);
-const globalValidate = ajv1.getSchema<GlobalConfig>('#/definitions/GlobalConfig')!;
 
-const ajv2 = new Ajv({ allowUnionTypes: true });
-ajv2.addSchema(configSchema);
-const studyValidate = ajv2.getSchema<StudyConfig>('#/definitions/StudyConfig')!;
-const visibilityConditionValidate = ajv2.getSchema<ResponseVisibilityCondition>('#/definitions/ResponseVisibilityCondition')!;
+/**
+ * Compiles the study config validator ahead of time. Call it while waiting on
+ * the network, so the compile does not add to the time before the first trial.
+ */
+export function warmStudyConfigValidator() {
+  getStudyValidate();
+}
 
 // This function verifies the global config file satisfies conditions that are not covered by the schema
 function verifyGlobalConfig(data: GlobalConfig) {
@@ -114,6 +129,7 @@ function verifyGlobalConfig(data: GlobalConfig) {
 export function parseGlobalConfig(fileData: string) {
   const data = JSON.parse(fileData);
 
+  const globalValidate = getGlobalValidate();
   const validatedData = globalValidate(data);
   const extraValidation = validatedData ? verifyGlobalConfig(data) : [];
 
@@ -227,6 +243,26 @@ function isTemplatedPath(path: string) {
   }
 }
 
+// The module paths named by responses anywhere in a config.
+function collectResponseModulePaths(value: unknown, paths = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectResponseModulePaths(item, paths));
+  } else if (value && typeof value === 'object') {
+    Object.entries(value).forEach(([key, item]) => {
+      if (key === 'response' && Array.isArray(item)) {
+        item.forEach((response) => collectStudyModulePaths((response as { path?: unknown })?.path, paths));
+      } else {
+        collectResponseModulePaths(item, paths);
+      }
+    });
+  }
+  return paths;
+}
+
+function isScorerModulePending(path: string | undefined) {
+  return !!path && hasStudyModule(path) && getStudyModuleStatus(path) !== 'loaded';
+}
+
 function verifyReactComponent(
   instancePath: string,
   component: Partial<IndividualComponent>,
@@ -239,7 +275,7 @@ function verifyReactComponent(
       // A templated path (e.g. `{{file}}.tsx`) can't be resolved until runtime, once
       // parameters/answers are known, so it can never match a real file in this static glob.
       && !isTemplatedPath(component.path)
-      && !(`../public/${component.path}` in modules)
+      && !hasStudyModule(component.path)
   ) {
     errors.push({
       message: 'Unresolved path',
@@ -660,7 +696,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         const controller = visibilityResponses.find((candidate) => candidate.id === response.visibleIf?.responseId);
         let message: string | undefined;
         let action = 'Reference a supported response in this component without creating a cycle';
-        if (!visibilityConditionValidate(response.visibleIf)) message = 'visibleIf must specify a valid comparison and value';
+        if (!getVisibilityConditionValidate()(response.visibleIf)) message = 'visibleIf must specify a valid comparison and value';
         else if (!controller) message = 'visibleIf must reference a response in the same component';
         else if (!visibilityControllerTypes.has(controller.type)) message = `visibleIf cannot use a ${controller.type} response as its controller`;
         else {
@@ -694,7 +730,10 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
             }
           } else if (condition.comparison === 'isCorrect'
             && !visibilityComponent.correctAnswer?.some((answer) => answer.id === condition.responseId)
-            && !hasResponseScorer(controller)) {
+            && !hasResponseScorer(controller)
+            // Study code loads on demand, so a scorer module not loaded yet
+            // cannot be checked here; the check runs once it has loaded.
+            && !isScorerModulePending(controller.path)) {
             message = `visibleIf isCorrect requires a correctAnswer for response "${condition.responseId}"`;
             action = 'Define a correctAnswer or a response scorer for the controlling response in this component';
           }
@@ -832,6 +871,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
 }
 
 export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<StudyConfig>> {
+  const studyValidate = getStudyValidate();
   let validatedData = false;
   let data: StudyConfig | undefined;
 
@@ -890,6 +930,13 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings);
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
+
+    // `visibleIf: isCorrect` checks need to know whether a response's module
+    // exports a scorer. Study code loads on demand, so load response modules,
+    // usually small scorers, for the few configs that use the comparison.
+    if (JSON.stringify(data).includes('"isCorrect"')) {
+      await preloadStudyModules(collectResponseModulePaths(data));
+    }
 
     const { errors: parserErrors, warnings: parserWarnings } = verifyStudyConfig(data, importedLibrariesData);
     errors = [...errors, ...parserErrors];

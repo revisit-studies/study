@@ -1,7 +1,7 @@
 import { createElement, type ContextType, type PropsWithChildren } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
-  afterEach, beforeEach, describe, expect, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { StudyStoreContext, type StudyStore } from '../../store';
 import type { Response, StudyConfig } from '../../../parser/types';
@@ -13,6 +13,17 @@ import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../u
 import { useNextStep } from '../useNextStep';
 import { RecordingContext } from '../useRecording';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 // ── mutable state ────────────────────────────────────────────────────────────
 

@@ -496,8 +496,34 @@ describe.each([
 
     await storageEngine.saveConfig(configSimple);
 
-    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config');
+    // The background check that the active config's object still exists.
+    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config', studyId);
     expect(assignmentsSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving the active config skips the study-wide lock', async () => {
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(true);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
+
+    expect(lockSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving a changed config activates it under the lock', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple2)).resolves.toBe(true);
+
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(configSimple2)));
   });
 
   test('regression: saving an unchanged config repairs its missing active blob', async () => {
@@ -506,9 +532,12 @@ describe.each([
     // @ts-expect-error remove the archived blob while retaining the active pointer
     await storageEngine._deleteFromStorage(`configs/${configHash}`, 'config');
 
-    await storageEngine.saveConfig(configSimple);
+    // The repair runs after startup's fast path returns, off the participant's critical path.
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
 
-    expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    await vi.waitFor(async () => {
+      expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    });
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(configHash);
   });
 
