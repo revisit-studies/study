@@ -80,7 +80,7 @@ test('component inspector highlights the active question and stimulus, and suppo
 test('component inspector and component list scroll independently', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'Form Elements Demo');
+  await openStudyFromLanding(page, 'Snippets', 'Form Elements Demo');
   await page.getByRole('tab', { name: 'Browse Components' }).click();
   await page.getByLabel('Browse Components').locator('a').filter({ hasText: /^Form Elements$/ }).click();
 
@@ -106,7 +106,7 @@ test('component inspector and component list scroll independently', async ({ pag
 test('analysis trial inspector is anchored to the bottom of its sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await advanceStudyStep(page);
   const answer = page.locator('input[data-path="html-response"]');
   await expect(answer).toBeVisible();

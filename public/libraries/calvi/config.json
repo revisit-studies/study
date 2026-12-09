@@ -841,7 +841,9 @@
         {
           "id": "q1",
           "answer": "inadequate",
-          "acceptableAnswers": ["increasing"]
+          "acceptableAnswers": [
+            "increasing"
+          ]
         }
       ],
       "withSidebar": true
