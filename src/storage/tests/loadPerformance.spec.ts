@@ -88,8 +88,8 @@ const BUDGETS: Record<string, Record<Transport, Budget>> = {
   // Contended transactions back off with seeded jitter, as the SDK does, so
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
-    longPolling: { ms: 6616, requests: 432, downloadedKb: 316 },
-    streaming: { ms: 6216, requests: 431, downloadedKb: 316 },
+    longPolling: { ms: 4621, requests: 414, downloadedKb: 313 },
+    streaming: { ms: 4221, requests: 413, downloadedKb: 313 },
   },
 };
 
@@ -344,6 +344,24 @@ describe.each(['longPolling', 'streaming'] as const)('study load budgets (%s)', 
     expect(parallel.calls).toHaveLength(3);
     expect(simulation.calls.length).toBeGreaterThan(0);
   });
+});
+
+test('a transaction commits against the data its read returned', async () => {
+  // A write that lands while the read is in flight is already in what the read
+  // returns, so it must not count as a conflict.
+  const ref = { _path: 'changing/document', _longPolling: false };
+  simulation.firestoreData[ref._path] = { version: 0 };
+  const seen: unknown[] = [];
+  await runOnSimulatedNetwork(() => Promise.all([
+    simulatedRunTransaction(undefined, async (transaction) => {
+      seen.push((await transaction.get(ref as never)).data());
+    }),
+    new Promise<void>((resolve) => {
+      setTimeout(() => { simulation.firestoreData[ref._path] = { version: 1 }; resolve(); }, ROUND_TRIP_MS / 2);
+    }),
+  ]));
+  expect(seen).toEqual([{ version: 1 }]);
+  expect(transactionStats.retries).toBe(0);
 });
 
 test('contended transactions give up after the SDK attempt limit', async () => {

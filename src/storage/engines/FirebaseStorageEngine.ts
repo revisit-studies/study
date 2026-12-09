@@ -442,14 +442,15 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
     );
     try {
-      // An empty object, `{}`, is 2 bytes and counts as missing, like the base check.
-      return (await getMetadata(storageRef)).size > 2;
+      // Any real object is far larger. A tiny one may be an empty object such
+      // as `{}`, so check its content, as the base check does.
+      if ((await getMetadata(storageRef)).size > 16) return true;
     } catch (error) {
       if ((error as { code?: string } | null)?.code === 'storage/object-not-found') return false;
-      // Fall back to reading the object rather than reporting it missing, since
-      // a missing config is uploaded again.
-      return super._storageObjectExists(prefix, type, studyId);
+      // Otherwise fall back to reading the object rather than reporting it
+      // missing, since a missing config is uploaded again.
     }
+    return super._storageObjectExists(prefix, type, studyId);
   }
 
   protected async _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T) {

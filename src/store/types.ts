@@ -23,7 +23,7 @@ export interface ParticipantMetadata {
   ip: string | null;
   /** The effective color mode chosen when participation starts, retained for resume and replay. Absent in older data. */
   colorMode?: 'light' | 'dark';
-  /** How long the participant's first recorded study load took. Later loads are not recorded. Absent in older data. */
+  /** How long the load that created the participant took. Later loads are not recorded. Absent in older data. */
   loadTiming?: ParticipantLoadTiming;
 }
 
@@ -35,8 +35,6 @@ export interface ParticipantMetadata {
 export interface ParticipantLoadTiming {
   /** When the load finished, as epoch milliseconds. */
   recordedAt: number;
-  /** Whether this load created the participant, rather than resuming them. */
-  newParticipant: boolean;
   /** Retries after a failed startup; 0 for the first attempt. */
   attempt: number;
   /** The HTML was parsed and the app's scripts had run. */

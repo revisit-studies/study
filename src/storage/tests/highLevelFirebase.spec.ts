@@ -1055,10 +1055,10 @@ describe.each([
     expect(storageObjects[configPath]).toBeDefined();
   });
 
-  test('saving the active config restores a stored copy that is an empty object', async () => {
+  test.each(['{}', '{}\n', '{ }\r\n'])('saving the active config restores a stored copy that is an empty object (%j)', async (empty) => {
     await storageEngine.saveConfig(configSimple);
     const configPath = Object.keys(storageObjects).find((path) => path.endsWith('_config'))!;
-    storageObjects[configPath] = '{}';
+    storageObjects[configPath] = empty;
 
     await storageEngine.saveConfig(configSimple);
     await (storageEngine as unknown as { configRepair: Promise<void> }).configRepair;

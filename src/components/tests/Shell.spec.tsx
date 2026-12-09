@@ -329,13 +329,12 @@ describe('Shell', () => {
     await waitFor(() => expect(useStudyColorMode).toHaveBeenLastCalledWith('dark'));
     if (isReplay) {
       expect(fetch).not.toHaveBeenCalled();
-      expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
     } else {
-      // A resume with no recorded load records its load time and keeps the saved mode.
-      await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith(
-        expect.objectContaining({ colorMode: 'dark', loadTiming: expect.objectContaining({ newParticipant: false }) }),
-      ));
+      // A resume with no recorded load time and no new IP does not rewrite the participant record.
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
     }
+    expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
   });
 
   test('records the phases of a new participant\'s load with the IP in one metadata write', async () => {
@@ -348,7 +347,7 @@ describe('Shell', () => {
     const [metadata] = mockStorageEngine!.updateParticipantMetadata.mock.calls[0];
     expect(metadata.ip).toBe('1.2.3.4');
     const timing = metadata.loadTiming;
-    expect(timing).toMatchObject({ newParticipant: true, attempt: 0 });
+    expect(timing).toMatchObject({ attempt: 0 });
     // Saving the config and loading the sequence array run in parallel, so only
     // the sequential phases have a fixed order.
     const phases = [timing.configLoadedMs, timing.storageReadyMs, timing.studyDatabaseReadyMs, timing.participantJoinedMs, timing.readyMs];
@@ -364,7 +363,7 @@ describe('Shell', () => {
     ['the same IP', '1.2.3.4', undefined],
     ['no IP', '', undefined],
     ['a new IP', '5.6.7.8', '5.6.7.8'],
-  ])('a later load with %s keeps the first load\'s timing and writes only a new IP', async (_label, fetchedIp, writtenIp) => {
+  ])('a returning participant\'s load with %s keeps the first load\'s timing and writes only a new IP', async (_label, fetchedIp, writtenIp) => {
     const firstLoad = { ...baseSession.metadata, ip: '1.2.3.4', loadTiming: { recordedAt: 1, readyMs: 900 } } as unknown as ParticipantMetadata;
     setupThemeSession('light', firstLoad);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ip: fetchedIp }))));

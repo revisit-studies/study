@@ -647,7 +647,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           }
           const loadTiming = {
             recordedAt: Date.now(),
-            newParticipant,
             attempt: startupAttempt,
             documentLoadedMs: getDocumentLoadedMs(),
             configLoadedMs: configLoadedAtRef.current,
@@ -659,15 +658,16 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
             readyMs,
             connection: getConnectionType(),
           };
-          // The IP and the first load's timing share one metadata write. Each
-          // write replaces the whole participant record, which could undo answers
-          // saved from another tab meanwhile, so only write when either is new.
+          // The IP and the timing of the load that created the participant share
+          // one metadata write. Each write replaces the whole participant record,
+          // which could undo answers saved from another tab meanwhile, so a
+          // returning participant's load writes only a changed IP.
           fetchParticipantIp().catch(() => ({ ip: '' })).then(async (ip) => {
             if (!isCurrentStartup() || newStore.store.getState().completed) {
               return;
             }
             const newIp = !!ip.ip && participantSession.metadata.ip !== ip.ip;
-            const firstLoad = participantSession.metadata.loadTiming === undefined;
+            const firstLoad = newParticipant && participantSession.metadata.loadTiming === undefined;
             if (!newIp && !firstLoad) return;
 
             const metadataWithLoad = {

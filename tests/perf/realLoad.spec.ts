@@ -165,11 +165,13 @@ test('study load times on the real network', async ({ browser, browserName }, te
     try {
       results.push(await measureLoad(page, 'new participant', run, () => page.goto(`/${STUDY}?PROLIFIC_PID=${participantId}`)));
       results.push(await measureLoad(page, 'returning participant', run, () => page.reload()));
-      // A build without a working Firebase config falls back to browser
-      // storage, which would measure nothing useful and pass every ceiling.
-      results.slice(-2).forEach((result) => {
-        expect(result.firestoreRequests, `${result.scenario} load made no Firestore requests: check the Firebase config in .env`).toBeGreaterThan(0);
-      });
+      // A study whose storage is disconnected, or a build without a working
+      // Firebase config, keeps participants in browser storage, which would
+      // measure nothing useful and pass every ceiling.
+      expect(
+        await page.evaluate((study) => sessionStorage.getItem(`revisit-storage-${study}`), STUDY),
+        'participants were stored in the browser, not Firebase: check the Firebase config in .env and that the study is connected',
+      ).toBe('firebase');
     } finally {
       await context.close();
     }

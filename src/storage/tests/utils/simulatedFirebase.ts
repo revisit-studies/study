@@ -300,8 +300,9 @@ export async function simulatedRunTransaction<T>(_firestore: unknown, updateFunc
     const transaction: TransactionHandle = {
       get: async (ref) => {
         if (writes.length) throw new Error('Transactions must read before writing');
-        reads.set(ref._path, JSON.stringify(simulation.firestoreData[ref._path]));
         await network('transaction.get', ref._path, 1, sizeOf(simulation.firestoreData[ref._path]));
+        // Commit checks the document against the version this read returned.
+        reads.set(ref._path, JSON.stringify(simulation.firestoreData[ref._path]));
         return snapshotOf(ref);
       },
       set: (ref, data, options) => { writes.push(() => applySet(ref, data, options)); },
