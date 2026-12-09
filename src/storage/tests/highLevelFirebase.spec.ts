@@ -1013,6 +1013,13 @@ describe.each([
     expect(storageEngine.isNewlyCreatedParticipant(created.participantId)).toBe(false);
   });
 
+  test('a failed early assignment read still fails a new participant\'s join', async () => {
+    vi.spyOn(storageEngine as unknown as { _getSequenceAssignment: (id: string) => Promise<unknown> }, '_getSequenceAssignment')
+      .mockRejectedValueOnce(new Error('assignment read failed'));
+    await expect(storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining-now'))
+      .rejects.toThrow('assignment read failed');
+  });
+
   test('releases literal participant lock keys containing periods', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'subject.1');
     // Releases finish after the locked operation returns.

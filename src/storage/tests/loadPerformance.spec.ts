@@ -70,8 +70,8 @@ const USER_AGENTS: Record<Transport, string> = {
 // they still complete.
 const BUDGETS: Record<string, Record<Transport, Budget>> = {
   'new participant': {
-    longPolling: { ms: 1906, requests: 33, downloadedKb: 30 },
-    streaming: { ms: 1528, requests: 32, downloadedKb: 30 },
+    longPolling: { ms: 1806, requests: 33, downloadedKb: 30 },
+    streaming: { ms: 1428, requests: 32, downloadedKb: 30 },
   },
   'returning participant in the same browser': {
     longPolling: { ms: 603, requests: 6, downloadedKb: 29 },
@@ -82,14 +82,14 @@ const BUDGETS: Record<string, Record<Transport, Budget>> = {
     streaming: { ms: 526, requests: 8, downloadedKb: 29 },
   },
   'first participant after the config changes': {
-    longPolling: { ms: 3819, requests: 58, downloadedKb: 7 },
-    streaming: { ms: 2919, requests: 57, downloadedKb: 7 },
+    longPolling: { ms: 3719, requests: 58, downloadedKb: 7 },
+    streaming: { ms: 2819, requests: 57, downloadedKb: 7 },
   },
   // Contended transactions back off with seeded jitter, as the SDK does, so
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
-    longPolling: { ms: 6716, requests: 432, downloadedKb: 316 },
-    streaming: { ms: 6338, requests: 431, downloadedKb: 316 },
+    longPolling: { ms: 6616, requests: 432, downloadedKb: 316 },
+    streaming: { ms: 6238, requests: 431, downloadedKb: 316 },
   },
 };
 

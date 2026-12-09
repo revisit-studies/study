@@ -181,6 +181,9 @@ export type ModesAndStageData = {
   modes: StudyModes;
   stageData: StageData;
   sequenceArray?: Sequence[];
+  // The participant's assignment as read under the admission lock, or null
+  // when it has none. Undefined means the engine must read it.
+  existingAssignment?: SequenceAssignment | null;
 };
 
 // Reuse the orders prepared during startup. Admission still rechecks policy
@@ -1833,6 +1836,18 @@ export abstract class StorageEngine {
     let autoTimeoutEnabled = false;
     let participantCreated = false;
     const initializeParticipant = async (): Promise<ParticipantData> => {
+      // Atomic engines start their reservation from the participant's current
+      // assignment. Read it alongside the participant record, which it does not
+      // depend on, so both cost one round trip. Both reads happen under this
+      // lock, and the reservation transaction rereads the assignment before it
+      // writes. A found record makes this read unnecessary, so its failure
+      // only matters if the reservation uses it.
+      const assignmentRead = this.hasAtomicSequenceReservation
+        ? this._getSequenceAssignment(this.currentParticipantId!).then(
+          (assignment) => ({ assignment }),
+          (error: unknown) => ({ error }),
+        )
+        : undefined;
       // Another session may have completed initialization while this session waited
       // for the lock, so always read the participant record again inside it.
       let existingParticipant = await this._getFromStorage(
@@ -1882,9 +1897,13 @@ export abstract class StorageEngine {
       const participantConfigHash = await hash(JSON.stringify(config));
       const parsedConditions = parseConditionParam(searchParams.condition);
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
+      const assignmentResult = await assignmentRead;
+      if (assignmentResult && 'error' in assignmentResult) throw assignmentResult.error;
       let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
       try {
-        sequence = await this._getSequence(conditions, { modes, stageData, sequenceArray: bootstrapData?.sequenceArray }, config, participantConfigHash);
+        sequence = await this._getSequence(conditions, {
+          modes, stageData, sequenceArray: bootstrapData?.sequenceArray, existingAssignment: assignmentResult?.assignment,
+        }, config, participantConfigHash);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
         // later failure leaves an assignment that occupies a stage slot with no
