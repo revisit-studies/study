@@ -1,28 +1,7 @@
 import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
-import type { ParticipantLoadTiming, ParticipantMetadata } from '../../store/types';
-import {
-  appendLoadTiming, getConnectionType, getDocumentLoadedMs, LOAD_TIMINGS_LIMIT, markLoadPhase,
-} from '../loadTiming';
-
-const metadata: ParticipantMetadata = {
-  userAgent: 'agent', resolution: {}, language: 'en', ip: null,
-};
-
-function timing(readyMs: number): ParticipantLoadTiming {
-  return {
-    recordedAt: 1,
-    newParticipant: false,
-    attempt: 0,
-    storageReadyMs: 1,
-    studyDatabaseReadyMs: 2,
-    configSavedMs: 3,
-    sequenceArrayLoadedMs: 4,
-    participantJoinedMs: 5,
-    readyMs,
-  };
-}
+import { getConnectionType, getDocumentLoadedMs, markLoadPhase } from '../loadTiming';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -40,21 +19,6 @@ describe('markLoadPhase', () => {
     vi.spyOn(performance, 'mark').mockImplementation(() => { throw new Error('unsupported'); });
     vi.spyOn(performance, 'now').mockReturnValue(10);
     expect(markLoadPhase('ready')).toBe(10);
-  });
-});
-
-describe('appendLoadTiming', () => {
-  test('adds the load and keeps the other metadata', () => {
-    const updated = appendLoadTiming({ ...metadata, colorMode: 'dark' }, timing(100));
-    expect(updated).toEqual({ ...metadata, colorMode: 'dark', loadTimings: [timing(100)] });
-  });
-
-  test('keeps only the most recent loads', () => {
-    let updated = metadata;
-    for (let index = 0; index < LOAD_TIMINGS_LIMIT + 5; index += 1) updated = appendLoadTiming(updated, timing(index));
-    expect(updated.loadTimings).toHaveLength(LOAD_TIMINGS_LIMIT);
-    expect(updated.loadTimings![0].readyMs).toBe(5);
-    expect(updated.loadTimings!.at(-1)!.readyMs).toBe(LOAD_TIMINGS_LIMIT + 4);
   });
 });
 

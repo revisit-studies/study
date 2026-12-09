@@ -126,11 +126,12 @@ function median(values: number[]) {
 function formatTable(results: LoadResult[]) {
   const rows = (Object.keys(CEILINGS) as Scenario[]).map((scenario) => {
     const loads = results.filter((result) => result.scenario === scenario);
-    const phaseMedians = PHASES.map((phase, index) => {
-      const previous = index === 0 ? undefined : PHASES[index - 1];
-      // Time spent in this phase: from the previous mark (or the document load) to this one.
+    // When each phase finished, since the page began loading. Some phases run
+    // at the same time (saving the config and loading the sequence array), so
+    // gaps between consecutive marks are not durations and can be negative.
+    const phaseMedians = PHASES.map((phase) => {
       if (loads.some((load) => load.phases[phase] === undefined)) return '-';
-      return median(loads.map((load) => load.phases[phase] - (previous ? load.phases[previous] : load.documentLoadedMs)));
+      return median(loads.map((load) => load.phases[phase]));
     });
     return [
       scenario,
@@ -164,6 +165,11 @@ test('study load times on the real network', async ({ browser, browserName }, te
     try {
       results.push(await measureLoad(page, 'new participant', run, () => page.goto(`/${STUDY}?PROLIFIC_PID=${participantId}`)));
       results.push(await measureLoad(page, 'returning participant', run, () => page.reload()));
+      // A build without a working Firebase config falls back to browser
+      // storage, which would measure nothing useful and pass every ceiling.
+      results.slice(-2).forEach((result) => {
+        expect(result.firestoreRequests, `${result.scenario} load made no Firestore requests: check the Firebase config in .env`).toBeGreaterThan(0);
+      });
     } finally {
       await context.close();
     }
@@ -178,7 +184,7 @@ test('study load times on the real network', async ({ browser, browserName }, te
     browser: browserName, project: testInfo.project.name, runs: RUNS, results,
   }, null, 2)}\n`);
   await testInfo.attach('load times', { body: table, contentType: 'text/plain' });
-  process.stdout.write(`\n${testInfo.project.name}, ${RUNS} runs (ms per phase, medians):\n${table}\nFull results: ${outputFile}\n\n`);
+  process.stdout.write(`\n${testInfo.project.name}, ${RUNS} runs (ms since page start when each phase finished, medians):\n${table}\nFull results: ${outputFile}\n\n`);
 
   (Object.keys(CEILINGS) as Scenario[]).forEach((scenario) => {
     const loads = results.filter((result) => result.scenario === scenario);

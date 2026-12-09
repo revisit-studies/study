@@ -331,9 +331,9 @@ describe('Shell', () => {
       expect(fetch).not.toHaveBeenCalled();
       expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
     } else {
-      // A resume records its load time and keeps the saved mode.
+      // A resume with no recorded load records its load time and keeps the saved mode.
       await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith(
-        expect.objectContaining({ colorMode: 'dark', loadTimings: [expect.objectContaining({ newParticipant: false })] }),
+        expect.objectContaining({ colorMode: 'dark', loadTiming: expect.objectContaining({ newParticipant: false }) }),
       ));
     }
   });
@@ -347,8 +347,7 @@ describe('Shell', () => {
     expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledTimes(1);
     const [metadata] = mockStorageEngine!.updateParticipantMetadata.mock.calls[0];
     expect(metadata.ip).toBe('1.2.3.4');
-    expect(metadata.loadTimings).toHaveLength(1);
-    const [timing] = metadata.loadTimings;
+    const timing = metadata.loadTiming;
     expect(timing).toMatchObject({ newParticipant: true, attempt: 0 });
     // Saving the config and loading the sequence array run in parallel, so only
     // the sequential phases have a fixed order.
@@ -359,6 +358,26 @@ describe('Shell', () => {
       expect(phase).toBeGreaterThanOrEqual(timing.studyDatabaseReadyMs);
       expect(phase).toBeLessThanOrEqual(timing.participantJoinedMs);
     });
+  });
+
+  test.each([
+    ['the same IP', '1.2.3.4', undefined],
+    ['no IP', '', undefined],
+    ['a new IP', '5.6.7.8', '5.6.7.8'],
+  ])('a later load with %s keeps the first load\'s timing and writes only a new IP', async (_label, fetchedIp, writtenIp) => {
+    const firstLoad = { ...baseSession.metadata, ip: '1.2.3.4', loadTiming: { recordedAt: 1, readyMs: 900 } } as unknown as ParticipantMetadata;
+    setupThemeSession('light', firstLoad);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ip: fetchedIp }))));
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    if (writtenIp) {
+      await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith({ ...firstLoad, ip: writtenIp }));
+    } else {
+      // Each write replaces the whole participant record, so skip it when nothing changed.
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
+    }
   });
 
   test('a returning participant does not wait for the sequence array', async () => {

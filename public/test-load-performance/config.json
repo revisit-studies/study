@@ -21,6 +21,24 @@
     "withSidebar": false,
     "urlParticipantIdParam": "PROLIFIC_PID"
   },
+  "baseComponents": {
+    "trial": {
+      "type": "markdown",
+      "path": "test-load-performance/assets/trial.md",
+      "response": [
+        {
+          "id": "answer",
+          "type": "radio",
+          "prompt": "Pick one",
+          "location": "belowStimulus",
+          "options": [
+            "A",
+            "B"
+          ]
+        }
+      ]
+    }
+  },
   "components": {
     "intro": {
       "type": "markdown",
@@ -28,1284 +46,244 @@
       "response": []
     },
     "trial-01": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-02": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-03": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-04": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-05": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-06": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-07": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-08": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-09": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-10": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-11": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-12": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-13": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-14": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-15": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-16": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-17": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-18": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-19": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-20": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-21": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-22": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-23": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-24": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-25": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-26": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-27": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-28": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-29": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-30": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-31": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-32": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-33": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-34": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-35": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-36": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-37": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-38": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-39": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-40": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-41": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-42": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-43": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-44": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-45": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-46": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-47": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-48": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-49": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-50": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-51": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-52": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-53": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-54": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-55": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-56": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-57": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-58": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-59": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-60": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-61": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-62": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-63": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-64": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-65": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-66": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-67": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-68": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-69": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-70": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-71": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-72": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-73": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-74": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-75": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-76": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-77": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-78": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-79": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     },
     "trial-80": {
-      "type": "markdown",
-      "path": "test-load-performance/assets/trial.md",
-      "response": [
-        {
-          "id": "answer",
-          "type": "radio",
-          "prompt": "Pick one",
-          "location": "belowStimulus",
-          "options": [
-            "A",
-            "B"
-          ]
-        }
-      ]
+      "baseComponent": "trial"
     }
   },
   "sequence": {

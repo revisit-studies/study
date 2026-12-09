@@ -23,8 +23,8 @@ export interface ParticipantMetadata {
   ip: string | null;
   /** The effective color mode chosen when participation starts, retained for resume and replay. Absent in older data. */
   colorMode?: 'light' | 'dark';
-  /** How long each of the participant's recent study loads took, oldest first. Absent in older data. */
-  loadTimings?: ParticipantLoadTiming[];
+  /** How long the participant's first recorded study load took. Later loads are not recorded. Absent in older data. */
+  loadTiming?: ParticipantLoadTiming;
 }
 
 /**

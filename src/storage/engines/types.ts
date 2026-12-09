@@ -1849,6 +1849,7 @@ export abstract class StorageEngine {
 
     let autoTimeoutEnabled = false;
     let participantCreated = false;
+    let sequenceArray = bootstrapData?.sequenceArray;
     const initializeParticipant = async (): Promise<ParticipantData> => {
       // The reservation starts from the participant's current assignment. Read
       // it alongside the participant record, which it does not depend on, so
@@ -1874,14 +1875,6 @@ export abstract class StorageEngine {
         return existingParticipant;
       }
 
-      // A previous attempt can leave an active assignment with no participant
-      // record when both its participant write and its own cleanup failed. Release
-      // it before counting, so the participant's abandoned slot cannot keep them
-      // out of the stage, and the retry below assigns them afresh.
-      const assignmentResult = await assignmentRead;
-      if ('error' in assignmentResult) throw assignmentResult.error;
-      const existingReservation = assignmentResult.assignment;
-
       // Engines without atomic reservation must recheck policy under their
       // admission lock. Atomic engines re-read modes inside the reservation
       // transaction, so the startup snapshot can prepare it, but only when it
@@ -1895,6 +1888,15 @@ export abstract class StorageEngine {
         this.studyId!,
         reuseStartupModes ? startupModes : undefined,
       );
+      // A previous attempt can leave an active assignment with no participant
+      // record when both its participant write and its own cleanup failed. Release
+      // it before counting, so the participant's abandoned slot cannot keep them
+      // out of the stage, and the retry below assigns them afresh.
+      const assignmentResult = await assignmentRead;
+      // The assignment only matters while data is collected. Otherwise nothing
+      // is written, so a failed read must not stop the participant.
+      if ('error' in assignmentResult && modes.dataCollectionEnabled) throw assignmentResult.error;
+      const existingReservation = 'error' in assignmentResult ? undefined : assignmentResult.assignment;
       const currentStage = stageData.currentStage.stageName;
       autoTimeoutEnabled = modes.dataCollectionEnabled && modes.autoTimeoutMinutes !== undefined;
       const currentStageInfo = stageData.allStages.find((stage) => stage.stageName === currentStage);
@@ -1911,7 +1913,7 @@ export abstract class StorageEngine {
       let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
       try {
         sequence = await this._getSequence(conditions, {
-          modes, stageData, sequenceArray: bootstrapData?.sequenceArray, existingAssignment: existingReservation,
+          modes, stageData, sequenceArray, existingAssignment: existingReservation,
         }, config, participantConfigHash);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
@@ -1973,6 +1975,10 @@ export abstract class StorageEngine {
     const admit = () => (this.hasAtomicSequenceReservation
       ? this._runWithLock(`initialize-participant-${this.currentParticipantId}`, initializeParticipant)
       : this._runWithLock(ADMISSION_POLICY_LOCK_KEY, initializeParticipant));
+    // Engines without atomic reservation admit under the study-wide lock, so
+    // wait for a sequence array still loading before taking it, rather than
+    // holding up every other joining participant meanwhile.
+    if (!this.hasAtomicSequenceReservation) sequenceArray = await sequenceArray;
     let initializedParticipant: ParticipantData | undefined;
     while (!initializedParticipant) {
       try {
@@ -3034,14 +3040,15 @@ export abstract class StorageEngine {
     });
   }
 
-  // Gets the sequence array from the storage engine.
-  async getSequenceArray(configHash?: string) {
+  // Gets the sequence array from the storage engine, for the current study unless another is given.
+  async getSequenceArray(configHash?: string, studyId?: string) {
     await this.verifyStudyDatabase();
 
     const version = configHash ?? await this._getCurrentConfigHash();
     const sequenceArrayDocData = await this._getFromStorage(
       version ? `configs/${version}` : '',
       'sequenceArray',
+      studyId,
     );
 
     return Array.isArray(sequenceArrayDocData) ? sequenceArrayDocData : null;
@@ -3049,25 +3056,31 @@ export abstract class StorageEngine {
 
   // Only first-time preparation takes a config-specific lock. Every caller gets
   // the published array, including callers that waited for another publisher.
+  // Startup does not wait for this, so the engine may switch studies before it
+  // finishes: it reads and writes only the study it started for, and stops
+  // rather than take a lock in another study.
   async getOrCreateSequenceArray(configHash: string, generate: () => Sequence[]) {
-    const existing = await this.getSequenceArray(configHash);
+    const { studyId } = this;
+    if (!studyId) throw new Error('Study ID is not set');
+    const existing = await this.getSequenceArray(configHash, studyId);
     if (existing) return existing;
+    if (this.studyId !== studyId) throw new Error('The study changed while its sequences were being prepared');
 
     return this._runWithLock(`prepare-sequences-${configHash}`, async () => {
-      const prepared = await this.getSequenceArray(configHash);
+      const prepared = await this.getSequenceArray(configHash, studyId);
       if (prepared) return prepared;
       const sequences = generate();
-      await this.setSequenceArray(sequences, configHash);
+      await this.setSequenceArray(sequences, configHash, studyId);
       return sequences;
     });
   }
 
-  // Sets the sequence array in the storage engine.
-  async setSequenceArray(latinSquare: Sequence[], configHash?: string) {
+  // Sets the sequence array in the storage engine, for the current study unless another is given.
+  async setSequenceArray(latinSquare: Sequence[], configHash?: string, studyId?: string) {
     await this.verifyStudyDatabase();
 
     const version = configHash ?? await this._getCurrentConfigHash();
-    await this._pushToStorage(version ? `configs/${version}` : '', 'sequenceArray', latinSquare);
+    await this._pushToStorage(version ? `configs/${version}` : '', 'sequenceArray', latinSquare, studyId);
   }
 
   protected async __testingReset() {

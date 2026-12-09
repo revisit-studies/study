@@ -1020,9 +1020,18 @@ describe.each([
       .rejects.toThrow('assignment read failed');
   });
 
+  test('a failed early assignment read does not stop a participant while data collection is off', async () => {
+    await storageEngine.setMode(studyId, 'dataCollectionEnabled', false);
+    vi.spyOn(storageEngine as unknown as { _getSequenceAssignment: (id: string) => Promise<unknown> }, '_getSequenceAssignment')
+      .mockRejectedValue(new Error('assignment read failed'));
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'not-collected');
+    expect(participant.sequence).toBeDefined();
+  });
+
   test('saving the already active config neither locks nor downloads it', async () => {
     await storageEngine.saveConfig(configSimple);
     await (storageEngine as unknown as { configRepair: Promise<void> }).configRepair;
+    await storageEngine.settleLockReleases();
     const transactionMock = vi.mocked(runTransaction);
     transactionMock.mockClear();
     vi.mocked(getBlob).mockClear();
@@ -1044,6 +1053,16 @@ describe.each([
     await storageEngine.saveConfig(configSimple);
     await (storageEngine as unknown as { configRepair: Promise<void> }).configRepair;
     expect(storageObjects[configPath]).toBeDefined();
+  });
+
+  test('saving the active config restores a stored copy that is an empty object', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const configPath = Object.keys(storageObjects).find((path) => path.endsWith('_config'))!;
+    storageObjects[configPath] = '{}';
+
+    await storageEngine.saveConfig(configSimple);
+    await (storageEngine as unknown as { configRepair: Promise<void> }).configRepair;
+    expect(JSON.parse(storageObjects[configPath])).toEqual(configSimple);
   });
 
   test('lock releases finish in the background', async () => {
@@ -1077,6 +1096,30 @@ describe.each([
     expect(firestoreData[lockPath]).toBeUndefined();
   });
 
+  test('a hung expiry write delays the release by at most two seconds', async () => {
+    const lockPath = `dev-${studyId}/locks/keys/${await hash('hung-expiry')}`;
+    const transactionMock = vi.mocked(runTransaction);
+    const realTransaction = transactionMock.getMockImplementation()!;
+    // Let the acquire through, then hang the expiry write for older clients.
+    transactionMock
+      .mockImplementationOnce(realTransaction)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      // @ts-expect-error Exercise the provider's actual distributed lock.
+      await expect(storageEngine._runWithLock('hung-expiry', async () => 'done')).resolves.toBe('done');
+      let settled = false;
+      const settling = storageEngine.settleLockReleases().then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await settling;
+      expect(firestoreData[lockPath]).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('reusing a completed assignment does not report a newly created participant', async () => {
     const createAssignment = (
       storageEngine as unknown as {
@@ -1104,6 +1147,59 @@ describe.each([
     expect(participant.participantId).toBe('completed-orphan');
     expect(storageEngine.isNewlyCreatedParticipant('completed-orphan')).toBe(false);
     expect(await storageEngine.getParticipantCompletionStatus('completed-orphan')).toBe(true);
+  });
+
+  test('an orphaned older assignment rejected after the early read is not reused', async () => {
+    const engine = storageEngine as unknown as {
+      _createSequenceAssignment: (participantId: string, assignment: SequenceAssignment, withServerTimestamp: boolean) => Promise<void>;
+      _getSequenceAssignment: (participantId: string) => Promise<SequenceAssignment | null>;
+      _allocateSequenceAssignment: (participantId: string, assignment: SequenceAssignment) => Promise<unknown>;
+    };
+    const orphan: SequenceAssignment = {
+      participantId: 'rejected-orphan',
+      timestamp: 1,
+      rejected: true,
+      claimed: false,
+      completed: null,
+      createdTime: 1,
+      total: 0,
+      answered: [],
+      isDynamic: false,
+      stage: 'DEFAULT',
+    };
+    // Written by an older client (no initialization field) and since rejected by an admin.
+    await engine._createSequenceAssignment('rejected-orphan', orphan, false);
+    // The early read happened just before the rejection.
+    vi.spyOn(engine, '_getSequenceAssignment').mockResolvedValueOnce({ ...orphan, rejected: false });
+    const reuse = vi.spyOn(engine, '_allocateSequenceAssignment');
+
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'rejected-orphan');
+    expect(participant.participantId).toBe('rejected-orphan');
+    expect(reuse).not.toHaveBeenCalled();
+  });
+
+  test('a sequence array prepared while the study changes is saved to its own study', async () => {
+    const configHash = await hash(JSON.stringify(configSimple2));
+    const read = storageEngine.getSequenceArray.bind(storageEngine);
+    let resume!: () => void;
+    let paused!: () => void;
+    const pausedInLock = new Promise<void>((resolve) => { paused = resolve; });
+    // The first read happens before the lock, the second inside it.
+    vi.spyOn(storageEngine, 'getSequenceArray')
+      .mockImplementationOnce(read)
+      .mockImplementationOnce(async (...args) => {
+        paused();
+        await new Promise<void>((resolve) => { resume = resolve; });
+        return read(...args);
+      });
+    const preparing = storageEngine.getOrCreateSequenceArray(configHash, () => sequenceArray);
+    await pausedInLock;
+    await storageEngine.initializeStudyDb('next-study');
+    resume();
+    await preparing;
+    const suffix = `/configs/${configHash}_sequenceArray`;
+    expect(storageObjects[`dev-${studyId}${suffix}`]).toBeDefined();
+    expect(storageObjects[`dev-next-study${suffix}`]).toBeUndefined();
   });
 
   test('a new participant waits for a sequence array that is still loading', async () => {
@@ -2154,6 +2250,7 @@ describe.each([
 
   test('confirming a cached session uses a server read, not a transaction', async () => {
     const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    await storageEngine.settleLockReleases();
     vi.mocked(runTransaction).mockClear();
     vi.mocked(getDocFromServer).mockClear();
     // @ts-expect-error Exercise the cached-session confirmation directly.
@@ -2375,6 +2472,7 @@ describe.each([
     transactionMock.mockClear();
 
     const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    await storageEngine.settleLockReleases();
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).toHaveBeenCalledTimes(4);
     expect(getDocsMock).toHaveBeenCalledTimes(2);
@@ -2453,6 +2551,7 @@ describe.each([
       participantMetadata,
       'legacy-returning',
     );
+    await storageEngine.settleLockReleases();
 
     expect(participant.participantIndex).toBe(1);
     expect(scanSpy).not.toHaveBeenCalled();

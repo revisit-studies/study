@@ -2,7 +2,7 @@ import { Box, Spoiler, Stack } from '@mantine/core';
 import { ParticipantMetadata } from '../../../store/types';
 
 export function MetaCell({ metaData }: { metaData: ParticipantMetadata | undefined }) {
-  const firstLoad = metaData?.loadTimings?.[0];
+  const firstLoad = metaData?.loadTiming;
   return (
     <Spoiler w={200} hideLabel="hide" maxHeight={50} showLabel="more">
       <Stack gap="xs" fz="sm">
@@ -31,7 +31,6 @@ export function MetaCell({ metaData }: { metaData: ParticipantMetadata | undefin
             <strong>Load time:</strong>
             {' '}
             {`${(firstLoad.readyMs / 1000).toFixed(1)}s`}
-            {metaData!.loadTimings!.length > 1 && ` (first of ${metaData!.loadTimings!.length} loads)`}
           </Box>
         )}
       </Stack>

@@ -1,8 +1,3 @@
-import type { ParticipantLoadTiming, ParticipantMetadata } from '../store/types';
-
-/** How many recent loads to keep per participant. */
-export const LOAD_TIMINGS_LIMIT = 20;
-
 /**
  * Records that a study load phase finished. Returns the time, in whole
  * milliseconds since the page began loading, and also leaves a
@@ -31,12 +26,4 @@ export function getDocumentLoadedMs() {
 export function getConnectionType() {
   const { connection } = navigator as Navigator & { connection?: { effectiveType?: string } };
   return connection?.effectiveType || undefined;
-}
-
-/** Adds a load to the metadata, keeping only the most recent loads. */
-export function appendLoadTiming(metadata: ParticipantMetadata, timing: ParticipantLoadTiming): ParticipantMetadata {
-  return {
-    ...metadata,
-    loadTimings: [...(metadata.loadTimings ?? []), timing].slice(-LOAD_TIMINGS_LIMIT),
-  };
 }

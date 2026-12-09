@@ -40,6 +40,18 @@ type AllocationState = {
   hasAllocator: boolean;
 };
 
+// How long a lock release waits for the expiry write for older clients.
+const LOCK_EXPIRY_WRITE_WAIT_MS = 2_000;
+
+// Resolves when the promise settles or after ms, whichever comes first.
+function settledWithin(promise: Promise<unknown>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 export class FirebaseStorageEngine extends CloudStorageEngine {
   protected override hasAtomicSequenceReservation = true;
 
@@ -115,8 +127,10 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const assignments = collection(doc(this.studyCollection, 'sequenceAssignment'), 'sequenceAssignment');
     const allocatorReference = doc(this.studyCollection, 'sequenceAssignmentAllocator');
     // Admission usually read this assignment alongside the participant record.
-    const existing = bootstrapData.existingAssignment !== undefined
-      ? bootstrapData.existingAssignment : await this._getSequenceAssignment(participantId);
+    // Trust that read only when it found none: an admin may have rejected a
+    // found one since, and the older reuse path below does not check again.
+    const existing = bootstrapData.existingAssignment === null
+      ? null : await this._getSequenceAssignment(participantId);
     if (existing && !existing.rejected && !existing.initialization) {
       const allocation = await this._allocateSequenceAssignment(participantId, existing);
       const prefix = `${participantConfigHash}:`;
@@ -428,7 +442,8 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
     );
     try {
-      return (await getMetadata(storageRef)).size > 0;
+      // An empty object, `{}`, is 2 bytes and counts as missing, like the base check.
+      return (await getMetadata(storageRef)).size > 2;
     } catch (error) {
       if ((error as { code?: string } | null)?.code === 'storage/object-not-found') return false;
       // Fall back to reading the object rather than reporting it missing, since
@@ -665,12 +680,9 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   // this browser waits for its release instead of polling the held lock.
   private lockReleases = new Map<string, Promise<void>>();
 
-  // Background writes of lock expiries for older clients, still in flight.
-  private lockExpiryWrites = new Set<Promise<void>>();
-
-  /** Resolves once every lock release and expiry write this engine started has finished. */
+  /** Resolves once every lock release this engine started has finished. */
   override async settleLockReleases() {
-    await Promise.all([...this.lockReleases.values(), ...this.lockExpiryWrites]);
+    await Promise.all(this.lockReleases.values());
   }
 
   /**
@@ -681,18 +693,14 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
    * no extra round trips, and only touches the lease it was started for.
    */
   private publishLegacyLockExpiry(lockDocument: ReturnType<typeof doc>, token: string): Promise<void> {
-    const write = runTransaction(this.firestore, async (transaction) => {
+    return runTransaction(this.firestore, async (transaction) => {
       const data = (await transaction.get(lockDocument)).data() as { token?: string; acquiredAt?: unknown } | undefined;
       const holder = parseLockHolder(data);
       if (!holder || data?.token !== token || data.acquiredAt === undefined) return;
       transaction.update(lockDocument, { expiresAt: holder.expiresAt });
     }).catch((error) => {
       console.warn('Failed to publish the study lock expiry for older clients:', error);
-    }).finally(() => {
-      this.lockExpiryWrites.delete(write);
     });
-    this.lockExpiryWrites.add(write);
-    return write;
   }
 
   protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
@@ -752,7 +760,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
         setTimeout(resolve, 100);
       });
     }
-    // The release waits for this write: two transactions on the lock document
+    // The release waits briefly for this write: two transactions on the lock document
     // at once would conflict, and the loser backs off for about a second.
     let expiryWrite = this.publishLegacyLockExpiry(lockDocument, token);
 
@@ -792,7 +800,8 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       clearInterval(refreshTimer);
       // Release without making the caller wait for it. Other browsers see the
       // lock free one round trip later; a lost release still expires with its lease.
-      const release = expiryWrite.then(() => runTransaction(this.firestore, async (transaction) => {
+      // A hung expiry write must not keep the lock held, or the study from finishing.
+      const release = settledWithin(expiryWrite, LOCK_EXPIRY_WRITE_WAIT_MS).then(() => runTransaction(this.firestore, async (transaction) => {
         const snapshot = await transaction.get(lockDocument);
         const existingLock = snapshot.data() as { token?: string } | undefined;
         if (existingLock?.token === token) {

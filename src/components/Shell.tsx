@@ -62,7 +62,7 @@ import {
   useStudyStorageReady,
 } from './StartupContext';
 import {
-  appendLoadTiming, getConnectionType, getDocumentLoadedMs, markLoadPhase,
+  getConnectionType, getDocumentLoadedMs, markLoadPhase,
 } from '../utils/loadTiming';
 
 type StartupStorageStatus = Pick<StorageEngine, 'getEngine' | 'isConnected'>;
@@ -659,16 +659,22 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
             readyMs,
             connection: getConnectionType(),
           };
-          // The IP and this load's timing share one metadata write.
+          // The IP and the first load's timing share one metadata write. Each
+          // write replaces the whole participant record, which could undo answers
+          // saved from another tab meanwhile, so only write when either is new.
           fetchParticipantIp().catch(() => ({ ip: '' })).then(async (ip) => {
             if (!isCurrentStartup() || newStore.store.getState().completed) {
               return;
             }
+            const newIp = !!ip.ip && participantSession.metadata.ip !== ip.ip;
+            const firstLoad = participantSession.metadata.loadTiming === undefined;
+            if (!newIp && !firstLoad) return;
 
-            const metadataWithLoad = appendLoadTiming({
+            const metadataWithLoad = {
               ...participantSession.metadata,
-              ...(ip.ip ? { ip: ip.ip } : {}),
-            }, loadTiming);
+              ...(newIp ? { ip: ip.ip } : {}),
+              ...(firstLoad ? { loadTiming } : {}),
+            };
             participantSession = {
               ...participantSession,
               metadata: metadataWithLoad,
