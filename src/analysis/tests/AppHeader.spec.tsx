@@ -48,7 +48,7 @@ vi.mock('@mantine/core', () => {
     Image: ({ alt }: { alt?: string }) => <img alt={alt} />,
     Space: () => null,
     Title: ({ children }: { children?: ReactNode }) => <h1>{children}</h1>,
-    Text: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+    Text: ({ children, title }: { children?: ReactNode; title?: string }) => <p title={title}>{children}</p>,
     Select: ({ value }: { value?: string }) => <select><option>{value}</option></select>,
     Button: ({ children }: { children?: ReactNode }) => <button type="button">{children}</button>,
     ActionIcon: ({ children, onClick, 'aria-label': label }: { children: ReactNode; onClick: () => void; 'aria-label': string }) => (
@@ -132,6 +132,7 @@ describe('AppHeader', () => {
     mockPathname = '/';
     const { getByText, getByRole } = render(<AppHeader studyIds={['my-study']} />);
     const version = getByText(`reVISit ${__REVISIT_BUILD_VERSION__}`);
+    expect(version.getAttribute('title')).toBe(version.textContent);
     const toggle = getByRole('button', { name: 'Switch to dark mode' });
     // eslint-disable-next-line no-bitwise
     expect(version.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

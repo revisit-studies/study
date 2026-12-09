@@ -28,6 +28,7 @@ export function AppHeader({
   const location = useLocation();
   const { colorMode, toggleColorMode } = useAppColorMode();
   const colorModeLabel = colorMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  const versionLabel = `reVISit ${__REVISIT_BUILD_VERSION__}`;
 
   const selectorData = studyIds.map((id) => ({ value: id, label: id })).sort((a, b) => a.label.localeCompare(b.label));
 
@@ -68,13 +69,13 @@ export function AppHeader({
 
         <Box style={{ flex: 1, minWidth: 0 }} />
 
-        <Box style={{ flexShrink: 0 }}>
+        <Box style={{ minWidth: 0 }}>
           <Flex
             align="center"
             justify="flex-end"
             direction="row"
           >
-            <Text c="dimmed" size="sm" mr="sm">{`reVISit ${__REVISIT_BUILD_VERSION__}`}</Text>
+            <Text c="dimmed" size="sm" mr="sm" truncate title={versionLabel}>{versionLabel}</Text>
             {inAnalysis && (
               <>
                 <Select
