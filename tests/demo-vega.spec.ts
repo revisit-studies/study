@@ -209,9 +209,8 @@ test('offers a reload when the Vega stimulus code fails to download', async ({ p
   await expect(page.getByRole('heading', { name: 'Vega Stimuli Demo' })).toBeVisible();
   await nextClick(page);
 
-  const alert = page.getByRole('main').getByRole('alert').filter({ hasText: 'This part of the page could not load' });
+  const alert = page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'ReVISit could not load' }) });
   await expect(alert).toBeVisible();
-  await expect(alert).toContainText('ReVISit could not download the Vega stimulus.');
 
   await page.unroute(vegaControllerModule);
   await alert.getByRole('button', { name: 'Reload' }).click();

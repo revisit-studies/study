@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -35,8 +35,8 @@ import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
 import { handleBeforeUnload, shouldConfirmTabClose } from '../utils/closeTabConfirmation';
 import { useStorageEngine } from '../storage/storageEngineHooks';
-import { isDeferredModuleLoadError, loadPdfExport } from '../utils/deferredModules';
-import { DeferredBoundary, DeferredLoader } from './DeferredBoundary';
+import { loadPdfExport } from '../utils/deferredModules';
+import { DeferredBoundary } from './DeferredBoundary';
 import { LazyAnalysisFooter } from './deferredComponents';
 import { hideNotification, showNotification } from '../utils/notifications';
 import { PdfExportMenuItem } from './interface/PdfExportMenuItem';
@@ -282,9 +282,7 @@ export function StepRenderer() {
       console.error('Failed to load PDF export', error);
       showNotification({
         title: 'PDF export failed',
-        message: isDeferredModuleLoadError(error)
-          ? 'PDF export could not be downloaded. This can happen after the site is updated. Reload the page and try again.'
-          : 'The current study page could not be exported. Please try again.',
+        message: 'PDF export could not be downloaded. Reload the page and try again.',
         color: 'red',
       });
       return;
@@ -529,8 +527,7 @@ export function StepRenderer() {
             {!startupInteractionBlocked && isAnalysis && (
             <DeferredBoundary
               key={currentComponent}
-              fallback={<AppShell.Footer zIndex={101}><DeferredLoader /></AppShell.Footer>}
-              renderError={(error) => <AppShell.Footer zIndex={101}>{error}</AppShell.Footer>}
+              fallback={<AppShell.Footer zIndex={101}><Center p="md"><Loader aria-label="Loading" /></Center></AppShell.Footer>}
             >
               <LazyAnalysisFooter setHasAudio={setHasAudio} />
             </DeferredBoundary>

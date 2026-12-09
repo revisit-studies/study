@@ -5,7 +5,7 @@ import { StorageEngine } from '../storage/engines/types';
 import { StudyConfig } from '../parser/types';
 import { getLegacyStoredAnswerProvenance } from '../store/provenance';
 import type { StoredAnswer } from '../store/types';
-import { isDeferredModuleLoadError, loadJsZip } from './deferredModules';
+import { loadJsZip } from './deferredModules';
 import { showNotification } from './notifications';
 
 type DownloadAnswer = Pick<StoredAnswer, 'endTime' | 'startTime' | 'componentName' | 'trialOrder'>
@@ -132,19 +132,11 @@ export async function handleTaskRecordings({
 
 // JSZip is only downloaded when someone requests a zip.
 async function createZip(): Promise<JSZip> {
-  try {
-    const { default: ZipConstructor } = await loadJsZip();
-    return new ZipConstructor();
-  } catch (error) {
-    if (isDeferredModuleLoadError(error)) {
-      showNotification({
-        title: 'Download failed',
-        message: 'The zip download code could not be downloaded. This can happen after the site is updated. Reload the page and try again.',
-        color: 'red',
-      });
-    }
+  const { default: ZipConstructor } = await loadJsZip().catch((error: unknown) => {
+    showNotification({ title: 'Download failed', message: 'Zip downloads could not be loaded. Reload the page and try again.', color: 'red' });
     throw error;
-  }
+  });
+  return new ZipConstructor();
 }
 
 async function loadAssetToZip(zip: JSZip, fileName: string, assetUrl: string | null) {

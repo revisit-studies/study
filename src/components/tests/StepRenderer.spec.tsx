@@ -632,7 +632,7 @@ describe('StepRenderer', () => {
   });
 
   test('asks the user to reload when the PDF export code cannot be downloaded, then allows retrying', async () => {
-    pdfExportMocks.loadFailure = new DeferredModuleLoadError('PDF export', new TypeError('Failed to fetch dynamically imported module'));
+    pdfExportMocks.loadFailure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
     const { getByRole } = await act(async () => render(<StepRenderer />));
     const exportButton = getByRole('button', { name: 'Export PDF' });
 
@@ -640,7 +640,7 @@ describe('StepRenderer', () => {
 
     await waitFor(() => expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
       title: 'PDF export failed',
-      message: 'PDF export could not be downloaded. This can happen after the site is updated. Reload the page and try again.',
+      message: 'PDF export could not be downloaded. Reload the page and try again.',
       color: 'red',
     }));
     expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();

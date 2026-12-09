@@ -245,7 +245,7 @@ export function GlobalConfigParser() {
                       padding="md"
                       header={{ height: 70 }}
                     >
-                      <DeferredBoundary variant="page" fallback={<LoadingOverlay visible />}>
+                      <DeferredBoundary fallback={<LoadingOverlay visible />}>
                         <LazyStudyAnalysisTabs
                           globalConfig={globalConfig}
                         />
@@ -264,7 +264,7 @@ export function GlobalConfigParser() {
                         padding="md"
                         header={{ height: 70 }}
                       >
-                        <DeferredBoundary variant="page" fallback={<LoadingOverlay visible />}>
+                        <DeferredBoundary fallback={<LoadingOverlay visible />}>
                           <LazyStudyAnalysisTabs
                             globalConfig={globalConfig}
                           />
