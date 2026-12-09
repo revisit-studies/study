@@ -292,9 +292,9 @@ export function AppHeader({
   }, [firstMount, setAlertModal, storageEngineFailedToConnect, storeDispatch]);
 
   return (
-    <AppShell.Header className="header" p="md">
-      {/* Recording status keeps its full width; the title truncates and the progress bar gives way first. */}
-      <Flex align="center" gap="md" wrap="nowrap">
+    <AppShell.Header className="header" p={{ base: 'xs', sm: 'md' }}>
+      {/* Give the status icons a scrollable row when space is tight. */}
+      <Flex align="center" gap={{ base: 'xs', sm: 'md' }} wrap="nowrap">
         <Flex align="center" miw={0} style={{ flex: '1 1 0' }}>
           <Image w={40} src={getStudyLogoUrl(logoPath, studyColorMode)} alt="Study Logo" className="logoImage" />
           <Space w="md" />
@@ -317,10 +317,10 @@ export function AppHeader({
           </Box>
         )}
 
-        <Group wrap="nowrap" justify="right" style={{ flex: '1 1 0', minWidth: 'max-content' }}>
+        <Group className={classes.recordingStatuses} wrap="nowrap" gap="xs">
           {showRecordingStatus && (
 
-          <Group ml="xl" gap="xs" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
             {recordingErrors.length > 0 ? (
               <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
                 <Badge key={recordingErrors.join()} color="red.9" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
@@ -397,6 +397,9 @@ export function AppHeader({
           )}
           {!storageEngineFailedToConnect && !dataCollectionEnabled && <Tooltip multiline withArrow arrowSize={6} w={300} label="This is a demo version of the study, we’re not collecting any data."><Badge size="lg" color="orange.6" autoContrast>Demo Mode</Badge></Tooltip>}
           {hasUnmetDeviceRequirement && developmentModeEnabled && <Tooltip multiline withArrow arrowSize={6} w={420} label="Your device does not meet this study's requirements. You are still able to explore this study while in debug mode."><Badge size="lg" color="red.9" autoContrast>Device Requirement Not Met</Badge></Tooltip>}
+        </Group>
+
+        <Group wrap="nowrap" gap="xs" style={{ flexShrink: 0 }}>
           {getHelpTextPath(componentConfig, studyConfig) !== undefined && (
           <Button
             variant="outline"

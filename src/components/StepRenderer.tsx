@@ -82,7 +82,7 @@ export function StepRenderer() {
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
   const { isScreenShareBlocked } = screenRecording;
-  const isRecordingBlocked = isScreenShareBlocked || screenRecording.isMicrophoneBlocked;
+  const { isMicrophoneBlocked } = screenRecording;
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -428,12 +428,12 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && !isRecordingBlocked && (
+                {!startupInteractionBlocked && !isScreenShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
                   top={showTitleBar ? 70 : 0}
                   bottom={isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0}
-                  sidebarOpen={sidebarOpen}
+                  sidebarOpen={sidebarOpen && !isMicrophoneBlocked}
                 />
                 )}
                 {/* 10px is the gap between the sidebar and the main content */}
@@ -443,7 +443,7 @@ export function StepRenderer() {
                     display: 'flex',
                     flexDirection: 'column',
                   }}
-                  w={sidebarOpen ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
+                  w={sidebarOpen && !isMicrophoneBlocked ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
                 >
                   {!showTitleBar && !showStudyBrowser && developmentModeEnabled && (
                   <Button
@@ -467,7 +467,12 @@ export function StepRenderer() {
                     }}
                   >
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && !isRecordingBlocked && <Outlet />}
+                    {!startupInteractionBlocked && !isScreenShareBlocked && (
+                      // Keep the live trial and its response history mounted during microphone recovery.
+                      <div hidden={isMicrophoneBlocked} style={{ display: isMicrophoneBlocked ? 'none' : 'contents' }}>
+                        <Outlet />
+                      </div>
+                    )}
                     {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
                       <div>
                         <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
@@ -484,7 +489,7 @@ export function StepRenderer() {
                         </div>
                       </div>
                     )}
-                    {!startupInteractionBlocked && screenRecording.isMicrophoneBlocked && (
+                    {!startupInteractionBlocked && isMicrophoneBlocked && (
                       <div>
                         <p>Your microphone is needed to continue this task.</p>
                         <Button onClick={screenRecording.retryAudioRecording} loading={screenRecording.isAudioRequestPending}>Try again</Button>
@@ -495,7 +500,7 @@ export function StepRenderer() {
                         </div>
                       </div>
                     )}
-                    {!startupInteractionBlocked && isRecordingBlocked && <RecordingBlockGuards />}
+                    {!startupInteractionBlocked && isScreenShareBlocked && <RecordingBlockGuards />}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>

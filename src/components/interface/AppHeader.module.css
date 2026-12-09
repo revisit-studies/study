@@ -22,3 +22,18 @@
     animation: none;
   }
 }
+
+/* Keep Help and Study actions in view when the status badges need more room. */
+.recordingStatuses {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.recordingStatuses > * {
+  flex-shrink: 0;
+}
+
+.recordingStatuses:empty {
+  display: none;
+}

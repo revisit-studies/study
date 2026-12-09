@@ -487,56 +487,30 @@ export function useRecording() {
   }, [currentComponentHasClickToRecord, dataCollectionEnabled, stopAudioRecording, storageEngine]);
 
   const isAudioOnlyStudy = studyHasAudioRecording && !studyHasScreenRecording && !studyHasWebcamRecording;
-  // End pages and unresolved dynamic blocks inherit the study's recordAudio setting but never record.
-  const pageRecordsAudio = currentComponentHasAudioRecording && currentComponent !== 'end' && currentComponent !== '__dynamicLoading';
-  // Audio-only visits that must be recorded: the same visits the audio effect below records.
-  const requiresAudioRecording = isAudioOnlyStudy && pageRecordsAudio && !!assetIdentifier && !!storageEngine
+  // Terminal routes and unresolved dynamic blocks can inherit recordAudio without being trials.
+  const pageRecordsAudio = currentComponentHasAudioRecording && currentComponent !== 'end' && !currentComponent.startsWith('__');
+  const canRecordAudioVisit = isAudioOnlyStudy && pageRecordsAudio && !!assetIdentifier && !!storageEngine
     && (!status || status.endTime <= 0 || studyConfig.globalVariables !== undefined)
-    && !startupInteractionBlocked && !isAnalysis && !completed && dataCollectionEnabled && !developmentModeEnabled;
-  // Audio-only studies have no permission page, so block audio trials until the microphone works.
+    && !startupInteractionBlocked && !isAnalysis && !completed && dataCollectionEnabled;
+  const requiresAudioRecording = canRecordAudioVisit && !developmentModeEnabled;
   const isMicrophoneBlocked = requiresAudioRecording && !!audioRecordingError;
   const retryAudioRecording = useCallback(() => {
-    if (isMicrophoneBlocked && assetIdentifier) {
-      currentTrialName.current = identifier;
+    if (isMicrophoneBlocked && !isAudioRequestPending && assetIdentifier) {
       startAudioRecording(assetIdentifier);
     }
-  }, [assetIdentifier, identifier, isMicrophoneBlocked, startAudioRecording]);
+  }, [assetIdentifier, isAudioRequestPending, isMicrophoneBlocked, startAudioRecording]);
 
   // A microphone error belongs to the visit that hit it.
   useEffect(() => {
     if (isAudioOnlyStudy) setAudioRecordingError(null);
   }, [identifier, isAudioOnlyStudy]);
 
-  // For study with just audio recording
   useEffect(() => {
-    if (startupInteractionBlocked || completed || !studyConfig || studyHasScreenRecording || studyHasWebcamRecording || !studyHasAudioRecording || !storageEngine || (status && status.endTime > 0 && !studyConfig.globalVariables) || isAnalysis) {
-      return undefined;
-    }
+    if (!canRecordAudioVisit || !assetIdentifier) return undefined;
 
-    // Always stop recording when navigating to a trial without audio recording
-    if (!currentComponentHasAudioRecording && audioMediaRecorder.current) {
-      stopAudioRecording();
-      currentTrialName.current = null;
-      return undefined;
-    }
-
-    if (audioMediaRecorder.current) {
-      stopAudioRecording();
-      currentTrialName.current = null;
-    }
-
-    if (assetIdentifier && currentComponent !== 'end' && currentTrialName.current !== identifier && (currentComponentHasAudioRecording)) {
-      currentTrialName.current = identifier;
-      startAudioRecording(assetIdentifier);
-      return () => {
-        stopAudioRecording();
-        currentTrialName.current = null;
-      };
-    }
-    return undefined;
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, assetIdentifier, currentComponent, identifier, currentComponentHasAudioRecording, completed]);
+    startAudioRecording(assetIdentifier);
+    return stopAudioRecording;
+  }, [assetIdentifier, canRecordAudioVisit, startAudioRecording, stopAudioRecording]);
 
   // For studies with screen or webcam recording.
   useEffect(() => {

@@ -510,11 +510,11 @@ describe('StepRenderer', () => {
       getByRole, getByText, queryByTestId, rerender,
     } = await act(async () => render(<StepRenderer />));
 
-    expect(queryByTestId('outlet')).toBeNull();
+    const outlet = queryByTestId('outlet');
+    expect(outlet?.closest('[hidden]')).not.toBeNull();
     expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
     expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
-    // The trial's session guards are unmounted with it, so the blocker keeps them running.
-    expect(mockUseParticipantSessionGuards).toHaveBeenCalled();
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
     getByRole('button', { name: 'Try again' }).click();
     expect(retryAudioRecording).toHaveBeenCalledTimes(1);
 
@@ -522,6 +522,11 @@ describe('StepRenderer', () => {
     recordingMocks.value = blockedMicrophone(true);
     await act(async () => rerender(<StepRenderer />));
     expect(getByRole('alert').textContent).toBe('Checking your microphone…');
+
+    recordingMocks.value = { ...blockedMicrophone(false), isMicrophoneBlocked: false };
+    await act(async () => rerender(<StepRenderer />));
+    expect(queryByTestId('outlet')).toBe(outlet);
+    expect(outlet?.closest('[hidden]')).toBeNull();
   });
 
   test('does not run extra session guards while the trial is shown', async () => {

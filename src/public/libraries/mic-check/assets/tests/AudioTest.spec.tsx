@@ -27,6 +27,9 @@ vi.mock('@mantine/core', () => ({
 vi.mock('../../../../../store/store', () => ({
   useStoreSelector: (selector: (state: { modes: { dataCollectionEnabled: boolean } }) => unknown) => selector({ modes: { dataCollectionEnabled: true } }),
 }));
+vi.mock('../../../../../store/hooks/useRecording', () => ({
+  useRecordingContext: () => ({ isWaitingForAudioRecording: false }),
+}));
 vi.mock('../../../../../components/interface/RecordingAudioWaveform', () => ({ RecordingAudioWaveform: () => null }));
 
 const props = { setAnswer: vi.fn(), parameters: undefined } as unknown as StimulusParams<undefined>;

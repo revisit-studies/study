@@ -6,10 +6,12 @@ import {
 } from 'react';
 import { StimulusParams } from '../../../../store/types';
 import { useStoreSelector } from '../../../../store/store';
+import { useRecordingContext } from '../../../../store/hooks/useRecording';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 
 export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
+  const { isWaitingForAudioRecording } = useRecordingContext();
   useEffect(() => {
     if (!dataCollectionEnabled) {
       setAnswer({
@@ -22,6 +24,7 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
     }
 
     setAnswer({ status: false, answers: {} });
+    if (isWaitingForAudioRecording) return undefined;
 
     // Release the microphone when the participant leaves this page, even if the browser answers late.
     let cancelled = false;
@@ -64,6 +67,8 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
       };
 
       frameId = window.requestAnimationFrame(detectSound);
+    }).catch((error) => {
+      if (!cancelled) console.error('Error checking microphone:', error);
     });
 
     return () => {
@@ -72,7 +77,7 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
       stream?.getTracks().forEach((track) => track.stop());
       if (audioContext && audioContext.state !== 'closed') audioContext.close();
     };
-  }, [setAnswer]);
+  }, [dataCollectionEnabled, isWaitingForAudioRecording, setAnswer]);
 
   return (
     <Box p="md">
@@ -99,7 +104,7 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
           {' '}
           into your microphone to check if audio is working.
           <Box h={200} w={400} bd="1px solid var(--mantine-color-default-border)" mt="sm">
-            <RecordingAudioWaveform height={200} width={400} />
+            {!isWaitingForAudioRecording && <RecordingAudioWaveform height={200} width={400} />}
           </Box>
         </li>
       </ol>

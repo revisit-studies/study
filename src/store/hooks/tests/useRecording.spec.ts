@@ -1030,12 +1030,13 @@ describe('useRecording audio recording effect', () => {
       expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(requests);
     });
 
-    test.each(['end', '__dynamicLoading'])('does not treat %s as an audio task', async (component) => {
+    test.each(['end', '__dynamicLoading', '__timedOut', '__trainingFailed'])('does not request audio or block %s', async (component) => {
       mockCurrentComponent = component;
       const { result } = renderHook(() => useRecording());
       await act(async () => { /* let effects settle */ });
       expect(result.current.currentComponentHasAudioRecording).toBe(false);
       expect(result.current.isWaitingForAudioRecording).toBe(false);
+      expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
     });
 
     test('lets study designers continue in development mode', async () => {
