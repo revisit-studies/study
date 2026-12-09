@@ -17,7 +17,7 @@ test('Test Handlebars templating in instructions, path, help text, and response 
   // markdown-template-quiz: France / Europe / hint-europe / no previous answer yet
   await expect(page.getByText('Which city is the capital of France?', { exact: true })).toBeVisible();
   await expect(page.getByText(/Hint for this task:\s*A country in Europe, known for the Eiffel Tower\./)).toBeVisible();
-  await expect(page.getByText('Choose the capital of France:', { exact: false })).toBeVisible();
+  await expect(page.locator('.sidebar').getByText('Choose the capital of France:', { exact: false })).toBeVisible();
   await page.getByRole('radio', { name: 'Paris' }).check();
   await nextClick(page);
 

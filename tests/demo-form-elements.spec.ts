@@ -315,7 +315,7 @@ test('Test questionnaire component with responses and randomizing questions and 
   await nextClick(page);
 
   // Default Values should be fully answerable via defaults
-  await expect(page.getByText('Default Values Demo')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Default Values Demo')).toBeVisible();
   await expect(page.getByLabel('Date default')).toHaveValue('06/24/2026');
   await expect(page.locator('#default-month [data-dates-input]')).toHaveText('06/2026');
   await expect(page.locator('#default-year [data-dates-input]')).toHaveText('2026');
@@ -325,12 +325,12 @@ test('Test questionnaire component with responses and randomizing questions and 
   await nextClick(page);
 
   // Custom Response page
-  await expect(page.getByText('Custom Response')).toBeVisible();
+  await expect(page.getByText('Custom Response', { exact: true })).toBeVisible();
   const customResponseNextButton = page.getByRole('button', { name: 'Next', exact: true });
   const checkCustomResponseButton = page.getByRole('button', { name: 'Check Answer', exact: true });
-  await expect(page.getByText('Pick a chart type and set your confidence.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Pick a chart type and set your confidence.')).toBeVisible();
   const scoreNumberInput = page.getByPlaceholder('Enter a number from 0 to 10');
-  await expect(page.getByText('How close can you get to 10? Enter a whole number. Try 5.5 for a custom validation error, 5 for 50% credit, then 10 for full credit.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('How close can you get to 10? Enter a whole number. Try 5.5 for a custom validation error, 5 for 50% credit, then 10 for full credit.')).toBeVisible();
   await expect(customResponseNextButton).toBeDisabled();
   await page.getByRole('button', { name: 'Bar', exact: true }).click();
   await checkCustomResponseButton.click();
