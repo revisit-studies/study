@@ -182,6 +182,19 @@ test('pauses and resumes the screen recording from the header without ending cap
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
   await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 4 });
+
+  // The pause and resume are saved with the trial for the replay timeline.
+  const participantId = (await readParticipantRecording(page, studyId, taskId))?.participantId;
+  const saved = await readStoredValue<{ answers: Record<string, { startTime: number; endTime: number; windowEvents: [number, string, unknown][] }> }>(
+    page,
+    `dev-${studyId}/participants/${participantId}_participantData`,
+  );
+  const trial = saved!.answers[taskId];
+  const recordingEvents = trial.windowEvents.filter(([, type]) => type === 'recording');
+  expect(recordingEvents.map(([, , state]) => state)).toEqual(['paused', 'resumed']);
+  expect(recordingEvents[0][0]).toBeGreaterThanOrEqual(trial.startTime);
+  expect(recordingEvents[1][0]).toBeGreaterThanOrEqual(recordingEvents[0][0]);
+  expect(recordingEvents[1][0]).toBeLessThanOrEqual(trial.endTime);
 });
 
 test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {

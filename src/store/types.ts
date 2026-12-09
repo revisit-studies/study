@@ -55,7 +55,10 @@ type GamepadConnectionEvent = [number, 'gamepadconnection', string];
 type GamepadButtonDownEvent = [number, 'gamepadbuttondown', string];
 type GamepadButtonUpEvent = [number, 'gamepadbuttonup', string];
 type GamepadAxisEvent = [number, 'gamepadaxis', number[]];
-export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent;
+/** A change to the participant's recording state. `paused` and `resumed` apply to all recordings, `muted` and `unmuted` to the microphone. Each trial also starts with an event for any state that is already paused or muted. */
+export type RecordingState = 'paused' | 'resumed' | 'muted' | 'unmuted';
+export type RecordingStateEvent = [number, 'recording', RecordingState];
+export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
 
 export type ValidationStatus = {
   valid: boolean;
@@ -122,7 +125,7 @@ export interface StoredAnswer {
   /** Time that the user ended interaction with the component in epoch milliseconds. */
   endTime: number;
   /**
-   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll, visibility, gamepadconnection, gamepadbuttondown, gamepadbuttonup or gamepadaxis), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. Below is an example of the windowEvents list.
+   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll, visibility, gamepadconnection, gamepadbuttondown, gamepadbuttonup, gamepadaxis or recording), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. Below is an example of the windowEvents list.
    *
    * ```json
    * "windowEvents": [

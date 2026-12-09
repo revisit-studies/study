@@ -793,6 +793,7 @@ export function useRecording() {
     studyHasWebcamRecording,
     currentComponentHasAudioRecording,
     currentComponentHasWebcamRecording,
+    currentComponentHasScreenRecording,
     isMuted,
     setIsMuted,
     isRecordingPaused,
