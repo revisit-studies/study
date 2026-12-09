@@ -1024,6 +1024,19 @@ describe('useNextStep', () => {
     expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier, entireScreenVerification }));
   });
 
+  test('waits for a required audio recording to start before submitting', async () => {
+    const recording = { isWaitingForAudioRecording: true } as ContextType<typeof RecordingContext>;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(RecordingContext.Provider, { value: recording }, children),
+    });
+
+    expect(result.current.isNextDisabled).toBe(true);
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {
     vi.mocked(findBlockForStep).mockReturnValue([{
       currentBlock: {

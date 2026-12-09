@@ -210,6 +210,11 @@ vi.mock('../../storage/storageEngineHooks', () => ({
   }),
 }));
 
+const mockUseParticipantSessionGuards = vi.hoisted(() => vi.fn());
+vi.mock('../../utils/useParticipantSessionGuards', () => ({
+  useParticipantSessionGuards: mockUseParticipantSessionGuards,
+}));
+
 vi.mock('../../routes/utils', () => ({
   useCurrentComponent: () => 'intro',
 }));
@@ -267,7 +272,7 @@ vi.mock('@mantine/core', () => ({
       Footer: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
     },
   ),
-  Button: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
+  Button: ({ children, onClick, loading }: { children: ReactNode; onClick?: () => void; loading?: boolean }) => <button type="button" onClick={onClick} data-loading={loading || undefined}>{children}</button>,
   Flex: forwardRef<HTMLDivElement, { children: ReactNode }>(function Flex({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <div ref={ref} data-pdf-export-root>{children}</div>;
   }),
@@ -316,6 +321,7 @@ describe('StepRenderer', () => {
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
     recordingMocks.value = { isRejected: false };
+    mockUseParticipantSessionGuards.mockClear();
     mockStorageEngine = {
       subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
     };
@@ -459,9 +465,7 @@ describe('StepRenderer', () => {
   test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      requiresScreenCapture: true,
-      isScreenPermission: false,
-      hasActiveScreenCapture: () => false,
+      isScreenShareBlocked: true,
       screenRecordingError,
       audioRecordingError,
     });
@@ -488,6 +492,46 @@ describe('StepRenderer', () => {
 
     await update(null, null);
     expect(alert.textContent).toBe('');
+  });
+
+  test('blocks an audio trial until the participant allows the microphone', async () => {
+    const retryAudioRecording = vi.fn();
+    const blockedMicrophone = (isAudioRequestPending: boolean) => ({
+      isRejected: false,
+      isScreenShareBlocked: false,
+      isMicrophoneBlocked: true,
+      isAudioRequestPending,
+      retryAudioRecording,
+      audioRecordingError: 'No microphone was found. Connect a microphone, then click Try again.',
+    });
+    recordingMocks.value = blockedMicrophone(false);
+
+    const {
+      getByRole, getByText, queryByTestId, rerender,
+    } = await act(async () => render(<StepRenderer />));
+
+    const outlet = queryByTestId('outlet');
+    expect(outlet?.closest('[hidden]')).not.toBeNull();
+    expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
+    expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
+    getByRole('button', { name: 'Try again' }).click();
+    expect(retryAudioRecording).toHaveBeenCalledTimes(1);
+
+    // Each retry changes the alert, so every result is announced.
+    recordingMocks.value = blockedMicrophone(true);
+    await act(async () => rerender(<StepRenderer />));
+    expect(getByRole('alert').textContent).toBe('Checking your microphone…');
+
+    recordingMocks.value = { ...blockedMicrophone(false), isMicrophoneBlocked: false };
+    await act(async () => rerender(<StepRenderer />));
+    expect(queryByTestId('outlet')).toBe(outlet);
+    expect(outlet?.closest('[hidden]')).toBeNull();
+  });
+
+  test('does not run extra session guards while the trial is shown', async () => {
+    await act(async () => render(<StepRenderer />));
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
   });
 
   test('exports the current study content', async () => {
