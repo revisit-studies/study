@@ -63,7 +63,9 @@ export default defineConfig(({ command, mode }) => {
   return {
     base,
     define: {
-      __REVISIT_BUILD_VERSION__: JSON.stringify(getBuildVersion(process.cwd())),
+      __REVISIT_BUILD_VERSION__: JSON.stringify(getBuildVersion(process.cwd(), {
+        includeBaseRelease: process.env.REVISIT_MAIN_BUILD === 'true',
+      })),
     },
     plugins: [
       react({ devTarget: 'es2022' }),

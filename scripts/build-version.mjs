@@ -9,7 +9,11 @@ function gitOutput(root, ...args) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-export function getBuildVersion(root) {
+function stableTags(root, ...args) {
+  return (gitOutput(root, 'tag', ...args) ?? '').split('\n').filter((tag) => releaseTagPattern.test(tag));
+}
+
+export function getBuildVersion(root, { includeBaseRelease = false } = {}) {
   // A source archive unpacked inside another repo must not inherit its version.
   if (!existsSync(join(root, '.git'))) return 'unversioned';
 
@@ -18,7 +22,16 @@ export function getBuildVersion(root) {
   if (!commit || status === null) return 'unversioned';
   if (status) return `build (${commit}, modified)`;
 
-  const tags = gitOutput(root, 'tag', '--points-at', 'HEAD');
-  const releaseTags = (tags ?? '').split('\n').filter((tag) => releaseTagPattern.test(tag));
-  return releaseTags.length === 1 ? releaseTags[0] : `build (${commit})`;
+  const exactTags = stableTags(root, '--points-at', 'HEAD');
+  if (exactTags.length === 1) return exactTags[0];
+
+  if (includeBaseRelease && exactTags.length === 0) {
+    const matches = stableTags(root, '--list').map((tag) => `--match=${tag}`);
+    if (matches.length) {
+      const baseRelease = gitOutput(root, 'describe', '--tags', '--first-parent', '--abbrev=0', ...matches, 'HEAD');
+      if (baseRelease) return `${baseRelease} (${commit})`;
+    }
+  }
+
+  return `build (${commit})`;
 }
