@@ -70,26 +70,26 @@ const USER_AGENTS: Record<Transport, string> = {
 // they still complete.
 const BUDGETS: Record<string, Record<Transport, Budget>> = {
   'new participant': {
-    longPolling: { ms: 2029, requests: 30, downloadedKb: 30 },
-    streaming: { ms: 1629, requests: 30, downloadedKb: 30 },
+    longPolling: { ms: 1906, requests: 33, downloadedKb: 30 },
+    streaming: { ms: 1528, requests: 32, downloadedKb: 30 },
   },
   'returning participant in the same browser': {
-    longPolling: { ms: 927, requests: 6, downloadedKb: 29 },
-    streaming: { ms: 527, requests: 6, downloadedKb: 29 },
+    longPolling: { ms: 603, requests: 6, downloadedKb: 29 },
+    streaming: { ms: 325, requests: 6, downloadedKb: 29 },
   },
   'returning participant in a new browser': {
-    longPolling: { ms: 1028, requests: 8, downloadedKb: 29 },
-    streaming: { ms: 728, requests: 8, downloadedKb: 29 },
+    longPolling: { ms: 704, requests: 8, downloadedKb: 29 },
+    streaming: { ms: 526, requests: 8, downloadedKb: 29 },
   },
   'first participant after the config changes': {
-    longPolling: { ms: 4141, requests: 54, downloadedKb: 6 },
-    streaming: { ms: 3341, requests: 54, downloadedKb: 6 },
+    longPolling: { ms: 3819, requests: 58, downloadedKb: 7 },
+    streaming: { ms: 2919, requests: 57, downloadedKb: 7 },
   },
   // Contended transactions back off with seeded jitter, as the SDK does, so
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
-    longPolling: { ms: 6839, requests: 420, downloadedKb: 312 },
-    streaming: { ms: 6439, requests: 420, downloadedKb: 312 },
+    longPolling: { ms: 6716, requests: 432, downloadedKb: 316 },
+    streaming: { ms: 6338, requests: 431, downloadedKb: 316 },
   },
 };
 
@@ -150,9 +150,12 @@ function newEngine(browser: string) {
 async function loadStudy(engine: FirebaseStorageEngine, studyConfig: StudyConfig, urlParticipantId?: string) {
   await engine.initializeStudyDb(studyId);
   const activeHash = await hash(JSON.stringify(studyConfig));
-  await engine.saveConfig(studyConfig);
-  const sequenceArray = await engine.getOrCreateSequenceArray(activeHash, () => generateSequenceArray(studyConfig));
-  const modes = await engine.getModes(studyId);
+  const [configActivated, sequenceArray, startupModes] = await Promise.all([
+    engine.saveConfig(studyConfig),
+    engine.getOrCreateSequenceArray(activeHash, () => generateSequenceArray(studyConfig)),
+    engine.getModes(studyId),
+  ]);
+  const modes = configActivated ? await engine.getModes(studyId) : startupModes;
   const session = await engine.initializeParticipantSession({}, studyConfig, participantMetadata, urlParticipantId, {
     modesDocument: modes,
     sequenceArray,
@@ -160,7 +163,7 @@ async function loadStudy(engine: FirebaseStorageEngine, studyConfig: StudyConfig
   if (session.participantConfigHash !== activeHash) {
     await engine.getAllConfigsFromHash([session.participantConfigHash], studyId);
   }
-  if (modes.dataCollectionEnabled && !engine.isNewlyCreatedParticipant(session.participantId)) {
+  if (modes.dataCollectionEnabled) {
     await engine.getParticipantCompletionStatus(session.participantId);
   }
   return session;
