@@ -494,6 +494,28 @@ export function useRecording() {
     && !startupInteractionBlocked && !isAnalysis && !completed && dataCollectionEnabled;
   const requiresAudioRecording = canRecordAudioVisit && !developmentModeEnabled;
   const isMicrophoneBlocked = requiresAudioRecording && !!audioRecordingError;
+  const isWaitingForAudioRecording = requiresAudioRecording && !isAudioRecording;
+
+  // Task deadlines use an active clock. Persisted timestamps still use wall time.
+  const taskClock = useRef<{ identifier: string; pausedAt?: number; pausedMs: number }>({ identifier, pausedMs: 0 });
+  useLayoutEffect(() => {
+    if (taskClock.current.identifier !== identifier) {
+      taskClock.current = { identifier, pausedMs: 0 };
+    }
+    const clock = taskClock.current;
+    if (isWaitingForAudioRecording) {
+      clock.pausedAt ??= Date.now();
+    } else if (clock.pausedAt !== undefined) {
+      clock.pausedMs += Date.now() - clock.pausedAt;
+      clock.pausedAt = undefined;
+    }
+  }, [identifier, isWaitingForAudioRecording]);
+
+  const getTaskTime = useCallback(() => {
+    const clock = taskClock.current;
+    return clock.identifier === identifier ? (clock.pausedAt ?? Date.now()) - clock.pausedMs : Date.now();
+  }, [identifier]);
+
   const retryAudioRecording = useCallback(() => {
     if (isMicrophoneBlocked && !isAudioRequestPending && assetIdentifier) {
       startAudioRecording(assetIdentifier);
@@ -849,7 +871,8 @@ export function useRecording() {
     isMicrophonePermissionGranted: isAudioCapturing || audioOnlyMicrophoneGranted,
     isMicrophoneBlocked,
     // Submission waits until a required audio-only recording has started.
-    isWaitingForAudioRecording: requiresAudioRecording && !isAudioRecording,
+    isWaitingForAudioRecording,
+    getTaskTime,
     isAudioRequestPending,
     retryAudioRecording,
     combinedMediaRecorder: currentMediaRecorder,

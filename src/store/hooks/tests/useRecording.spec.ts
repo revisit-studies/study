@@ -1012,6 +1012,34 @@ describe('useRecording audio recording effect', () => {
       expect(mockStorageEngine!.saveAudioRecording).toHaveBeenCalledTimes(1);
     });
 
+    test('excludes microphone recovery from the task clock and starts a fresh clock for the next visit', async () => {
+      let now = 1000;
+      const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        const stream = new MockMediaStream();
+        vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValueOnce(stream as unknown as MediaStream);
+        const { result, rerender } = renderHook(() => useRecording());
+        await act(async () => { /* let recording start */ });
+
+        now = 1400;
+        const ended = vi.mocked(stream.getAudioTracks()[0].addEventListener).mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+        await act(async () => { ended(); });
+        now = 3400;
+        expect(result.current.getTaskTime()).toBe(1400);
+
+        await act(async () => { result.current.retryAudioRecording(); });
+        expect(result.current.isWaitingForAudioRecording).toBe(false);
+        now = 3500;
+        expect(result.current.getTaskTime()).toBe(1500);
+
+        mockIdentifier = 'another_trial_1';
+        await act(async () => { rerender(); });
+        expect(result.current.getTaskTime()).toBe(3500);
+      } finally {
+        dateNow.mockRestore();
+      }
+    });
+
     test('does not carry an error to another visit or record an answered trial on retry', async () => {
       vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(denied());
       const { result, rerender } = renderHook(() => useRecording());
