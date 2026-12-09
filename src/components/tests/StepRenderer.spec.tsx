@@ -15,6 +15,8 @@ import { ParticipantData } from '../../storage/types';
 import { StoredAnswer } from '../../store/types';
 import type { UseGamepadOptions } from '../../store/hooks/useGamepad';
 import type { WindowEventsRef } from '../../store/hooks/useWindowEvents';
+import { DeferredModuleLoadError } from '../../utils/deferredModules';
+import type * as DeferredModules from '../../utils/deferredModules';
 
 vi.mock('../../store/hooks/useTrialProvenance', () => ({ TrialProvenanceBoundary: ({ children }: { children: ReactNode }) => children }));
 
@@ -35,6 +37,8 @@ const pdfExportMocks = vi.hoisted(() => ({
   saveElement: vi.fn((_element: HTMLElement, _filename: string): Promise<void> => Promise.resolve()),
   showNotification: vi.fn((_notification: unknown) => 'notification-id'),
   waitForNextPaint: vi.fn((): Promise<void> => Promise.resolve()),
+  loadFailure: null as unknown,
+  loadGate: null as Promise<void> | null,
 }));
 let mockShowTitleBar = true;
 let mockShowStudyBrowser = false;
@@ -245,6 +249,18 @@ vi.mock('../../utils/pdfExport', () => ({
   waitForNextPaint: () => pdfExportMocks.waitForNextPaint(),
 }));
 
+vi.mock('../../utils/deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return {
+    ...actual,
+    loadPdfExport: async () => {
+      await pdfExportMocks.loadGate;
+      if (pdfExportMocks.loadFailure) throw pdfExportMocks.loadFailure;
+      return actual.loadPdfExport();
+    },
+  };
+});
+
 vi.mock('../../utils/notifications', () => ({
   hideNotification: (notificationId: string) => pdfExportMocks.hideNotification(notificationId),
   showNotification: (notification: unknown) => pdfExportMocks.showNotification(notification),
@@ -317,6 +333,8 @@ describe('StepRenderer', () => {
     pdfExportMocks.saveElement.mockReset().mockResolvedValue(undefined);
     pdfExportMocks.showNotification.mockClear();
     pdfExportMocks.waitForNextPaint.mockReset().mockResolvedValue(undefined);
+    pdfExportMocks.loadFailure = null;
+    pdfExportMocks.loadGate = null;
     mockShowTitleBar = true;
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
@@ -590,6 +608,23 @@ describe('StepRenderer', () => {
     expect(exportRoot?.inert).toBe(false);
   });
 
+  test('locks the study page while the PDF export code downloads', async () => {
+    let finishLoading: (() => void) | undefined;
+    pdfExportMocks.loadGate = new Promise((resolve) => { finishLoading = resolve; });
+    const { getByRole, container } = await act(async () => render(<StepRenderer />));
+    const exportRoot = container.querySelector<HTMLElement>('[data-pdf-export-root]');
+
+    getByRole('button', { name: 'Export PDF' }).click();
+
+    await waitFor(() => expect(exportRoot?.inert).toBe(true));
+    expect(exportRoot?.getAttribute('aria-busy')).toBe('true');
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+
+    await act(async () => finishLoading?.());
+    await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledOnce());
+    await waitFor(() => expect(exportRoot?.inert).toBe(false));
+  });
+
   test('offers PDF export when the title bar is hidden', async () => {
     mockShowTitleBar = false;
     const { getByRole, queryByRole } = await act(async () => render(<StepRenderer />));
@@ -609,12 +644,31 @@ describe('StepRenderer', () => {
 
     getByRole('button', { name: 'Export PDF' }).click();
 
-    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
-    expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
+    await waitFor(() => expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
       title: 'PDF export unavailable',
       message: 'Pages containing external websites cannot currently be exported to PDF.',
       color: 'red',
-    });
+    }));
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+  });
+
+  test('asks the user to reload when the PDF export code cannot be downloaded, then allows retrying', async () => {
+    pdfExportMocks.loadFailure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    const { getByRole } = await act(async () => render(<StepRenderer />));
+    const exportButton = getByRole('button', { name: 'Export PDF' });
+
+    exportButton.click();
+
+    await waitFor(() => expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
+      title: 'PDF export failed',
+      message: 'PDF export could not be downloaded. Reload the page and try again.',
+      color: 'red',
+    }));
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+
+    pdfExportMocks.loadFailure = null;
+    exportButton.click();
+    await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledOnce());
   });
 
   test('reports a PDF generation failure and allows retrying', async () => {
