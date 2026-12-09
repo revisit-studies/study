@@ -315,6 +315,25 @@ describe.each(['longPolling', 'streaming'] as const)('study load budgets (%s)', 
     expect(second.elapsedMs).toBeLessThan(7 * ROUND_TRIP_MS);
   });
 
+  test('a release in flight delays only the same lock, not another one', async () => {
+    const engine = await connectedEngine('two-locks');
+    await engine.initializeStudyDb(studyId);
+    // A fresh acquire of another lock, with no release in flight, for comparison.
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    const alone = await runOnSimulatedNetwork(() => engine._runWithLock('second', async () => {}));
+    await drainBackgroundWork();
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    await runOnSimulatedNetwork(() => engine._runWithLock('first', async () => {}));
+    // The first lock's release is still committing in the background.
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    const other = await runOnSimulatedNetwork(() => engine._runWithLock('second', async () => {}));
+    // @ts-expect-error Exercise the provider's actual distributed lock.
+    const same = await runOnSimulatedNetwork(() => engine._runWithLock('second', async () => {}));
+    expect(other.elapsedMs).toBe(alone.elapsedMs);
+    expect(same.elapsedMs).toBeGreaterThan(alone.elapsedMs);
+    expect(transactionStats.retries).toBe(0);
+  });
+
   test('finishing the study leaves no lock for a redirect to strand', async () => {
     await prepareLiveStudy(3);
     const engine = await connectedEngine('finishing');

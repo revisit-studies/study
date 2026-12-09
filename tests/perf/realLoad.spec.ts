@@ -3,13 +3,15 @@
  *
  * Builds the app for production and loads the test-load-performance study
  * against the real Firebase project in .env (revisit-utah), as a new
- * participant and then as the same participant returning. Each load reads the
+ * participant and then as the same participant returning, and as a new
+ * participant who opens it from the landing page, as in a demo. Each load reads the
  * app's `revisit:*` performance marks (the same phases stored in participant
  * metadata) and counts Firebase requests. Results print as a table and are
  * written to test-results/perf-real/.
  *
- * Participants are created for real, under prod-test-load-performance, with
- * IDs starting `perf-` so they can be told apart.
+ * Participants are created for real, under prod-test-load-performance. Those
+ * loaded by URL have IDs starting `perf-` so they can be told apart; the
+ * landing page's link carries no ID, so those participants get generated ones.
  *
  * Environment:
  * - PERF_RUNS: loads per scenario (default 5).
@@ -47,6 +49,10 @@ const PHASES = [
 const CEILINGS = {
   'new participant': { readyMs: 13_500, firebaseRequests: 85 },
   'returning participant': { readyMs: 3_600, firebaseRequests: 52 },
+  // Not yet measured with this test, so it borrows the new participant's
+  // ceilings. The landing page has already signed in by the click, so this
+  // should come in well under them; lower them once measured.
+  'landing page click': { readyMs: 13_500, firebaseRequests: 85 },
 } as const;
 type Scenario = keyof typeof CEILINGS;
 
@@ -156,22 +162,45 @@ test('study load times on the real network', async ({ browser, browserName }, te
   /* eslint-disable no-await-in-loop */
   for (let run = 1; run <= RUNS; run += 1) {
     // A fresh context has no local storage, so the first load is a new participant.
-    const context = await browser.newContext();
-    await context.addInitScript((debugToken) => {
-      (globalThis as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string }).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
-    }, token);
-    const page = await context.newPage();
+    const newContext = async () => {
+      const context = await browser.newContext();
+      await context.addInitScript((debugToken) => {
+        (globalThis as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string }).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+        // Show the landing page's Tests section, where this study is listed.
+        localStorage.setItem('revisit-landing-show-tests', 'true');
+      }, token);
+      return context;
+    };
+    // A study whose storage is disconnected, or a build without a working
+    // Firebase config, keeps participants in browser storage, which would
+    // measure nothing useful and pass every ceiling.
+    const expectFirebase = async (page: Page) => expect(
+      await page.evaluate((study) => sessionStorage.getItem(`revisit-storage-${study}`), STUDY),
+      'participants were stored in the browser, not Firebase: check the Firebase config in .env and that the study is connected',
+    ).toBe('firebase');
+
+    let context = await newContext();
+    let page = await context.newPage();
     const participantId = `perf-${testInfo.project.name}-${Date.now()}-${run}`;
     try {
       results.push(await measureLoad(page, 'new participant', run, () => page.goto(`/${STUDY}?PROLIFIC_PID=${participantId}`)));
       results.push(await measureLoad(page, 'returning participant', run, () => page.reload()));
-      // A study whose storage is disconnected, or a build without a working
-      // Firebase config, keeps participants in browser storage, which would
-      // measure nothing useful and pass every ceiling.
-      expect(
-        await page.evaluate((study) => sessionStorage.getItem(`revisit-storage-${study}`), STUDY),
-        'participants were stored in the browser, not Firebase: check the Firebase config in .env and that the study is connected',
-      ).toBe('firebase');
+      await expectFirebase(page);
+    } finally {
+      await context.close();
+    }
+
+    // As in a demo: open the landing page, then click the study's link. The
+    // link loads the study as a new page, so it is timed like the others,
+    // from that page's navigation, with the landing page already signed in.
+    context = await newContext();
+    page = await context.newPage();
+    try {
+      await page.goto('/');
+      const studyLink = page.locator(`a[href$="/${STUDY}"]`, { hasText: 'Go to Study' });
+      await expect(studyLink).toBeVisible({ timeout: 60_000 });
+      results.push(await measureLoad(page, 'landing page click', run, () => studyLink.click()));
+      await expectFirebase(page);
     } finally {
       await context.close();
     }

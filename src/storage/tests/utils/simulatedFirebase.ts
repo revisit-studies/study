@@ -15,7 +15,8 @@ import { vi } from 'vitest';
 
 type DocData = Record<string, unknown>;
 
-type Ref = { _path: string; id?: string; _longPolling: boolean; _constraints?: QueryConstraint[] };
+// `path` mirrors Firestore's public property; the simulation itself keys on `_path`.
+type Ref = { _path: string; path: string; id?: string; _longPolling: boolean; _constraints?: QueryConstraint[] };
 
 type QueryConstraint = {
   type: 'where' | 'limit' | 'orderBy';
@@ -332,15 +333,22 @@ export async function simulatedRunTransaction<T>(_firestore: unknown, updateFunc
 
 export function createFirestoreMock() {
   function collection(parent: { _path?: string; _longPolling: boolean }, path: string): Ref {
-    return { _path: parent._path ? `${parent._path}/${path}` : path, _longPolling: parent._longPolling };
+    const fullPath = parent._path ? `${parent._path}/${path}` : path;
+    return { _path: fullPath, path: fullPath, _longPolling: parent._longPolling };
   }
   function doc(...args: [Ref, string] | [{ _longPolling: boolean }, string, string]): Ref {
     if (args.length === 2) {
       const [parent, id] = args;
-      return { _path: `${parent._path}/${id}`, id, _longPolling: parent._longPolling };
+      const path = `${parent._path}/${id}`;
+      return {
+        _path: path, path, id, _longPolling: parent._longPolling,
+      };
     }
     const [firestore, collectionPath, id] = args;
-    return { _path: `${collectionPath}/${id}`, id, _longPolling: firestore._longPolling };
+    const path = `${collectionPath}/${id}`;
+    return {
+      _path: path, path, id, _longPolling: firestore._longPolling,
+    };
   }
 
   return {
