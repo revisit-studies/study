@@ -20,7 +20,7 @@ import {
   GlobalConfig, ParticipantDataWithStatus, ParsedConfig, StudyConfig,
 } from '../../parser/types';
 import { getStudyConfig, resolveConfigKey } from '../../utils/fetchConfig';
-import { preloadStudyConfigModules } from '../../utils/studyModules';
+import { ensureStudyConfigModules, StudyModuleLoadError } from '../../utils/studyModules';
 import { LiveMonitorView } from './LiveMonitor/LiveMonitorView';
 import { AutoTimeoutSettings } from './LiveMonitor/AutoTimeoutSettings';
 import { SummaryView } from './summary/SummaryView';
@@ -302,8 +302,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
         : participantConfig;
 
       const fetchedConfigs = await storageEngine.getAllConfigsFromHash(configHashesToLoad, canonicalStudyId);
-      // Scoring archived answers needs the scorers those configs name.
-      await preloadStudyConfigModules(Object.values(fetchedConfigs));
+      // Scoring archived answers needs the scorers those configs name. Without
+      // them, correctness statistics would be silently wrong.
+      await ensureStudyConfigModules(Object.values(fetchedConfigs), { requireDynamicFunctions: false });
 
       const configOptions = Object.entries(fetchedConfigs)
         .map(([hash, config]) => ({
@@ -314,6 +315,10 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
       setAllConfigs(fetchedConfigs);
     } catch (error) {
       console.error('Failed to load configs:', error);
+      if (error instanceof StudyModuleLoadError) {
+        setStartupError({ error });
+        return;
+      }
       setAvailableConfigs([{ value: 'ALL', label: 'ALL' }]);
       setAllConfigs({});
     }
@@ -378,7 +383,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
           parseStudyConfig(event.data.payload)
             .then(async (cf) => {
               // Scoring answers needs the scorers this config names.
-              await preloadStudyConfigModules(cf);
+              await ensureStudyConfigModules(cf, { requireDynamicFunctions: false });
               if (!cancelled) {
                 setStudyConfig(cf);
               }
@@ -403,7 +408,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
     getStudyConfig(routeStudyId, globalConfig)
       .then(async (cf) => {
         // Scoring answers needs the scorers this config names.
-        if (cf) await preloadStudyConfigModules(cf);
+        if (cf) await ensureStudyConfigModules(cf, { requireDynamicFunctions: false });
         if (!cancelled && cf) {
           setStudyConfig(cf);
         }

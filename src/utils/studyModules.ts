@@ -153,11 +153,14 @@ export class StudyModuleLoadError extends Error {
  * Loads every study file a config references and throws a
  * `StudyModuleLoadError` if any could not be downloaded, so a study never
  * starts without code it needs: its trials would render blank, and scoring
- * or visibility rules would act as if the code did not exist.
+ * or visibility rules would act as if the code did not exist. Analysis passes
+ * `requireDynamicFunctions: false`: it only scores answers, and older configs
+ * may name function files that have since been removed.
  */
-export async function ensureStudyConfigModules(config: unknown) {
+export async function ensureStudyConfigModules(config: unknown, { requireDynamicFunctions = true } = {}) {
   const paths = [...collectStudyModulePaths(config)];
-  const missingPaths = [...collectDynamicFunctionPaths(config)].filter((path) => !hasStudyModule(path));
+  const missingPaths = requireDynamicFunctions
+    ? [...collectDynamicFunctionPaths(config)].filter((path) => !hasStudyModule(path)) : [];
   await preloadStudyModules(paths);
   const failedPaths = paths.filter((path) => getStudyModuleStatus(path) === 'failed');
   if (missingPaths.length > 0 || failedPaths.length > 0) throw new StudyModuleLoadError([...missingPaths, ...failedPaths]);

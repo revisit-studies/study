@@ -94,6 +94,9 @@ describe('studyModules', () => {
     } as never);
     await expect(ensureStudyConfigModules(config)).rejects.toThrow(StudyModuleLoadError);
     await expect(ensureStudyConfigModules(config)).rejects.toMatchObject({ paths: ['test-step-logic/removed.ts'] });
+    // Analysis only scores answers, so a function file removed since an older
+    // config was active must not block it.
+    await expect(ensureStudyConfigModules(config, { requireDynamicFunctions: false })).resolves.toBeUndefined();
   });
 
   test('components re-render when a study file finishes loading', async () => {
