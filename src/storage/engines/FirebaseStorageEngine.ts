@@ -4,7 +4,7 @@ import localforage from 'localforage';
 import { v4 as uuidv4 } from 'uuid';
 import { initializeApp } from 'firebase/app';
 import {
-  deleteObject, getBlob, getDownloadURL, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
+  deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
 } from 'firebase/storage';
 import {
   CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
@@ -13,7 +13,9 @@ import { ReCaptchaV3Provider, ReCaptchaEnterpriseProvider, initializeAppCheck } 
 import {
   browserPopupRedirectResolver, getAuth, GoogleAuthProvider, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut,
 } from '@firebase/auth';
-import { isParticipantData, rebuildSequenceAllocator, retrySequenceAllocation } from './utils/storageEngineHelpers';
+import {
+  gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
+} from './utils/storageEngineHelpers';
 import {
   assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getDesiredParticipantCountsByCombination, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, isSequenceEnabledForStage, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator,
 } from './types';
@@ -37,6 +39,18 @@ type AllocationState = {
   allocator: SequenceAllocator;
   hasAllocator: boolean;
 };
+
+// How long a lock release waits for the expiry write for older clients.
+const LOCK_EXPIRY_WRITE_WAIT_MS = 2_000;
+
+// Resolves when the promise settles or after ms, whichever comes first.
+function settledWithin(promise: Promise<unknown>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 export class FirebaseStorageEngine extends CloudStorageEngine {
   protected override hasAtomicSequenceReservation = true;
@@ -104,7 +118,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
   protected override async _getSequence(conditions: string[] | undefined, bootstrapData: ModesAndStageData, config: StudyConfig, participantConfigHash: string) {
     if (!bootstrapData.modes.dataCollectionEnabled) return super._getSequence(conditions, bootstrapData, config, participantConfigHash);
-    const sequences = bootstrapData.sequenceArray ?? await this.getSequenceArray(await this._getCurrentConfigHash() ? participantConfigHash : undefined);
+    const sequences = (await bootstrapData.sequenceArray) ?? await this.getSequenceArray(await this._getCurrentConfigHash() ? participantConfigHash : undefined);
     if (!sequences?.length) throw new Error('Latin square not initialized');
     const participantId = this.currentParticipantId!;
     const conditionKeys = getConfigConditionKeys(config);
@@ -112,7 +126,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const reservationToken = uuidv4();
     const assignments = collection(doc(this.studyCollection, 'sequenceAssignment'), 'sequenceAssignment');
     const allocatorReference = doc(this.studyCollection, 'sequenceAssignmentAllocator');
-    const existing = await this._getSequenceAssignment(participantId);
+    // Admission usually read this assignment alongside the participant record.
+    // Trust that read only when it found none: an admin may have rejected a
+    // found one since, and the older reuse path below does not check again.
+    const existing = bootstrapData.existingAssignment === null
+      ? null : await this._getSequenceAssignment(participantId);
     if (existing && !existing.rejected && !existing.initialization) {
       const allocation = await this._allocateSequenceAssignment(participantId, existing);
       const prefix = `${participantConfigHash}:`;
@@ -312,18 +330,20 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
     const firebaseConfig = hjsonParse(import.meta.env.VITE_FIREBASE_CONFIG);
     const firebaseApp = initializeApp(firebaseConfig);
-    // Force long-polling instead of letting the SDK auto-detect the transport.
-    // By default the WebChannel backchannel is held open in case the backend has
-    // more data to send. Safari buffers that response rather than delivering it
-    // incrementally, so listener data and write acknowledgements only surface
-    // when the request eventually times out -- stalling study loads by 30-50s and
-    // hanging the end-of-study upload for exactly 30s. Forcing long-polling closes
-    // the request as soon as the backend sends data, costing one extra round trip
-    // per message. Note this cannot be combined with
+    // In WebKit, force long-polling instead of letting the SDK auto-detect the
+    // transport. By default the WebChannel backchannel is held open in case the
+    // backend has more data to send. Safari buffers that response rather than
+    // delivering it incrementally, so listener data and write acknowledgements
+    // only surface when the request eventually times out -- stalling study loads
+    // by 30-50s and hanging the end-of-study upload for exactly 30s. Forcing
+    // long-polling closes the request as soon as the backend sends data, but
+    // each new listen or write then costs an extra round trip to reopen the
+    // channel (see loadPerformance.spec.ts). Other engines stream the response,
+    // so they keep the default transport. Note this cannot be combined with
     // experimentalAutoDetectLongPolling, which is enabled by default and does not
     // prevent the stall.
     this.firestore = initializeFirestore(firebaseApp, {
-      experimentalForceLongPolling: true,
+      experimentalForceLongPolling: isWebKitBrowser(typeof navigator === 'undefined' ? '' : navigator.userAgent),
     });
     this.studyCollection = collection(
       this.firestore,
@@ -331,10 +351,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     );
     this.storage = getStorage();
 
-    // Check if we're in dev, if so use a debug token
+    // In dev, use an App Check debug token. Keep one that is already set, such
+    // as a registered token the real-network load test injects.
     if (import.meta.env.DEV) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (window as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      (window as any).FIREBASE_APPCHECK_DEBUG_TOKEN ??= true;
     }
     try {
       initializeAppCheck(firebaseApp, {
@@ -365,8 +386,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       } else {
         blob = await getBlob(storageRef);
       }
-      const fullProvStr = await blob.text();
-      storageObj = JSON.parse(fullProvStr);
+      storageObj = JSON.parse(await readStorageText(blob));
       if (type === 'participantData' && !isParticipantData(storageObj)) throw new Error('Invalid participant data');
     } catch (error) {
       // Only confirmed absence may trigger replacement, orphan cleanup, or a legacy fallback.
@@ -388,12 +408,22 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     if (objectToUpload instanceof Blob) {
       await uploadBytes(storageRef, objectToUpload);
     } else if (Object.keys(objectToUpload).length > 0) {
-      const blob = new Blob([JSON.stringify(objectToUpload)], {
-        type: 'application/json',
-      });
-      await uploadBytes(storageRef, blob);
+      const text = JSON.stringify(objectToUpload);
+      const compressed = FirebaseStorageEngine.COMPRESSED_STORAGE_TYPES.has(type) ? await gzipText(text) : undefined;
+      if (compressed) {
+        // The browser decompresses objects stored with this Content-Encoding.
+        await uploadBytes(storageRef, compressed, { contentType: 'application/json', contentEncoding: 'gzip' });
+      } else {
+        await uploadBytes(storageRef, new Blob([text], { type: 'application/json' }));
+      }
     }
   }
+
+  // The largest JSON objects, and very repetitive: every joining participant
+  // downloads the sequence array (mostly identical rows), and every save
+  // downloads and re-uploads the participant's record (answers and their
+  // window events). Media is already compressed, and stays as uploaded.
+  private static readonly COMPRESSED_STORAGE_TYPES = new Set<StorageObjectType>(['sequenceArray', 'participantData']);
 
   protected async _deleteFromStorage<T extends StorageObjectType>(
     prefix: string,
@@ -404,6 +434,23 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
     );
     await deleteObject(storageRef);
+  }
+
+  protected override async _storageObjectExists<T extends StorageObjectType>(prefix: string, type: T, studyId?: string) {
+    const storageRef = ref(
+      this.storage,
+      `${this.collectionPrefix}${studyId ?? this.studyId}/${prefix}_${type}`,
+    );
+    try {
+      // Any real object is far larger. A tiny one may be an empty object such
+      // as `{}`, so check its content, as the base check does.
+      if ((await getMetadata(storageRef)).size > 16) return true;
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'storage/object-not-found') return false;
+      // Otherwise fall back to reading the object rather than reporting it
+      // missing, since a missing config is uploaded again.
+    }
+    return super._storageObjectExists(prefix, type, studyId);
   }
 
   protected async _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T) {
@@ -634,12 +681,9 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   // this browser waits for its release instead of polling the held lock.
   private lockReleases = new Map<string, Promise<void>>();
 
-  // Background writes of lock expiries for older clients, still in flight.
-  private lockExpiryWrites = new Set<Promise<void>>();
-
-  /** Resolves once every lock release and expiry write this engine started has finished. */
-  protected async settleLockReleases() {
-    await Promise.all([...this.lockReleases.values(), ...this.lockExpiryWrites]);
+  /** Resolves once every lock release this engine started has finished. */
+  override async settleLockReleases() {
+    await Promise.all(this.lockReleases.values());
   }
 
   /**
@@ -649,18 +693,15 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
    * client took it over. Runs in the background, so taking the lock still costs
    * no extra round trips, and only touches the lease it was started for.
    */
-  private publishLegacyLockExpiry(lockDocument: ReturnType<typeof doc>, token: string) {
-    const write = runTransaction(this.firestore, async (transaction) => {
+  private publishLegacyLockExpiry(lockDocument: ReturnType<typeof doc>, token: string): Promise<void> {
+    return runTransaction(this.firestore, async (transaction) => {
       const data = (await transaction.get(lockDocument)).data() as { token?: string; acquiredAt?: unknown } | undefined;
       const holder = parseLockHolder(data);
       if (!holder || data?.token !== token || data.acquiredAt === undefined) return;
       transaction.update(lockDocument, { expiresAt: holder.expiresAt });
     }).catch((error) => {
       console.warn('Failed to publish the study lock expiry for older clients:', error);
-    }).finally(() => {
-      this.lockExpiryWrites.delete(write);
     });
-    this.lockExpiryWrites.add(write);
   }
 
   protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
@@ -720,7 +761,9 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
         setTimeout(resolve, 100);
       });
     }
-    this.publishLegacyLockExpiry(lockDocument, token);
+    // The release waits briefly for this write: two transactions on the lock document
+    // at once would conflict, and the loser backs off for about a second.
+    let expiryWrite = this.publishLegacyLockExpiry(lockDocument, token);
 
     let lockRefreshError: unknown;
     let lockLost = false;
@@ -737,7 +780,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       });
       leaseStartedAt = refreshStartedAt;
       lockRefreshError = undefined;
-      this.publishLegacyLockExpiry(lockDocument, token);
+      expiryWrite = this.publishLegacyLockExpiry(lockDocument, token);
     };
     const refreshTimer = setInterval(() => {
       refreshLock().catch((error) => {
@@ -758,13 +801,14 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       clearInterval(refreshTimer);
       // Release without making the caller wait for it. Other browsers see the
       // lock free one round trip later; a lost release still expires with its lease.
-      const release = runTransaction(this.firestore, async (transaction) => {
+      // A hung expiry write must not keep the lock held, or the study from finishing.
+      const release = settledWithin(expiryWrite, LOCK_EXPIRY_WRITE_WAIT_MS).then(() => runTransaction(this.firestore, async (transaction) => {
         const snapshot = await transaction.get(lockDocument);
         const existingLock = snapshot.data() as { token?: string } | undefined;
         if (existingLock?.token === token) {
           transaction.delete(lockDocument);
         }
-      }).catch((error) => {
+      })).catch((error) => {
         console.warn('Failed to release study update lock:', error);
       }).finally(() => {
         if (this.lockReleases.get(lockKey) === release) this.lockReleases.delete(lockKey);
