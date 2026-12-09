@@ -19,9 +19,14 @@ jobs:
     permissions:
       contents: write
     if: ${{ github.ref == 'refs/heads/main' }}
+    env:
+      REVISIT_MAIN_BUILD: 'true'
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - uses: actions/setup-node@v7
         with:
@@ -121,6 +126,9 @@ jobs:
       contents: write
       pull-requests: write
     if: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+    env:
+      REVISIT_PR_NUMBER: ${{ github.event.pull_request.number }}
+      REVISIT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
     steps:
       - name: Comment on PR
@@ -176,4 +184,4 @@ jobs:
           repository: ${{ github.repository }}
           number: ${{ github.event.number }}
           id: deploy-preview
-          message: "A preview of ${{ github.event.after }} is uploaded and can be seen here:\n\n ✨ https://revisit.dev/${{ github.event.repository.name }}/PR${{ github.event.number }} ✨\n\nChanges may take a few minutes to propagate."
+          message: "A preview of ${{ github.event.pull_request.head.sha }} is uploaded and can be seen here:\n\n ✨ https://revisit.dev/${{ github.event.repository.name }}/PR${{ github.event.number }} ✨\n\nChanges may take a few minutes to propagate."
