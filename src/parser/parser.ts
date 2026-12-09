@@ -1,6 +1,5 @@
 import Ajv from 'ajv';
 import Handlebars from 'handlebars';
-import { parseDocument } from 'yaml';
 import { verifyGlobalStoreConfig } from './globalStore';
 import configSchema from './StudyConfigSchema.json';
 import globalSchema from './GlobalConfigSchema.json';
@@ -9,6 +8,7 @@ import {
 } from './types';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
 import { memoizeValidator } from './memoizeValidator';
+import { loadYaml } from '../utils/deferredModules';
 import {
   compileFactorBlocks, expandLibrarySequences, loadLibrariesParseNamespace, validateBetweenSubjects, verifyLibraryUsage,
 } from './libraryParser';
@@ -880,7 +880,9 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     data = JSON.parse(fileData);
     validatedData = studyValidate(data) as boolean;
   } catch {
-    // Try yaml parse
+    // Try yaml parse. The parser is only downloaded for configs that are not JSON;
+    // a failed download propagates so the caller can offer a reload.
+    const { parseDocument } = await loadYaml();
     try {
       data = parseDocument(fileData).toJSON() as StudyConfig;
       validatedData = studyValidate(data) as boolean;

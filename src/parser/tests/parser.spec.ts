@@ -10,6 +10,21 @@ import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { getStudyModuleStatus } from '../../utils/studyModules';
+import { DeferredModuleLoadError } from '../../utils/deferredModules';
+import type * as DeferredModules from '../../utils/deferredModules';
+
+const yamlLoader = vi.hoisted(() => ({ calls: 0, failure: null as unknown }));
+
+vi.mock('../../utils/deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return {
+    ...actual,
+    loadYaml: () => {
+      yamlLoader.calls += 1;
+      return yamlLoader.failure ? Promise.reject(yamlLoader.failure) : actual.loadYaml();
+    },
+  };
+});
 
 global.fetch = vi.fn();
 
@@ -3808,4 +3823,21 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
   expect(parsed.errors).toEqual([]);
   config.factors.visit = ['invalid'];
   expect((await parseStudyConfig(JSON.stringify(config))).errors).not.toEqual([]);
+});
+
+describe('YAML parser loading', () => {
+  afterEach(() => {
+    yamlLoader.calls = 0;
+    yamlLoader.failure = null;
+  });
+
+  test('is skipped for JSON configs', async () => {
+    await parseStudyConfig('{}');
+    expect(yamlLoader.calls).toBe(0);
+  });
+
+  test('propagates a failed download instead of reporting an invalid config', async () => {
+    yamlLoader.failure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    await expect(parseStudyConfig('title: yaml')).rejects.toBe(yamlLoader.failure);
+  });
 });

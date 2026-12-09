@@ -357,3 +357,13 @@ export async function seekReplay(
     await expect.poll(waitForAppliedState, { timeout: 15000 }).toBe(true);
   }
 }
+
+export async function disableDevelopmentMode(page: Page, id: string) {
+  await page.goto(`/analysis/stats/${id}/manage`);
+  const developmentMode = page.getByLabel('Development Mode', { exact: true });
+  await expect(developmentMode).toBeChecked();
+  await page.locator(`label[for="${await developmentMode.getAttribute('id')}"]`).click();
+  await expect(developmentMode).not.toBeChecked();
+  await page.reload();
+  await expect(developmentMode).not.toBeChecked();
+}

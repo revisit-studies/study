@@ -12,7 +12,6 @@ import { parseGlobalConfig, warmStudyConfigValidator } from './parser/parser';
 import {
   GlobalConfig, Nullable, ParsedConfig, StudyConfig,
 } from './parser/types';
-import { StudyAnalysisTabs } from './analysis/individualStudy/StudyAnalysisTabs';
 import { PREFIX } from './utils/Prefix';
 import { ProtectedRoute } from './ProtectedRoute';
 import { Login } from './Login';
@@ -27,6 +26,8 @@ import { PageTitle } from './utils/PageTitle';
 import { shouldProtectAnalysisRoute } from './utils/analysisRouteAccess';
 import { StudyStorageReadyProvider } from './components/StartupContext';
 import { StartupErrorScreen } from './components/StartupErrorScreen';
+import { DeferredBoundary } from './components/DeferredBoundary';
+import { LazyStudyAnalysisTabs } from './components/deferredComponents';
 
 async function fetchGlobalConfigArray() {
   const request = fetch(`${PREFIX}global.json`);
@@ -244,9 +245,11 @@ export function GlobalConfigParser() {
                       padding="md"
                       header={{ height: 70 }}
                     >
-                      <StudyAnalysisTabs
-                        globalConfig={globalConfig}
-                      />
+                      <DeferredBoundary fallback={<LoadingOverlay visible />}>
+                        <LazyStudyAnalysisTabs
+                          globalConfig={globalConfig}
+                        />
+                      </DeferredBoundary>
                     </AppShell>
                   </>
               )}
@@ -261,9 +264,11 @@ export function GlobalConfigParser() {
                         padding="md"
                         header={{ height: 70 }}
                       >
-                        <StudyAnalysisTabs
-                          globalConfig={globalConfig}
-                        />
+                        <DeferredBoundary fallback={<LoadingOverlay visible />}>
+                          <LazyStudyAnalysisTabs
+                            globalConfig={globalConfig}
+                          />
+                        </DeferredBoundary>
                       </AppShell>
                     </ProtectedRoute>
                   </>

@@ -131,6 +131,8 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
 
   private assetUploadHeld = Promise.resolve();
 
+  private audioSizes = new Map<string, number>();
+
   private resolveAssetUploadHeld: (() => void) | null = null;
 
   private failRealtimeCompletionAttempts = 0;
@@ -167,6 +169,10 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
   releaseHeldAssetUpload() {
     this.releaseAssetUpload?.();
     this.releaseAssetUpload = null;
+  }
+
+  audioSize(participantId: string, task: string) {
+    return this.audioSizes.get(`audio/${participantId}/${task}`);
   }
 
   waitForHeldAssetUpload() {
@@ -217,6 +223,7 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
     }
 
     if (isAssetUpload) {
+      if (prefix.startsWith('audio/')) this.audioSizes.set(`${prefix}/${type}`, objectToUpload.size);
       return;
     }
 
@@ -1975,6 +1982,33 @@ describe.each([
     const sequenceAssignment = sequenceAssignments.find((assignment) => assignment.participantId === participantSession.participantId);
     expect(sequenceAssignment).toBeDefined();
     expect(sequenceAssignment!.completed).not.toBeNull();
+  });
+
+  test.each([false, true])('keeps the newer audio take when an earlier write is delayed (fails: %s)', async (fail) => {
+    const delayedStorageEngine = new DelayedLocalStorageEngine(true);
+    storageEngine = delayedStorageEngine;
+    await storageEngine.connect();
+    await storageEngine.initializeStudyDb(studyId);
+    sequenceArray = await generateSequenceArray(configSimple);
+    await storageEngine.setSequenceArray(sequenceArray);
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const task = 'intro_0';
+    const replacement = new Blob(['replacement audio']);
+
+    delayedStorageEngine.holdNextAssetUpload({ fail });
+    const partial = storageEngine.saveAudioRecording(new Blob(['partial']), task).catch(() => undefined);
+    await delayedStorageEngine.waitForHeldAssetUpload();
+    const retry = storageEngine.saveAudioRecording(replacement, task);
+    try {
+      await storageEngine.saveAudioRecording(new Blob(['another trial']), 'intro_1');
+      expect(delayedStorageEngine.audioSize(participantId, task)).toBeUndefined();
+    } finally {
+      delayedStorageEngine.releaseHeldAssetUpload();
+      await Promise.all([partial, retry]);
+    }
+
+    await storageEngine.retryFailedWrites();
+    expect(delayedStorageEngine.audioSize(participantId, task)).toBe(replacement.size);
   });
 
   test('finalizeParticipant waits for pending asset uploads and returns an error when an upload fails', async () => {
