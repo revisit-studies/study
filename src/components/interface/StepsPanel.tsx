@@ -14,6 +14,7 @@ import {
   Button,
   Collapse,
 } from '@mantine/core';
+import { useReducedMotion } from '@mantine/hooks';
 import {
   IconArrowsShuffle, IconBinaryTree, IconBrain, IconCheck, IconChevronUp, IconDice3, IconDice5, IconInfoCircle,
   IconArrowForward,
@@ -156,6 +157,8 @@ type StepItem = ComponentStepItem | BlockStepItem;
 type SequenceWithImportReference = Sequence & {
   __revisitImportedSequenceRef?: string;
 };
+
+const INSPECTOR_HEADER_HEIGHT = 36;
 
 type InspectorSectionName = 'Parameters' | 'Responses' | 'Correct Answer' | 'Participant Answer' | 'Description' | 'Task Meta';
 
@@ -349,6 +352,7 @@ export function StepsPanel({
   const location = useLocation();
   const { trialId } = useParams();
   const inspectorId = useId();
+  const reduceMotion = useReducedMotion();
 
   const clearResponseHighlight = useCallback(() => {
     highlightedElementsRef.current.forEach(({ element, outline, outlineOffset }) => {
@@ -873,10 +877,6 @@ export function StepsPanel({
     const routeName = decodeURIComponent(pathname.split('/').at(-1) ?? '').replace(/^reviewer-/, '');
     return getSelection(routeName);
   }, [activeParticipantAnswers, activeParticipantSequence, fullFlatTree, isAnalysis, location.pathname, participantAnswers, participantSequence, studyConfig, studyId, trialId]);
-  const selectedCorrectAnswers = selectedComponent?.answer?.correctAnswer
-    ?? selectedComponent?.config.correctAnswer
-    ?? [];
-  const participantAnswerValues = selectedComponent?.answer?.answer;
   const visibilityStore = useMemo(() => {
     if (selectedComponent?.answer?.globalStoreEntry) return selectedComponent.answer.globalStoreEntry;
     if (!selectedComponent?.answer) return undefined;
@@ -886,28 +886,37 @@ export function StepsPanel({
       selectedComponent.answer.identifier,
     );
   }, [globalGraph, selectedComponent, studyConfig.globalVariables]);
-  const participantAnswerResolution = selectedComponent && participantAnswerValues
-    ? resolveResponseVisibility(
-      selectedComponent.config.response,
-      participantAnswerValues,
+  const inspectorDetails = useMemo(() => {
+    if (!selectedComponent) return undefined;
+    const { config, answer } = selectedComponent;
+    const correctAnswers = answer?.correctAnswer ?? config.correctAnswer ?? [];
+    const answerValues = answer?.answer;
+    const resolution = answerValues && resolveResponseVisibility(
+      config.response,
+      answerValues,
       {},
-      selectedComponent.answer?.correctAnswer ?? selectedComponent.config.correctAnswer ?? [],
-      getSavedScoresForAnswer(selectedComponent.answer?.checkAnswer, participantAnswerValues),
+      correctAnswers,
+      getSavedScoresForAnswer(answer.checkAnswer, answerValues),
       visibilityStore,
-    )
-    : undefined;
-  const visibleResponseIds = participantAnswerResolution?.visibleIds ?? new Set<string>();
-  const resolvedParticipantAnswerValues = participantAnswerResolution?.answers ?? {};
-  const participantResponseAnswers = selectedComponent && participantAnswerValues
-    ? selectedComponent.config.response
-      .filter((response) => visibleResponseIds.has(response.id)
-        && response.type !== 'textOnly'
-        && response.type !== 'divider'
-        && !response.hidden)
-      .flatMap(responseValueKeys)
-      .filter((responseKey) => Object.hasOwn(resolvedParticipantAnswerValues, responseKey))
-      .map((responseKey) => [responseKey, resolvedParticipantAnswerValues[responseKey]] as const)
-    : [];
+    );
+    return {
+      parameters: JSON.stringify(answer?.parameters ?? config.parameters ?? {}, null, 2),
+      responses: config.response.map((response) => ({ id: response.id, text: stringifyObjectFields(response) })),
+      correctAnswers: correctAnswers.map(stringifyObjectFields),
+      participantAnswers: resolution
+        ? config.response
+          .filter((response) => resolution.visibleIds.has(response.id)
+            && response.type !== 'textOnly'
+            && response.type !== 'divider'
+            && !response.hidden)
+          .flatMap(responseValueKeys)
+          .filter((key) => Object.hasOwn(resolution.answers, key))
+          .map((key) => [key, JSON.stringify(resolution.answers[key], null, 2)] as const)
+        : [],
+      description: config.description,
+      meta: config.meta && Object.keys(config.meta).length > 0 ? JSON.stringify(config.meta, null, 2) : undefined,
+    };
+  }, [selectedComponent, visibilityStore]);
 
   useEffect(() => {
     setCollapsedSections({});
@@ -1148,11 +1157,20 @@ export function StepsPanel({
       <Box
         data-testid="component-inspector"
         style={{
-          flex: `0 1 ${inspectorOpen ? '50%' : 'auto'}`, maxHeight: '50%', minHeight: 0, overflow: 'hidden', borderTop: '1px solid var(--mantine-color-default-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          flexShrink: 0,
+          height: inspectorOpen ? '50%' : INSPECTOR_HEADER_HEIGHT + 1,
+          maxHeight: '50%',
+          overflow: 'hidden',
+          borderTop: '1px solid var(--mantine-color-default-border)',
+          transition: reduceMotion ? undefined : 'height 200ms ease',
         }}
       >
         <Button
           fullWidth
+          h={INSPECTOR_HEADER_HEIGHT}
+          style={{ flexShrink: 0 }}
           variant="subtle"
           justify="space-between"
           aria-label="Component details"
@@ -1177,9 +1195,14 @@ export function StepsPanel({
           </span>
           {inspectorOpen ? <IconChevronDown size={16} /> : <IconChevronUp size={16} />}
         </Button>
-        <Collapse id={inspectorId} expanded={inspectorOpen} style={{ height: 'calc(100% - 36px)', overflow: 'auto' }}>
-          <Box p="xs" style={{ overflow: 'auto', userSelect: 'text' }}>
-            {selectedComponent ? (
+        <Box
+          id={inspectorId}
+          aria-hidden={!inspectorOpen}
+          inert={!inspectorOpen}
+          style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
+        >
+          <Box p="xs" style={{ userSelect: 'text' }}>
+            {inspectorDetails ? (
               <>
                 <InspectorSection
                   title="Parameters"
@@ -1187,13 +1210,7 @@ export function StepsPanel({
                   expanded={!collapsedSections.Parameters}
                   onToggle={() => setCollapsedSections((previous) => ({ ...previous, Parameters: !previous.Parameters }))}
                 >
-                  <Code block>
-                    {JSON.stringify(
-                      selectedComponent.answer?.parameters ?? selectedComponent.config.parameters ?? {},
-                      null,
-                      2,
-                    )}
-                  </Code>
+                  <Code block>{inspectorDetails.parameters}</Code>
                 </InspectorSection>
                 <InspectorSection
                   title="Responses"
@@ -1201,8 +1218,8 @@ export function StepsPanel({
                   expanded={!collapsedSections.Responses}
                   onToggle={() => setCollapsedSections((previous) => ({ ...previous, Responses: !previous.Responses }))}
                 >
-                  {selectedComponent.config.response.length > 0
-                    ? selectedComponent.config.response.map((response) => (
+                  {inspectorDetails.responses.length > 0
+                    ? inspectorDetails.responses.map((response) => (
                       <Box
                         key={response.id}
                         mb={8}
@@ -1210,7 +1227,7 @@ export function StepsPanel({
                         onMouseLeave={clearResponseHighlight}
                       >
                         <Code block>
-                          {stringifyObjectFields(response)}
+                          {response.text}
                         </Code>
                       </Box>
                     ))
@@ -1222,53 +1239,53 @@ export function StepsPanel({
                   expanded={!collapsedSections['Correct Answer']}
                   onToggle={() => setCollapsedSections((previous) => ({ ...previous, 'Correct Answer': !previous['Correct Answer'] }))}
                 >
-                  {selectedCorrectAnswers.length > 0
-                    ? selectedCorrectAnswers.map((answer, index) => (
+                  {inspectorDetails.correctAnswers.length > 0
+                    ? inspectorDetails.correctAnswers.map((answer, index) => (
                       <Box key={index} mb={8}>
-                        <Code block>{stringifyObjectFields(answer)}</Code>
+                        <Code block>{answer}</Code>
                       </Box>
                     ))
                     : <Text size="sm" c="dimmed">No correct answer configured.</Text>}
                 </InspectorSection>
-                {participantResponseAnswers.length > 0 && (
+                {inspectorDetails.participantAnswers.length > 0 && (
                   <InspectorSection
                     title="Participant Answer"
                     id={`${inspectorId}-participant-answer`}
                     expanded={!collapsedSections['Participant Answer']}
                     onToggle={() => setCollapsedSections((previous) => ({ ...previous, 'Participant Answer': !previous['Participant Answer'] }))}
                   >
-                    {participantResponseAnswers.map(([responseId, answer]) => (
+                    {inspectorDetails.participantAnswers.map(([responseId, answer]) => (
                       <Box key={responseId} mb={8}>
                         <Text size="xs" fw={700}>{responseId}</Text>
-                        <Code block>{JSON.stringify(answer, null, 2)}</Code>
+                        <Code block>{answer}</Code>
                       </Box>
                     ))}
                   </InspectorSection>
                 )}
-                {selectedComponent.config.description && (
+                {inspectorDetails.description && (
                   <InspectorSection
                     title="Description"
                     id={`${inspectorId}-description`}
                     expanded={!collapsedSections.Description}
                     onToggle={() => setCollapsedSections((previous) => ({ ...previous, Description: !previous.Description }))}
                   >
-                    <Text size="sm">{selectedComponent.config.description}</Text>
+                    <Text size="sm">{inspectorDetails.description}</Text>
                   </InspectorSection>
                 )}
-                {selectedComponent.config.meta && Object.keys(selectedComponent.config.meta).length > 0 && (
+                {inspectorDetails.meta && (
                   <InspectorSection
                     title="Task Meta"
                     id={`${inspectorId}-task-meta`}
                     expanded={!collapsedSections['Task Meta']}
                     onToggle={() => setCollapsedSections((previous) => ({ ...previous, 'Task Meta': !previous['Task Meta'] }))}
                   >
-                    <Code block>{JSON.stringify(selectedComponent.config.meta, null, 2)}</Code>
+                    <Code block>{inspectorDetails.meta}</Code>
                   </InspectorSection>
                 )}
               </>
             ) : <Text size="sm" c="dimmed">No component is selected.</Text>}
           </Box>
-        </Collapse>
+        </Box>
       </Box>
     </Box>
   );

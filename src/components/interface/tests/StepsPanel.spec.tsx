@@ -363,7 +363,7 @@ describe('StepsPanel rendering', () => {
     ));
     const inspector = container.querySelector<HTMLElement>('[data-testid="component-inspector"]')!;
     expect(inspector.style.maxHeight).toBe('50%');
-    expect(inspector.style.flex).toContain('50%');
+    expect(inspector.style.height).toBe('50%');
     expect(inspector.parentElement?.lastElementChild).toBe(inspector);
     expect(container.textContent).toContain('Intro trial response');
 
