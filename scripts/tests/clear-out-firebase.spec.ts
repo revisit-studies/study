@@ -22,8 +22,9 @@ gcloud() {
   fi
 }
 `;
+// One job keeps output lines whole; parallel tasks can interleave mid-line.
 const run = (args = '', overrides = '') => spawnSync('bash', [], {
-  input: `${script}\n${mocks}\n${overrides}\nmain --include-dev --jobs 8 ${args}\n`,
+  input: `${script}\n${mocks}\n${overrides}\nmain --include-dev --jobs 1 ${args}\n`,
   encoding: 'utf8',
   env: {
     ...process.env,
