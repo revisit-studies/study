@@ -1391,9 +1391,10 @@
     },
     "FactorCombinationExpression": {
       "additionalProperties": false,
-      "description": "Combine factors with a Cartesian product (`cross`) or pair corresponding levels (`zip`).",
+      "description": "Combines two or more factors with `\"action\": \"cross\"` or `\"action\": \"zip\"`. See  {@link  FactorAction }  for the other actions.\n\n## Cross\n\n`cross` creates the [Cartesian product](https://en.wikipedia.org/wiki/Cartesian_product) of its factors: one condition for every combination of their levels. For example, with `\"color\": [\"RED\", \"GREEN\", \"BLUE\"]` and `\"congruence\": [\"neutral\", \"incongruent\"]`:\n\n```json \"stroopConditions\": {   \"action\": \"cross\",   \"factors\": [\"color\", \"congruence\"] } ```\n\nresults in 3 × 2 = 6 conditions:\n\n```json [   { \"color\": \"RED\", \"congruence\": \"neutral\" },   { \"color\": \"RED\", \"congruence\": \"incongruent\" },   { \"color\": \"GREEN\", \"congruence\": \"neutral\" },   { \"color\": \"GREEN\", \"congruence\": \"incongruent\" },   { \"color\": \"BLUE\", \"congruence\": \"neutral\" },   { \"color\": \"BLUE\", \"congruence\": \"incongruent\" } ] ```\n\n## Zip\n\n`zip` pairs the levels of its factors by position. For example, a zip over `\"f1\": [\"x\", \"y\", \"z\"]` and `\"f2\": [\"1\", \"2\", \"3\"]`:\n\n```json \"paired\": {   \"action\": \"zip\",   \"factors\": [\"f1\", \"f2\"] } ```\n\nresults in three conditions:\n\n```json [   { \"f1\": \"x\", \"f2\": \"1\" },   { \"f1\": \"y\", \"f2\": \"2\" },   { \"f1\": \"z\", \"f2\": \"3\" } ] ```\n\nIf the factors have different lengths, ReVISit stops after the shortest one and shows a parser warning.\n\n## Naming Output Parameters\n\nThe optional `as` array renames the output parameters, with one name per input factor. Each input that `as` renames must give a single parameter. You need `as` when you combine a factor with itself. Without it, the parameters are numbered, so crossing `color` with itself gives conditions such as `{ \"color_0\": \"RED\", \"color_1\": \"GREEN\" }`. With `as`:\n\n```json \"allPairs\": {   \"action\": \"cross\",   \"factors\": [\"color\", \"color\"],   \"as\": [\"word\", \"inkColor\"] } ```\n\nresults in 3 × 3 = 9 conditions, from `{ \"word\": \"RED\", \"inkColor\": \"RED\" }` to `{ \"word\": \"BLUE\", \"inkColor\": \"BLUE\" }`. A `zip` of `color` with itself gives the congruent Stroop pairs, where the word and ink color always match:\n\n```json \"congruentPairs\": {   \"action\": \"zip\",   \"factors\": [\"color\", \"color\"],   \"as\": [\"word\", \"inkColor\"] } ```\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"RED\" },   { \"word\": \"GREEN\", \"inkColor\": \"GREEN\" },   { \"word\": \"BLUE\", \"inkColor\": \"BLUE\" } ] ```",
       "properties": {
         "action": {
+          "description": "`cross` for every combination of levels, or `zip` to pair levels by position.",
           "enum": [
             "cross",
             "zip"
@@ -1408,6 +1409,7 @@
           "type": "array"
         },
         "factors": {
+          "description": "The factors to combine: names of factors or inline actions.",
           "items": {
             "$ref": "#/definitions/FactorOption"
           },
@@ -1422,13 +1424,14 @@
     },
     "FactorConcatExpression": {
       "additionalProperties": false,
-      "description": "Append the conditions from each input factor in order.",
+      "description": "Concatenates the conditions of two or more factors in order (`\"action\": \"concat\"`). See  {@link  FactorAction }  for the other actions.\n\nFor example, given these factors:\n\n```json \"factors\": {   \"f1\": [\"x\", \"y\", \"z\"],   \"f2\": [\"a\", \"b\", \"c\"],   \"joined\": {     \"action\": \"concat\",     \"factors\": [\"f1\", \"f2\"]   } } ```\n\n`joined` results in these conditions:\n\n```json [   { \"f1\": \"x\" },   { \"f1\": \"y\" },   { \"f1\": \"z\" },   { \"f2\": \"a\" },   { \"f2\": \"b\" },   { \"f2\": \"c\" } ] ```\n\nEach condition keeps its original parameter names; `concat` does not rename them to the new factor's name. To join trials that were built separately, such as congruent and incongruent Stroop trials, see the example in  {@link  FactorExpression } .",
       "properties": {
         "action": {
           "const": "concat",
           "type": "string"
         },
         "factors": {
+          "description": "The factors to concatenate, in order: names of factors or inline actions.",
           "items": {
             "$ref": "#/definitions/FactorOption"
           },
@@ -1462,11 +1465,11 @@
           "$ref": "#/definitions/FactorRepeatExpression"
         }
       ],
-      "description": "A recursively composable expression over named factors or nested expressions."
+      "description": "A factor created by an action on other factors. The `action` field chooses the operation; see  {@link  FactorAction }  for the list of actions.\n\nThe factors given to an action can be names of other factors or inline actions, so actions can be nested. For example, this Stroop test shows every congruent pair and three sampled incongruent pairs, and shows each of them twice:\n\n```json \"factors\": {   \"color\": [\"RED\", \"GREEN\", \"BLUE\"],   \"allPairs\": {     \"action\": \"cross\",     \"factors\": [\"color\", \"color\"],     \"as\": [\"word\", \"inkColor\"]   },   \"congruentPairs\": {     \"action\": \"zip\",     \"factors\": [\"color\", \"color\"],     \"as\": [\"word\", \"inkColor\"]   },   \"incongruentPairs\": {     \"action\": \"remove\",     \"factor\": \"allPairs\",     \"items\": \"congruentPairs\"   },   \"stroopTrials\": {     \"action\": \"repeat\",     \"numRepeats\": 2,     \"factors\": [{       \"action\": \"concat\",       \"factors\": [         \"congruentPairs\",         {           \"action\": \"sample\",           \"factors\": [\"incongruentPairs\"],           \"numSamples\": 3,           \"samplingStrategy\": \"withoutReplacement\"         }       ]     }]   } }, \"sequence\": {   \"order\": \"fixed\",   \"components\": [     {       \"type\": \"factor\",       \"id\": \"stroop\",       \"factor\": \"stroopTrials\",       \"components\": \"stroopTrial\",       \"order\": \"random\"     }   ] } ```\n\nEach participant sees 12 trials in random order: the 3 congruent pairs and the same 3 sampled incongruent pairs, twice each. The `stroopTrial` component reads each trial's values as `{{word}}` and `{{inkColor}}`."
     },
     "FactorKeepExpression": {
       "additionalProperties": false,
-      "description": "Retain the selected conditions from a factor.",
+      "description": "Retains only the matching conditions of an existing factor (`\"action\": \"keep\"`).  {@link  FactorRemoveExpression }  does the opposite. See  {@link  FactorAction }  for the other actions.\n\nThe factor to filter is given in `factor`. Select the conditions to keep with exactly one of:\n\n- `condition`: an object of parameter values. A condition matches if it has every listed parameter with the same value. Parameters that are not listed can have any value.\n- `items`: a list of complete conditions, or another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items.\n\nThese examples filter the nine Stroop pairs from `allPairs` (see  {@link  FactorCombinationExpression } ):\n\n```json \"allPairs\": {   \"action\": \"cross\",   \"factors\": [\"color\", \"color\"],   \"as\": [\"word\", \"inkColor\"] } ```\n\nKeep every pair where the word is RED:\n\n```json \"redWord\": {   \"action\": \"keep\",   \"factor\": \"allPairs\",   \"condition\": { \"word\": \"RED\" } } ```\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"RED\" },   { \"word\": \"RED\", \"inkColor\": \"GREEN\" },   { \"word\": \"RED\", \"inkColor\": \"BLUE\" } ] ```\n\nKeep two specific pairs:\n\n```json \"swappedPairs\": {   \"action\": \"keep\",   \"factor\": \"allPairs\",   \"items\": [     { \"word\": \"RED\", \"inkColor\": \"BLUE\" },     { \"word\": \"BLUE\", \"inkColor\": \"RED\" }   ] } ```\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"BLUE\" },   { \"word\": \"BLUE\", \"inkColor\": \"RED\" } ] ```",
       "properties": {
         "action": {
           "const": "keep",
@@ -1474,11 +1477,11 @@
         },
         "condition": {
           "$ref": "#/definitions/FactorObject",
-          "description": "Parameter values used to select matching conditions."
+          "description": "Parameter values to match. A condition matches if it has every listed parameter with the same value; parameters that are not listed can have any value."
         },
         "factor": {
           "$ref": "#/definitions/FactorOption",
-          "description": "Named factor or expression whose conditions are selected."
+          "description": "The factor to filter: the name of a factor or an inline action."
         },
         "items": {
           "anyOf": [
@@ -1492,7 +1495,7 @@
               "$ref": "#/definitions/FactorOption"
             }
           ],
-          "description": "Complete factor conditions, or a factor expression that resolves to them, used to select matching conditions."
+          "description": "Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items."
         }
       },
       "required": [
@@ -1543,7 +1546,7 @@
     },
     "FactorRemoveExpression": {
       "additionalProperties": false,
-      "description": "Exclude the selected conditions from a factor.",
+      "description": "Filters the matching conditions out of an existing factor (`\"action\": \"remove\"`). Conditions are selected the same way as for  {@link  FactorKeepExpression } , with either `condition` or `items`. See  {@link  FactorAction }  for the other actions.\n\nFor example, the incongruent Stroop pairs are every pair of colors except those where the word and ink color match. Take every pair with `cross`, then remove the matching pairs, which a `zip` builds:\n\n```json \"allPairs\": {   \"action\": \"cross\",   \"factors\": [\"color\", \"color\"],   \"as\": [\"word\", \"inkColor\"] }, \"incongruentPairs\": {   \"action\": \"remove\",   \"factor\": \"allPairs\",   \"items\": {     \"action\": \"zip\",     \"factors\": [\"color\", \"color\"],     \"as\": [\"word\", \"inkColor\"]   } } ```\n\nWith `\"color\": [\"RED\", \"GREEN\", \"BLUE\"]`, `incongruentPairs` results in 9 − 3 = 6 conditions:\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"GREEN\" },   { \"word\": \"RED\", \"inkColor\": \"BLUE\" },   { \"word\": \"GREEN\", \"inkColor\": \"RED\" },   { \"word\": \"GREEN\", \"inkColor\": \"BLUE\" },   { \"word\": \"BLUE\", \"inkColor\": \"RED\" },   { \"word\": \"BLUE\", \"inkColor\": \"GREEN\" } ] ```",
       "properties": {
         "action": {
           "const": "remove",
@@ -1551,11 +1554,11 @@
         },
         "condition": {
           "$ref": "#/definitions/FactorObject",
-          "description": "Parameter values used to select matching conditions."
+          "description": "Parameter values to match. A condition matches if it has every listed parameter with the same value; parameters that are not listed can have any value."
         },
         "factor": {
           "$ref": "#/definitions/FactorOption",
-          "description": "Named factor or expression whose conditions are selected."
+          "description": "The factor to filter: the name of a factor or an inline action."
         },
         "items": {
           "anyOf": [
@@ -1569,7 +1572,7 @@
               "$ref": "#/definitions/FactorOption"
             }
           ],
-          "description": "Complete factor conditions, or a factor expression that resolves to them, used to select matching conditions."
+          "description": "Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items."
         }
       },
       "required": [
@@ -1580,13 +1583,14 @@
     },
     "FactorRepeatExpression": {
       "additionalProperties": false,
-      "description": "Repeat the concatenated input conditions a fixed number of times.",
+      "description": "Repeats the conditions of its factors `numRepeats` times (`\"action\": \"repeat\"`). If there is more than one factor, their conditions are concatenated first, as with `concat`, and then the whole list is repeated. See  {@link  FactorAction }  for the other actions.\n\nFor example, with `\"color\": [\"RED\", \"GREEN\", \"BLUE\"]`:\n\n```json \"colorTwice\": {   \"action\": \"repeat\",   \"factors\": [\"color\"],   \"numRepeats\": 2 } ```\n\nresults in 3 × 2 = 6 conditions:\n\n```json [   { \"color\": \"RED\" },   { \"color\": \"GREEN\" },   { \"color\": \"BLUE\" },   { \"color\": \"RED\" },   { \"color\": \"GREEN\" },   { \"color\": \"BLUE\" } ] ```\n\nThe repeats stay in this order. To shuffle the trials, set `order` on the  {@link  FactorBlock } .",
       "properties": {
         "action": {
           "const": "repeat",
           "type": "string"
         },
         "factors": {
+          "description": "The factors to repeat: names of factors or inline actions.",
           "items": {
             "$ref": "#/definitions/FactorOption"
           },
@@ -1607,13 +1611,14 @@
     },
     "FactorSampleExpression": {
       "additionalProperties": false,
-      "description": "Select random conditions from the input factors for each participant.",
+      "description": "Randomly selects `numSamples` conditions from its factors for each participant (`\"action\": \"sample\"`). If there is more than one factor, their conditions are concatenated first, as with `concat`. See  {@link  FactorAction }  for the other actions.\n\n`samplingStrategy` sets whether a condition can be selected more than once:\n\n- `withoutReplacement`: each condition is selected at most once.\n- `withReplacement`: a condition can be selected more than once.\n\nFor example, this selects three of the six incongruent Stroop pairs (see  {@link  FactorRemoveExpression } ) for each participant:\n\n```json \"sampledIncongruent\": {   \"action\": \"sample\",   \"factors\": [\"incongruentPairs\"],   \"numSamples\": 3,   \"samplingStrategy\": \"withoutReplacement\" } ```\n\nOne participant might get:\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"BLUE\" },   { \"word\": \"RED\", \"inkColor\": \"GREEN\" },   { \"word\": \"BLUE\", \"inkColor\": \"RED\" } ] ```\n\nEach participant gets their own selection. Within one participant's sequence, every use of the same named factor gets the same selection. Because the selection is made for each participant, a `sample` factor must be used in a  {@link  FactorBlock } .",
       "properties": {
         "action": {
           "const": "sample",
           "type": "string"
         },
         "factors": {
+          "description": "The factors to sample from: names of factors or inline actions.",
           "items": {
             "$ref": "#/definitions/FactorOption"
           },
