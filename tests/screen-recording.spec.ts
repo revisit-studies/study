@@ -238,10 +238,13 @@ test('records intentional edits and opens a saved question after reload without 
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const recordingError = page.getByRole('banner').getByText('Recording error', { exact: true });
+  await expect(recordingError).toHaveCount(0);
   const task = page.getByText('recorded_task', { exact: true });
   await expect(task).toBeVisible();
   await advanceStudyStep(page, () => task.click());
   await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+  await expect(recordingError).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share entire monitor' })).toHaveCount(0);
 });
 

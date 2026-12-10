@@ -128,6 +128,7 @@ export function useRecording() {
   const {
     isScreenRecordingPermission,
     isBeforeScreenRecordingPermission,
+    isAfterScreenRecordingPermission,
     studyHasScreenRecording,
     studyHasAudioRecording,
     studyHasWebcamRecording,
@@ -390,13 +391,11 @@ export function useRecording() {
 
   useEffect(() => {
     const isPermissionComponent = isScreenPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
-    const missingRequiredCapture = (studyHasScreenRecording && !isScreenCapturing)
-      || (studyHasWebcamRecording && !isWebcamCapturing)
-      || ((studyHasScreenRecording || studyHasWebcamRecording) && studyHasAudioRecording && !isAudioCapturing);
+    const missingRequiredCapture = (currentComponentHasScreenRecording && !isScreenCapturing)
+      || (currentComponentHasWebcamRecording && !isWebcamCapturing)
+      || ((studyHasScreenRecording || studyHasWebcamRecording) && currentComponentHasAudioRecording && !isAudioCapturing);
 
-    if (!isPermissionComponent && currentComponent !== 'end' && mediaCaptureStarted && missingRequiredCapture) {
-      setIsRejected(true);
-    }
+    setIsRejected(!isPermissionComponent && currentComponent !== 'end' && mediaCaptureStarted && missingRequiredCapture);
   }, [
     currentComponent,
     isAudioCapturing,
@@ -404,7 +403,9 @@ export function useRecording() {
     isScreenPermission,
     isWebcamCapturing,
     mediaCaptureStarted,
-    studyHasAudioRecording,
+    currentComponentHasScreenRecording,
+    currentComponentHasWebcamRecording,
+    currentComponentHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,
   ]);
@@ -848,7 +849,10 @@ export function useRecording() {
     studyHasAudioRecording,
     studyHasWebcamRecording,
     currentComponentHasAudioRecording: pageRecordsAudio,
+    currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
+    showDevelopmentRecordingError: mediaCaptureStarted || isAfterScreenRecordingPermission
+      || (isAudioOnlyStudy && !!audioRecordingError),
     isMuted,
     setIsMuted,
     recordAudio,

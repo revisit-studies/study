@@ -126,7 +126,7 @@ vi.mock('../interface/AnalysisFooter', () => ({
 }));
 
 vi.mock('../interface/ScreenRecordingRejection', () => ({
-  ScreenRecordingRejection: () => null,
+  ScreenRecordingRejection: () => <div role="dialog" aria-label="Recording Stopped" />,
 }));
 
 vi.mock('../interface/DeviceWarning', () => ({
@@ -273,6 +273,7 @@ vi.mock('react-router', () => ({
 
 vi.mock('@mantine/core', () => ({
   useComputedColorScheme: () => 'light',
+  Modal: ({ children, title }: { children: ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div>,
   ActionIcon: ({
     'aria-label': ariaLabel, children,
   }: { 'aria-label'?: string; children: ReactNode }) => (
@@ -480,6 +481,13 @@ describe('StepRenderer', () => {
     expect(getAllByTestId('outlet').length).toBeGreaterThan(0);
   });
 
+  test.each([false, true])('shows recording failure only outside Development Mode (dev=%s)', async (developmentMode) => {
+    mockDevelopmentModeEnabled = developmentMode;
+    recordingMocks.value = { isRejected: true, studyHasScreenRecording: false };
+    const { queryByRole } = await act(async () => render(<StepRenderer />));
+    expect(!!queryByRole('dialog', { name: 'Recording Stopped' })).toBe(!developmentMode);
+  });
+
   test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
@@ -490,6 +498,7 @@ describe('StepRenderer', () => {
     recordingMocks.value = blocked(null, null);
 
     const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
+    expect(getByRole('dialog', { name: 'Recording required' })).not.toBeNull();
     const alert = getByRole('alert');
     const lines = () => Array.from(alert.children);
     const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {
@@ -530,6 +539,7 @@ describe('StepRenderer', () => {
 
     const outlet = queryByTestId('outlet');
     expect(outlet?.closest('[hidden]')).not.toBeNull();
+    expect(getByRole('dialog', { name: 'Microphone required' })).not.toBeNull();
     expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
     expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
     expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();

@@ -728,6 +728,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
     vi.mocked(useRecordingConfig).mockReturnValue({
       isScreenRecordingPermission: false,
       isBeforeScreenRecordingPermission: false,
+      isAfterScreenRecordingPermission: true,
       studyHasScreenRecording: false,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: false,
@@ -954,6 +955,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
     vi.mocked(useRecordingConfig).mockReturnValue({
       isScreenRecordingPermission: false,
       isBeforeScreenRecordingPermission: false,
+      isAfterScreenRecordingPermission: true,
       studyHasScreenRecording: true,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: false,
@@ -981,6 +983,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
     vi.mocked(useRecordingConfig).mockReturnValue({
       isScreenRecordingPermission: false,
       isBeforeScreenRecordingPermission: false,
+      isAfterScreenRecordingPermission: true,
       studyHasScreenRecording: false,
       studyHasAudioRecording: false,
       studyHasWebcamRecording: true,

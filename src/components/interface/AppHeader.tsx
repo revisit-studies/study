@@ -180,11 +180,15 @@ export function AppHeader({
     captureErrorMedium,
     audioRecordingError,
     currentComponentHasAudioRecording,
+    currentComponentHasScreenRecording,
+    currentComponentHasWebcamRecording,
+    showDevelopmentRecordingError,
     audioStatus,
     isAudioRequestPending,
     isScreenShareBlocked,
     studyHasAudioRecording,
     isScreenCapturing,
+    hasActiveScreenCapture,
     isWebcamCapturing,
     isMicrophonePermissionGranted,
   } = useRecordingContext();
@@ -223,7 +227,15 @@ export function AppHeader({
   const isAnythingRecording = isScreenRecording || isWebcamRecording || isAudioActivelyRecording;
   const screenStatus = getMediaStatus(screenError, isScreenRecording, isScreenCapturing);
   const webcamStatus = getMediaStatus(webcamError, isWebcamRecording, isWebcamCapturing);
-  const showRecordingStatus = recordingErrors.length > 0 || isAnythingRecording || !!screenStatus || !!webcamStatus
+  const missingDevelopmentRecording = developmentModeEnabled && currentComponent !== 'end' && !currentComponent.startsWith('__') && (
+    (currentComponentHasScreenRecording && !hasActiveScreenCapture())
+    || (currentComponentHasWebcamRecording && !isWebcamCapturing)
+    || (currentComponentHasAudioRecording && !isMicrophonePermissionGranted)
+  );
+  const showRecordingError = (recordingErrors.length > 0 || missingDevelopmentRecording)
+    && (!developmentModeEnabled || showDevelopmentRecordingError);
+  const developmentRecordingHelp = 'You can browse tasks without recording in Development Mode. During data collection outside Development Mode, participants cannot continue a task if its required screen, webcam, or microphone recording is unavailable.';
+  const showRecordingStatus = showRecordingError || isAnythingRecording || !!screenStatus || !!webcamStatus
     || showAudioStatus || showAudioNotRecorded;
 
   useEffect(() => {
@@ -321,8 +333,8 @@ export function AppHeader({
           {showRecordingStatus && (
 
           <Group gap="xs" wrap="nowrap">
-            {recordingErrors.length > 0 ? (
-              <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
+            {showRecordingError ? (
+              <Tooltip label={developmentModeEnabled ? `${recordingErrors.join(' ') || 'Recording required for this task is not enabled.'} ${developmentRecordingHelp}` : recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
                 <Badge key={recordingErrors.join()} color="red.9" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
                   Recording error
                 </Badge>

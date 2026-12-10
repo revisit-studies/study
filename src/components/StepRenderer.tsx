@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Modal, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -392,7 +392,7 @@ export function StepRenderer() {
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
             {isScreenRecordingUserRejected
-              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
+              && !developmentModeEnabled
               && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
@@ -481,7 +481,7 @@ export function StepRenderer() {
                       </div>
                     )}
                     {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
-                      <div>
+                      <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Recording required">
                         <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
                         {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
                         {screenRecording.entireScreenConfirmationPending ? (
@@ -494,10 +494,10 @@ export function StepRenderer() {
                           {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
                           {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
                         </div>
-                      </div>
+                      </Modal>
                     )}
                     {!startupInteractionBlocked && isMicrophoneBlocked && (
-                      <div>
+                      <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Microphone required">
                         <p>Your microphone is needed to continue this task.</p>
                         <Button onClick={screenRecording.retryAudioRecording} loading={screenRecording.isAudioRequestPending}>Try again</Button>
                         <div role="alert">
@@ -505,7 +505,7 @@ export function StepRenderer() {
                             {screenRecording.isAudioRequestPending ? 'Checking your microphone…' : screenRecording.audioRecordingError}
                           </Text>
                         </div>
-                      </div>
+                      </Modal>
                     )}
                     {!startupInteractionBlocked && isScreenShareBlocked && <RecordingBlockGuards />}
                   </div>

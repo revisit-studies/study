@@ -71,7 +71,9 @@ describe('useRecordingConfig', () => {
       components: { permissionAlias: { baseComponent: 'permission' } },
     }));
 
-    expect(renderHook(() => useRecordingConfig()).result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
+    expect(result.current.isAfterScreenRecordingPermission).toBe(step > 1);
   });
 
   test('does not exempt a recorded task when an unused permission component and a dynamic block exist', () => {
@@ -87,6 +89,7 @@ describe('useRecordingConfig', () => {
 
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.isBeforeScreenRecordingPermission).toBe(false);
+    expect(result.current.isAfterScreenRecordingPermission).toBe(false);
     expect(result.current.currentComponentHasScreenRecording).toBe(true);
   });
 

@@ -91,6 +91,8 @@ export function useRecordingConfig() {
 
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
+    isAfterScreenRecordingPermission: firstScreenPermission !== -1
+      && typeof currentStep === 'number' && currentStep > firstScreenPermission,
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
       && typeof currentStep === 'number' && currentStep < firstScreenPermission,
