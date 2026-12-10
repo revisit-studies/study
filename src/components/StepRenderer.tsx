@@ -6,7 +6,7 @@ import {
   useCallback, useEffect, useMemo, useRef,
   useState,
 } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import debounce from 'lodash.debounce';
 import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-react';
 import { useStartupInteractionBlocked } from './StartupContext';
@@ -50,7 +50,7 @@ function RecordingBlockGuards() {
   return null;
 }
 
-export function StepRenderer() {
+export function StepRenderer({ startupPreview }: { startupPreview?: ReactNode } = {}) {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
   const dispatch = useStoreDispatch();
   const { toggleStudyBrowser, setAlertModal } = useStoreActions();
@@ -473,6 +473,7 @@ export function StepRenderer() {
                       minWidth: 0,
                     }}
                   >
+                    {startupInteractionBlocked && startupPreview}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
                     {!startupInteractionBlocked && !isScreenShareBlocked && (
                       // Keep the live trial and its response history mounted during microphone recovery.
