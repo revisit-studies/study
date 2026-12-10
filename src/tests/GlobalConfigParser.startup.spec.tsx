@@ -88,7 +88,6 @@ describe('config-first study startup', () => {
       disconnect() { /* No layout observation in jsdom. */ }
     });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
-    performance.clearMarks();
     window.history.replaceState(null, '', '/test-study');
     vi.mocked(parseGlobalConfig).mockResolvedValue(makeGlobalConfig({
       configsList: ['test-study'], configs: { 'test-study': { path: 'test-study/config.json' } },
@@ -104,7 +103,7 @@ describe('config-first study startup', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  test('renders a static first stimulus while keeping participant interaction and setup blocked', async () => {
+  test('mounts the layout and prefetches static assets without displaying trial content before startup', async () => {
     const connection = deferred<ReturnType<typeof makeStorageEngine>>();
     const selection = deferred<ReturnType<typeof makeStorageEngine>>();
     const initialization = deferred<void>();
@@ -129,13 +128,10 @@ describe('config-first study startup', () => {
     const view = mountStudy();
 
     await waitFor(() => expect(view.container.querySelector('.mantine-AppShell-root')).not.toBeNull());
-    await waitFor(() => expect(view.getByText('First stimulus')).toBeDefined());
-    expect(view.getByText('Preparing your study…')).toBeDefined();
-    expect(performance.getEntriesByName('revisit:static-preview-ready', 'mark').length).toBeGreaterThan(0);
-    expect(performance.getEntriesByName('revisit:ready', 'mark')).toHaveLength(0);
+    expect(document.querySelector('link[rel="prefetch"][href="/intro.md"]')).not.toBeNull();
     expect(view.queryByText('Sidebar instructions')).toBeNull();
     expect(view.queryByRole('radio', { hidden: true })).toBeNull();
-    expect(getStaticAssetByPath).toHaveBeenCalledWith('/intro.md');
+    expect(getStaticAssetByPath).not.toHaveBeenCalled();
     expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
     expect(engine.initializeStudyDb).not.toHaveBeenCalled();
     await act(async () => connection.resolve(engine));

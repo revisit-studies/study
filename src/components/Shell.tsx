@@ -29,7 +29,8 @@ import {
 import { ComponentController } from '../controllers/ComponentController';
 import { NavigateWithParams } from '../utils/NavigateWithParams';
 import { StepRenderer } from './StepRenderer';
-import { StaticStudyPreview } from './StaticStudyPreview';
+import { getComponent } from '../utils/handleComponentInheritance';
+import { PREFIX } from '../utils/Prefix';
 import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
@@ -74,11 +75,9 @@ const STUDY_LOADING_MESSAGE_DELAY_MS = 1500;
 export function StudyLoadingOverlay({
   visible,
   showMessage = true,
-  previewReady = false,
 }: {
   visible: boolean;
   showMessage?: boolean;
-  previewReady?: boolean;
 }) {
   const [showDelayedMessage, setShowDelayedMessage] = useState(false);
 
@@ -110,32 +109,36 @@ export function StudyLoadingOverlay({
         pointerEvents: 'all',
       }}
     >
-      {previewReady ? (
-        <Paper p="sm" withBorder style={{ position: 'absolute', bottom: 16, right: 16 }}>
-          <Text size="sm">Preparing your study…</Text>
-        </Paper>
-      ) : (
-        <LoadingOverlay
-          visible
-          loaderProps={{
-            style: { width: 'min(420px, calc(100vw - 32px))', height: 'auto' },
-            children: (
-              <Paper p="xl" radius="md" shadow="md" withBorder bg="var(--mantine-color-body)" c="var(--mantine-color-text)">
-                <Stack align="center" gap="md">
-                  <Loader />
-                  {showMessage && showDelayedMessage && (
+      <LoadingOverlay
+        visible
+        loaderProps={{
+          style: { width: 'min(420px, calc(100vw - 32px))', height: 'auto' },
+          children: (
+            <Paper p="xl" radius="md" shadow="md" withBorder bg="var(--mantine-color-body)" c="var(--mantine-color-text)">
+              <Stack align="center" gap="md">
+                <Loader />
+                {showMessage && showDelayedMessage && (
                   <Text role="status" aria-live="polite" aria-atomic="true" ta="center">
                     {STUDY_LOADING_MESSAGE}
                   </Text>
-                  )}
-                </Stack>
-              </Paper>
-            ),
-          }}
-        />
-      )}
+                )}
+              </Stack>
+            </Paper>
+          ),
+        }}
+      />
     </div>
   ) : null;
+}
+
+function StudyAssetPrefetch({ config }: { config: StudyConfig }) {
+  const first = config.sequence.order === 'fixed' ? config.sequence.components[0] : undefined;
+  const component = typeof first === 'string' ? getComponent(first, config) : null;
+  if (!component || (component.type !== 'markdown' && component.type !== 'image') || component.path.includes('{{')) {
+    return null;
+  }
+  const href = component.path.startsWith('http') ? component.path : `${PREFIX}${component.path}`;
+  return <link rel="prefetch" as={component.type === 'image' ? 'image' : 'fetch'} href={href} crossOrigin={component.type === 'markdown' ? 'anonymous' : undefined} />;
 }
 
 export function getScreenOrientationType(screen: Screen) {
@@ -331,7 +334,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
   const [routes, setRoutes] = useState<RouteObject[]>([]);
   const [previewStore, setPreviewStore] = useState<Nullable<StudyStore>>(null);
-  const [staticPreviewReady, setStaticPreviewReady] = useState(false);
   const [store, setStore] = useState<Nullable<StudyStore>>(null);
   const [isCompletionCheckResolved, setIsCompletionCheckResolved] = useState(false);
   const [startupAttempt, setStartupAttempt] = useState(0);
@@ -380,10 +382,9 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         return;
       }
 
-      setStaticPreviewReady(false);
       setRoutes([
         {
-          element: <StudyRouteGuard><StepRenderer startupPreview={<StaticStudyPreview config={activeConfig} onReady={setStaticPreviewReady} />} /></StudyRouteGuard>,
+          element: <StudyRouteGuard><StepRenderer /></StudyRouteGuard>,
           children: [
             {
               path: '/',
@@ -840,11 +841,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   useLayoutEffect(() => {
     if (isInteractionBlocked) {
       interfaceRef.current?.setAttribute('inert', '');
-      if (staticPreviewReady) markLoadPhase('static-preview-ready');
     } else {
       interfaceRef.current?.removeAttribute('inert');
     }
-  }, [isInteractionBlocked, staticPreviewReady]);
+  }, [isInteractionBlocked]);
 
   let content: ReactNode = null;
 
@@ -922,7 +922,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
   return (
     <>
-      <StudyLoadingOverlay visible={isInteractionBlocked} showMessage={showLoadingMessage} previewReady={staticPreviewReady} />
+      {isInteractionBlocked && activeConfig && <StudyAssetPrefetch config={activeConfig} />}
+      <StudyLoadingOverlay visible={isInteractionBlocked} showMessage={showLoadingMessage} />
       <div
         ref={interfaceRef}
         data-testid="study-interface"

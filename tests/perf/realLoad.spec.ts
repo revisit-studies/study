@@ -34,7 +34,6 @@ const RUNS = Number(process.env.PERF_RUNS) || 5;
 // The phases the app marks, in order, as stored in ParticipantLoadTiming.
 const PHASES = [
   'config-loaded',
-  'static-preview-ready',
   'storage-ready',
   'study-database-ready',
   'config-saved',
@@ -63,8 +62,6 @@ type LoadResult = {
   documentLoadedMs: number;
   /** The app's `revisit:*` marks, when the build has them. */
   phases: Record<string, number>;
-  /** When static content was rendered; older builds fall back to the usable time. */
-  firstContentMs: number;
   /** When the first trial was on screen and usable, in ms since navigation. */
   readyMs: number;
   /** Requests to Firestore, Cloud Storage, and Firebase sign-in and App Check. */
@@ -114,12 +111,7 @@ async function measureLoad(page: Page, scenario: Scenario, run: number, navigate
       .filter((mark) => mark.name.startsWith('revisit:'))
       .map((mark) => [mark.name.slice('revisit:'.length), Math.round(mark.startTime)]));
     const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-    const firstPreview = performance.getEntriesByName('revisit:static-preview-ready', 'mark')[0];
-    return {
-      marks,
-      firstContentMs: firstPreview ? Math.round(firstPreview.startTime) : undefined,
-      documentLoadedMs: Math.round(navigation?.domContentLoadedEventEnd ?? 0),
-    };
+    return { marks, documentLoadedMs: Math.round(navigation?.domContentLoadedEventEnd ?? 0) };
   });
   const urls = requests.map((request) => request.url());
   return {
@@ -127,7 +119,6 @@ async function measureLoad(page: Page, scenario: Scenario, run: number, navigate
     run,
     documentLoadedMs: timing.documentLoadedMs,
     phases: timing.marks,
-    firstContentMs: timing.firstContentMs ?? readyMs,
     readyMs,
     firebaseRequests: requests.length,
     firestoreRequests: urls.filter((url) => url.includes('firestore.googleapis.com')).length,
@@ -154,8 +145,6 @@ function formatTable(results: LoadResult[]) {
     });
     return [
       scenario,
-      median(loads.map((load) => load.firstContentMs)),
-      median(loads.map((load) => load.readyMs - load.firstContentMs)),
       `${median(loads.map((load) => load.readyMs))} (${Math.min(...loads.map((load) => load.readyMs))}-${Math.max(...loads.map((load) => load.readyMs))})`,
       median(loads.map((load) => load.documentLoadedMs)),
       ...phaseMedians,
@@ -163,7 +152,7 @@ function formatTable(results: LoadResult[]) {
       median(loads.map((load) => load.firebaseKb)),
     ].join(' | ');
   });
-  const header = ['scenario', 'first content rendered ms', 'content-to-usable ms', 'usable ms median (min-max)', 'document', ...PHASES, 'firebase requests', 'firebase KB'].join(' | ');
+  const header = ['scenario', 'first trial shown ms median (min-max)', 'document', ...PHASES, 'firebase requests', 'firebase KB'].join(' | ');
   return [header, ...rows].join('\n');
 }
 
