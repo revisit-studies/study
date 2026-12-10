@@ -126,7 +126,6 @@
     "test-max-study2",
     "demo-ffl-study",
     "demo-dsf-study",
-    "demo-calvi-study",
     "demo-html-input",
     "demo-templating",
     "demo-form-elements",
@@ -239,11 +238,6 @@
       "tab": "Snippets",
       "group": "Factors",
       "path": "demo-dsf-study/config.json"
-    },
-    "demo-calvi-study": {
-      "tab": "Snippets",
-      "group": "Factors",
-      "path": "demo-calvi-study/config.json"
     },
     "demo-screen-recording": {
       "tab": "Snippets",
