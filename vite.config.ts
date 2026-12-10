@@ -1,9 +1,11 @@
+import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { coverageConfigDefaults } from 'vitest/config';
 
 import { getBuildVersion } from './scripts/build-version.mjs';
+import { writeLinkPreviews } from './scripts/link-previews.mjs';
 import { watchFormat } from './scripts/watch-format.mjs';
 
 type HtmlTag = { tag: string; attrs: Record<string, string | boolean>; injectTo: 'head-prepend' };
@@ -60,6 +62,8 @@ export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd());
   const base = command === 'build' ? (env.VITE_BASE_PATH || '/') : '/';
 
+  let outDir = '';
+
   return {
     base,
     define: {
@@ -75,6 +79,17 @@ export default defineConfig(({ command, mode }) => {
         name: 'startup-resource-hints',
         transformIndexHtml() {
           return startupHintTags(env, base);
+        },
+      },
+      {
+        // Unfurlers need absolute image URLs, so deployments set REVISIT_SITE_ORIGIN.
+        name: 'link-previews',
+        apply: 'build',
+        configResolved(config) {
+          outDir = resolvePath(config.root, config.build.outDir);
+        },
+        closeBundle() {
+          writeLinkPreviews(outDir, `${process.env.REVISIT_SITE_ORIGIN ?? ''}${base}`);
         },
       },
       {
