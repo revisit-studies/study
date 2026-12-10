@@ -149,6 +149,14 @@ for (const width of [320, 375, 768, 1400]) {
       const badgeBox = (await badge.boundingBox())!;
       const progressBox = (await progress.boundingBox())!;
       expect(progressBox.x + progressBox.width).toBeLessThanOrEqual(badgeBox.x);
+      expect(Math.abs(progressBox.x + progressBox.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+
+      await page.evaluate(() => sessionStorage.setItem('test-mic-mode', 'allowed'));
+      await page.getByRole('dialog', { name: 'Microphone required' }).getByRole('button', { name: 'Try again' }).click();
+      await expect(header.getByText('Recording', { exact: true })).toBeVisible();
+      const activeProgressBox = (await progress.boundingBox())!;
+      expect(Math.abs(activeProgressBox.x + activeProgressBox.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(activeProgressBox.width - progressBox.width)).toBeLessThanOrEqual(1);
     } else {
       await expect(progress).toBeHidden();
     }

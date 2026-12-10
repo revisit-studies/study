@@ -18,7 +18,7 @@ const mockAssetOwner = vi.hoisted(() => ({ trialAssetEntry: undefined as { ident
 
 let mockRecordingConfig = {
   studyHasScreenRecording: false,
-  isAfterScreenRecordingPermission: false,
+  isAfterRecordingPermission: false,
   studyHasAudioRecording: false,
   studyHasWebcamRecording: false,
   currentComponentHasAudioRecording: false,
@@ -173,7 +173,7 @@ vi.mock('../../store', async () => ({
 beforeEach(() => {
   mockRecordingConfig = {
     studyHasScreenRecording: false,
-    isAfterScreenRecordingPermission: false,
+    isAfterRecordingPermission: false,
     studyHasAudioRecording: false,
     studyHasWebcamRecording: false,
     currentComponentHasAudioRecording: false,
@@ -435,7 +435,7 @@ describe('useRecording startScreenCapture', () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: false,
-      isAfterScreenRecordingPermission: false,
+      isAfterRecordingPermission: false,
       studyHasAudioRecording: true,
     };
     const { result } = renderHook(() => useRecording());
@@ -843,7 +843,7 @@ describe('useRecording audio recording effect', () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: false,
-      isAfterScreenRecordingPermission: false,
+      isAfterRecordingPermission: false,
       studyHasAudioRecording: true,
       currentComponentHasAudioRecording: true,
     };
@@ -1211,15 +1211,32 @@ describe('useRecording isRejected effect', () => {
     mockRecordingConfig.studyHasScreenRecording = true;
     const { result, rerender } = renderHook(() => useRecording());
     expect(result.current.showDevelopmentRecordingError).toBe(false);
-    mockRecordingConfig.isAfterScreenRecordingPermission = true;
+    mockRecordingConfig.isAfterRecordingPermission = true;
     rerender();
     expect(result.current.showDevelopmentRecordingError).toBe(true);
-    mockRecordingConfig.isAfterScreenRecordingPermission = false;
+    mockRecordingConfig.isAfterRecordingPermission = false;
     rerender();
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
     act(() => { result.current.stopScreenCapture(); });
     expect(result.current.showDevelopmentRecordingError).toBe(true);
+  });
+
+  test('shows a webcam permission failure after browsing past webcam setup in Development Mode', async () => {
+    mockModes.developmentModeEnabled = true;
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    const { result, rerender } = renderHook(() => useRecording());
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.screenRecordingError).not.toBeNull());
+    expect(result.current.captureErrorMedium).toBe('webcam');
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(result.current.showDevelopmentRecordingError).toBe(false);
+    mockRecordingConfig.isAfterRecordingPermission = true;
+    rerender();
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+    expect(result.current.isScreenShareBlocked).toBe(false);
   });
 
   test('keeps explicit microphone failures visible in Development Mode without a screen permission step', async () => {

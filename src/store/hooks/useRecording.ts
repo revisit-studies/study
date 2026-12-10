@@ -128,7 +128,7 @@ export function useRecording() {
   const {
     isScreenRecordingPermission,
     isBeforeScreenRecordingPermission,
-    isAfterScreenRecordingPermission,
+    isAfterRecordingPermission,
     studyHasScreenRecording,
     studyHasAudioRecording,
     studyHasWebcamRecording,
@@ -851,7 +851,7 @@ export function useRecording() {
     currentComponentHasAudioRecording: pageRecordsAudio,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
-    showDevelopmentRecordingError: mediaCaptureStarted || isAfterScreenRecordingPermission
+    showDevelopmentRecordingError: mediaCaptureStarted || isAfterRecordingPermission
       || (isAudioOnlyStudy && !!audioRecordingError),
     isMuted,
     setIsMuted,

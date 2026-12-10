@@ -60,20 +60,26 @@ describe('useRecordingConfig', () => {
     expect(result.current.studyHasScreenRecording).toBe(true);
   });
 
-  test.each([[0, true], [1, false], [2, false]])('finds the permission step relative to study position %i', (step, beforePermission) => {
+  test.each([
+    ['screen', 0], ['screen', 1], ['screen', 2],
+    ['webcam', 0], ['webcam', 1], ['webcam', 2],
+  ] as const)('finds the %s permission step relative to study position %i', (medium, step) => {
     mockStoreState.sequence.components = ['intro', 'permissionAlias', 'trial1'];
     vi.mocked(useCurrentStep).mockReturnValueOnce(step);
     vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
-      uiConfig: { recordScreen: true },
+      uiConfig: { recordScreen: medium === 'screen', recordWebcam: medium === 'webcam' },
       baseComponents: {
-        permission: { type: 'react-component', path: 'libraries/screen-recording/assets/ScreenRecording.tsx' },
+        permission: {
+          type: 'react-component',
+          path: medium === 'screen' ? 'libraries/screen-recording/assets/ScreenRecording.tsx' : 'libraries/webcam-recording/assets/WebcamRecording.tsx',
+        },
       },
       components: { permissionAlias: { baseComponent: 'permission' } },
     }));
 
     const { result } = renderHook(() => useRecordingConfig());
-    expect(result.current.isBeforeScreenRecordingPermission).toBe(beforePermission);
-    expect(result.current.isAfterScreenRecordingPermission).toBe(step > 1);
+    expect(result.current.isBeforeScreenRecordingPermission).toBe(medium === 'screen' && step === 0);
+    expect(result.current.isAfterRecordingPermission).toBe(step > 1);
   });
 
   test('does not exempt a recorded task when an unused permission component and a dynamic block exist', () => {
@@ -89,7 +95,7 @@ describe('useRecordingConfig', () => {
 
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.isBeforeScreenRecordingPermission).toBe(false);
-    expect(result.current.isAfterScreenRecordingPermission).toBe(false);
+    expect(result.current.isAfterRecordingPermission).toBe(false);
     expect(result.current.currentComponentHasScreenRecording).toBe(true);
   });
 

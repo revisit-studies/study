@@ -288,26 +288,28 @@ describe('AppHeader', () => {
       currentComponentHasAudioRecording: medium === 'audio',
     };
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).toContain('Recording error');
+    expect(html).toContain('Warning: Not Recording');
   });
 
-  test('hides the Development Mode error pill before recording permission has been reached', () => {
+  test('hides the Development Mode warning pill before recording permission has been reached', () => {
     mockedRecordingContext.currentComponentHasScreenRecording = true;
     mockedRecordingContext.showDevelopmentRecordingError = false;
     mockedRecordingContext.screenRecordingError = 'Recording permission denied';
     mockedRecordingContext.captureErrorMedium = 'screen';
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).not.toContain('Recording error');
+    expect(html).not.toContain('Warning: Not Recording');
   });
 
-  test.each(['end', '__dynamicLoading'])('does not show a recording error on %s', (component) => {
+  test.each(['end', '__dynamicLoading'])('does not show a recording warning on %s', (component) => {
     mockedCurrentComponent = component;
     mockedRecordingContext.currentComponentHasScreenRecording = true;
+    mockedRecordingContext.screenRecordingError = 'Recording permission denied';
+    mockedRecordingContext.captureErrorMedium = 'screen';
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).not.toContain('Recording error');
+    expect(html).not.toContain('Warning: Not Recording');
   });
 
-  test('keeps the Development Mode error until whole-monitor sharing is confirmed', () => {
+  test('keeps the Development Mode warning until whole-monitor sharing is confirmed', () => {
     mockedRecordingContext = {
       ...mockedRecordingContext,
       currentComponentHasScreenRecording: true,
@@ -315,10 +317,10 @@ describe('AppHeader', () => {
       hasActiveScreenCapture: () => false,
     };
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).toContain('Recording error');
+    expect(html).toContain('Warning: Not Recording');
   });
 
-  test('clears the Development Mode error pill when required capture is enabled', () => {
+  test('clears the Development Mode warning pill when required capture is enabled', () => {
     mockedRecordingContext = {
       ...mockedRecordingContext,
       currentComponentHasScreenRecording: true,
@@ -328,12 +330,12 @@ describe('AppHeader', () => {
       isMicrophonePermissionGranted: true,
     };
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).not.toContain('Recording error');
+    expect(html).not.toContain('Warning: Not Recording');
   });
 
-  test('does not show a recording error on a task that does not request it', () => {
+  test('does not show a recording warning on a task that does not request it', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled dataCollectionEnabled />);
-    expect(html).not.toContain('Recording error');
+    expect(html).not.toContain('Warning: Not Recording');
   });
 
   test('renders progress bar in normal mode', () => {
@@ -579,6 +581,27 @@ describe('AppHeader', () => {
   });
 
   describe('recording status icons', () => {
+    test('shows a warning when required recording was skipped without raising an error', () => {
+      mockedRecordingContext.currentComponentHasScreenRecording = true;
+      const { getByRole } = render(<AppHeader developmentModeEnabled dataCollectionEnabled />);
+      const warning = getByRole('status');
+      expect(warning.textContent).toBe('Warning: Not Recording');
+      expect(warning.parentElement?.getAttribute('data-tooltip')).toContain('participants cannot continue a task');
+    });
+
+    test('uses a warning pill for recording failures in Development Mode', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        screenRecordingError: 'Recording permission denied',
+        captureErrorMedium: 'screen',
+      };
+      const { getByRole, queryByRole } = render(<AppHeader developmentModeEnabled dataCollectionEnabled />);
+      const warning = getByRole('status');
+      expect(warning.textContent).toBe('Warning: Not Recording');
+      expect(warning.parentElement?.getAttribute('data-tooltip')).toContain('Recording permission denied');
+      expect(queryByRole('alert')).toBeNull();
+    });
+
     test('shows a recording error badge and a red screen icon with the full message in screen studies', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
