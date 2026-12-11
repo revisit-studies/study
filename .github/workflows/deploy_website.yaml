@@ -8,11 +8,6 @@ on:
   workflow_dispatch:
   pull_request:
 
-env:
-  # Origin for the absolute image URLs in link previews. Set the
-  # REVISIT_SITE_ORIGIN repository variable when Pages uses a custom domain.
-  REVISIT_SITE_ORIGIN: ${{ vars.REVISIT_SITE_ORIGIN || format('https://{0}.github.io', github.repository_owner) }}
-
 concurrency:
   group: pages-deployment
   cancel-in-progress: false
@@ -23,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pages: read
       pull-requests: read
     if: ${{ github.ref == 'refs/heads/main' }}
     env:
@@ -40,6 +36,11 @@ jobs:
           cache: 'yarn'
 
       - run: yarn install --immutable
+
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Build main deployment
         run: |
@@ -87,6 +88,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/dev' }}
     permissions:
       contents: write
+      pages: read
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
@@ -97,6 +99,11 @@ jobs:
           cache: 'yarn'
 
       - run: yarn install --immutable
+
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Build dev deployment
         run: |
@@ -143,6 +150,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pages: read
       pull-requests: write
     if: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
     env:
@@ -167,6 +175,11 @@ jobs:
           cache: 'yarn'
 
       - run: yarn install --immutable
+
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Build PR deployment
         if: ${{ github.repository != 'revisit-studies/study' }}
