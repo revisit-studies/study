@@ -97,7 +97,7 @@
           "prompt": "Report the word's ink color, not the color named by the word. Use the buttons or the corresponding number key.",
           "secondaryText": "Keyboard shortcuts: 1-5",
           "type": "buttons",
-          "path": "demo-stroop-html-factors/assets/stroopScore.ts",
+          "path": "demo-factors-html-stroop/assets/stroopScore.ts",
           "options": [
             {
               "label": "RED",
