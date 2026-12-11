@@ -39,7 +39,7 @@ import { verifyTextResponseConstraints } from '../utils/textResponseConstraints'
 import { responseValueKeys, visibilityControllerTypes } from '../utils/responseVisibility';
 import { getDropdownOptions, isMultiselectDropdown } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
-import { hasResponseScorer } from '../utils/correctAnswer';
+import { getCorrectAnswerConfigError, hasResponseScorer } from '../utils/correctAnswer';
 import {
   collectStudyModulePaths, getStudyModuleStatus, hasStudyModule, preloadStudyModules,
 } from '../utils/studyModules';
@@ -562,12 +562,12 @@ function verifyCorrectAnswers(
   errors: ParsedConfig<StudyConfig>['errors'],
 ) {
   component.correctAnswer?.forEach((answer, index) => {
-    if (Object.hasOwn(answer, 'answer') || answer.acceptableAnswers?.length
-      || answer.acceptableLow !== undefined || answer.acceptableHigh !== undefined) return;
+    const validationError = getCorrectAnswerConfigError(answer, true);
+    if (!validationError) return;
     errors.push({
-      message: 'A correctAnswer must define an answer, a non-empty acceptableAnswers list, or a numeric bound',
+      message: validationError,
       instancePath: `${basePath}/correctAnswer/${index}`,
-      params: { action: 'Define answer, acceptableAnswers, acceptableLow, or acceptableHigh' },
+      params: { action: validationError },
       category: 'invalid-config',
     });
   });
@@ -581,8 +581,13 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   verifyLibraryUsage(studyConfig, errors, warnings, importedLibrariesData);
   errors.push(...verifyGlobalStoreConfig(studyConfig));
 
+  const usedBaseComponents = new Set(Object.values(studyConfig.components).flatMap((component) => (
+    component && 'baseComponent' in component ? [component.baseComponent] : []
+  )));
   Object.entries(studyConfig.baseComponents ?? {}).forEach(([componentName, component]) => {
-    verifyCorrectAnswers(`/baseComponents/${componentName}`, component, errors);
+    if (!usedBaseComponents.has(componentName)) {
+      verifyCorrectAnswers(`/baseComponents/${componentName}`, component, errors);
+    }
     verifyTextResponseConstraints(`/baseComponents/${componentName}`, component, errors, warnings);
     verifyDateTimeResponseConstraints(`/baseComponents/${componentName}`, component, errors, true);
     verifyDropdownResponseConstraints(`/baseComponents/${componentName}`, component, errors);

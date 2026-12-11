@@ -46,7 +46,7 @@ import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { encryptIndex } from '../utils/encryptDecryptIndex';
 import { parseStudyConfig } from '../parser/parser';
-import { hash } from '../storage/engines/utils/storageEngineHelpers';
+import { hashConfig } from '../storage/engines/utils/storageEngineHelpers';
 import {
   StageCapacityExceededError,
   StageNoAvailableConditionsError,
@@ -60,7 +60,7 @@ import {
   resolveParticipantConditions,
 } from '../utils/handleConditionLogic';
 import { StartupErrorScreen } from './StartupErrorScreen';
-import { materializeParticipantConfig } from '../parser/libraryParser';
+import { materializeParticipantConfig, ParticipantConfigValidationError } from '../parser/libraryParser';
 import { useStudyColorMode } from './AppThemeProvider';
 import {
   StartupInteractionProvider,
@@ -611,7 +611,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         if (!isCurrentStartup()) return;
         const studyDatabaseReadyMs = markLoadPhase('study-database-ready');
 
-        const activeHash = await hash(JSON.stringify(activeConfig));
+        const activeHash = await hashConfig(activeConfig);
 
         // These reads are independent, so start them together instead of paying
         // one network round trip each. Each records when it finished.
@@ -658,12 +658,30 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           colorMode: initialColorMode,
         };
 
+        let prevalidatedRuntimeConfig: StudyConfig | undefined;
+        const admissionCondition = resolveParticipantConditions({
+          urlCondition: studyCondition,
+          participantSearchParamCondition: searchParamsObject.condition,
+          allowUrlOverride: resolvedModes.developmentModeEnabled,
+        });
+
         let participantSession = await storageEngine.initializeParticipantSession(
           searchParamsObject,
           activeConfig,
           initialMetadata,
           participantId || urlParticipantId,
-          { modesDocument: resolvedModes, sequenceArray },
+          {
+            modesDocument: resolvedModes,
+            sequenceArray,
+            validateSequence: (sequence) => {
+              const assignedSequence = filterSequenceByCondition(sequence, admissionCondition);
+              prevalidatedRuntimeConfig = materializeParticipantConfig(
+                activeConfig,
+                assignedSequence.parameters || {},
+                assignedSequence,
+              );
+            },
+          },
         );
 
         if (!isCurrentStartup()) return;
@@ -685,7 +703,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           };
         }
         let participantConfig = activeConfig;
-        if (participantSession.participantConfigHash !== activeHash) {
+        const isArchivedConfig = participantSession.participantConfigHash !== activeHash;
+        if (isArchivedConfig) {
           participantConfig = getStoredParticipantConfig(
             await storageEngine.getAllConfigsFromHash([participantSession.participantConfigHash], canonicalStudyId),
             participantSession.participantConfigHash,
@@ -707,10 +726,18 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           && !Object.values(participantSession.answers).some((answer) => answer.endTime > 0));
         // Resolve participant-global templates only after loading the participant's persisted
         // sequence, while keeping the canonical config used for hashing unchanged.
-        const runtimeConfig = materializeParticipantConfig(
-          participantConfig,
-          filteredParticipantSequence.parameters || {},
-        );
+        const runtimeConfig = isArchivedConfig
+          ? materializeParticipantConfig(
+            participantConfig,
+            filteredParticipantSequence.parameters || {},
+            filteredParticipantSequence,
+            true,
+          )
+          : prevalidatedRuntimeConfig ?? materializeParticipantConfig(
+            participantConfig,
+            filteredParticipantSequence.parameters || {},
+            filteredParticipantSequence,
+          );
         // Templated paths in this participant's config are only resolved now, and
         // an older participant config may name other files. Scoring, visibility
         // rules and the first trial read study code synchronously, so wait for it.
@@ -825,6 +852,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       } catch (error) {
         if (!isCurrentStartup()) return;
         console.error('Error initializing user store routing:', error);
+        if (error instanceof ParticipantConfigValidationError) {
+          setActiveConfig((current) => current && ({ ...current, errors: [...(current.errors ?? []), error.issue] }));
+          return;
+        }
         if (
           error instanceof StageCapacityExceededError
           || error instanceof StageNoAvailableConditionsError
@@ -875,6 +906,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           const fallbackConfig = materializeParticipantConfig(
             activeConfig,
             fallbackSequence.parameters || {},
+            fallbackSequence,
           );
 
           const emptyStore = await studyStoreCreator(
@@ -900,6 +932,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           setStartupPhase('ready');
         } catch (fallbackError) {
           console.error('Error initializing fallback study store:', fallbackError);
+          if (fallbackError instanceof ParticipantConfigValidationError && isCurrentStartup()) {
+            setActiveConfig((current) => current && ({ ...current, errors: [...(current.errors ?? []), fallbackError.issue] }));
+            return;
+          }
           if (isCurrentStartup()) {
             setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');

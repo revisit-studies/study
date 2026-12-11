@@ -1494,12 +1494,30 @@
     },
     "Answer Feedback": {
       "type": "questionnaire",
+      "provideFeedback": true,
       "response": [
         {
           "id": "selections-title",
           "type": "textOnly",
-          "prompt": "# Alternative Selection Sets\n\nSelect one complete accepted set for each question. Selecting just part of a set or mixing the sets is incorrect.",
+          "prompt": "# Answer Feedback\n\nSelect one complete accepted set for each selection question. The slider accepts 60 exactly and marks values from 55 through 65 as almost correct.",
           "restartEnumeration": true
+        },
+        {
+          "id": "almost-correct-slider",
+          "type": "slider",
+          "prompt": "Estimate the value.",
+          "secondaryText": "The exact answer is 60; values from 55 through 65 are almost correct.",
+          "startingValue": 50,
+          "options": [
+            {
+              "label": "0",
+              "value": 0
+            },
+            {
+              "label": "100",
+              "value": 100
+            }
+          ]
         },
         {
           "id": "checkbox-set",
@@ -1739,6 +1757,20 @@
               "range": "The range measures spread, not a typical value."
             },
             "exhaustedText": "You used all {attemptsUsed} attempts. Review the accepted answers, then continue."
+          }
+        },
+        {
+          "id": "almost-correct-slider",
+          "answer": 60,
+          "acceptableLow": 55,
+          "acceptableHigh": 65,
+          "feedback": {
+            "correctText": "Your estimate is exactly right.",
+            "incorrectText": "Try an estimate closer to 60.",
+            "hints": [
+              "Try 60 for an exact answer.",
+              "Hint: values from 55 through 65 are almost correct."
+            ]
           }
         }
       ],

@@ -11,7 +11,7 @@ import { ParticipantData, ParticipantDataWithStatus } from '../types';
 import {
   countParticipantStatuses, getSequenceAssignmentStatus, statusConsumesCapacity,
 } from '../participantStatus';
-import { hash, isParticipantData } from './utils/storageEngineHelpers';
+import { hashConfig, isParticipantData } from './utils/storageEngineHelpers';
 import { shouldPreferCachedParticipantData } from './utils/participantDataRecovery';
 import { RevisitNotification } from '../../utils/notifications';
 import { getConditionParticipantCounts, parseConditionParam } from '../../utils/handleConditionLogic';
@@ -193,6 +193,7 @@ export type ParticipantSessionBootstrapData = {
   modesDocument: Record<REVISIT_MODE, boolean> & { stage?: StageData };
   // May still be loading: a returning participant never waits for it.
   sequenceArray: Sequence[] | Promise<Sequence[]>;
+  validateSequence?: (sequence: Sequence) => void;
 };
 
 export interface ConditionData {
@@ -1412,7 +1413,7 @@ export abstract class StorageEngine {
   async saveConfig(config: StudyConfig): Promise<boolean> {
     const { studyId } = this;
     if (!studyId) throw new Error('Study ID is not set');
-    const configHash = await hash(JSON.stringify(config));
+    const configHash = await hashConfig(config);
     // Fast path, taken on every participant load after the first one per
     // deploy. The active hash is written only after its config upload succeeds
     // (see activateConfig), so a match means the config is already stored and
@@ -1917,20 +1918,22 @@ export abstract class StorageEngine {
         }
       }
 
-      const participantConfigHash = await hash(JSON.stringify(config));
+      const participantConfigHash = await hashConfig(config);
       const parsedConditions = parseConditionParam(searchParams.condition);
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
-      let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
+      let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string } | undefined;
       try {
         sequence = await this._getSequence(conditions, {
           modes, stageData, sequenceArray, existingAssignment: existingReservation,
         }, config, participantConfigHash);
+        bootstrapData?.validateSequence?.(sequence.currentRow);
       } catch (error) {
-        // _getSequence writes the sequence assignment before it picks a row, so a
-        // later failure leaves an assignment that occupies a stage slot with no
-        // participant record for an admin to reject. Release it here, while the
-        // assignment lock is still held, so the slot stays recoverable.
-        await this.releaseInitialSequenceAssignment();
+        // _getSequence writes the sequence assignment before it picks a row, and
+        // validateSequence can reject the row after that. Either failure leaves an
+        // assignment that occupies a stage slot with no participant record for an
+        // admin to reject. Release it here, while the assignment lock is still
+        // held, so the slot stays recoverable.
+        await this.releaseInitialSequenceAssignment(sequence);
         throw error;
       }
       const { currentRow, creationIndex } = sequence;
