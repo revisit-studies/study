@@ -3,11 +3,11 @@
 
 ### Title of Research Study: Improving Evaluation of Decision-making Quality in Visual Analytics
 
-**Principal Investigator**: Abhraneel Sarma
+**Principal Investigator**: PI NAME
 
-**Co-Principal Investigator**: Prof. Alexander Lex
+**Co-Principal Investigator**: CO-PI NAME
 
-**Supported By**: This research is supported by the Institute of Human-Centered Computing, Graz University of Technology.
+**Supported By**: This research is supported by INSTITUTION.
 
 **Key Information about this research study**:
 The following is a short summary of this study to help you decide whether to be a part of this study. Information that is more detailed is explained later on in this form. The purpose of this study is to understand how people make decisions when presented with uncertain information. You will be asked to complete a survey. The survey will consist of a brief training, followed by the actual tasks. For each task, you will have to make a decision based on the graphs presented to you. We expect that participation will take approximately 8-9 mins.
@@ -50,8 +50,8 @@ We will keep the information we collect about you during this research study for
 You will receive a guaranteed $3 for your participation in this study.
 
 **Who can I talk to?**
-This research has been reviewed and approved by the Ethics Review Board of Graz University of Technology. If you have questions, concerns, or complaints, you can contact the Principal Investigator Abhraneel Sarma (asarma@tugraz.at) or the Co-Investigator Prof. ALexander Lex (alex@tugraz.at).
+This research has been reviewed and approved by the Ethics Review Board of INSTITUTION. If you have questions, concerns, or complaints, you can contact the Principal Investigator PI NAME (PI E-MAIL) or the Co-Investigator CO-PI NAME (CO-PI E-MAIL).
 
 ### GDPR Statement
 
-In accordance with the EU Regulation 2016/679 (General Data Protection Regulation), we would like to ensure transparency regarding handling your personal information. Graz University of Technology serves as the data controller, processing data in compliance with the GDPR. We collect demographics, and behavioral data based on explicit consent. Data is collected via Prolific; researchers access only pseudonymized IDs, not direct PII (names/emails). Upon completion of compensation, Prolific IDs are removed to create a fully anonymized dataset for analysis. Data is stored on secure university servers with access restricted to the research team. Participants retain the right to withdraw consent and request data erasure (Article 17) at any time prior to final anonymization by contacting Abhraneel Sarma (asarma@tugraz.at)
+In accordance with the EU Regulation 2016/679 (General Data Protection Regulation), we would like to ensure transparency regarding handling your personal information. INSTITUTION serves as the data controller, processing data in compliance with the GDPR. We collect demographics, and behavioral data based on explicit consent. Data is collected via Prolific; researchers access only pseudonymized IDs, not direct PII (names/emails). Upon completion of compensation, Prolific IDs are removed to create a fully anonymized dataset for analysis. Data is stored on secure university servers with access restricted to the research team. Participants retain the right to withdraw consent and request data erasure (Article 17) at any time prior to final anonymization by contacting PI NAME (PI E-MAIL)

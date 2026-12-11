@@ -13,6 +13,10 @@
         {
           "label": "Interaction and Exploration",
           "description": "Studies of interactive selection and chat-based analysis."
+        },
+        {
+          "label": "Factorial Designs",
+          "description": "Studies whose conditions, counterbalancing, and trials are generated from factors."
         }
       ]
     },
@@ -41,16 +45,16 @@
           "description": "Changing what participants see with dynamic and conditional blocks."
         },
         {
+          "label": "Factors",
+          "description": "Studies built with the factors configuration language, including its participant-level scheduling."
+        },
+        {
           "label": "Recording and Input Devices",
           "description": "Capturing screen recordings and input from devices like gamepads."
         },
         {
           "label": "Appearance",
           "description": "Theming and styling studies."
-        },
-        {
-          "label": "Factors",
-          "description": "Studies built with the factors configuration language, including its participant-level scheduling."
         }
       ]
     },
@@ -231,13 +235,13 @@
       "path": "demo-factors-html-stroop/config.json"
     },
     "demo-ffl-study": {
-      "tab": "Snippets",
-      "group": "Factors",
+      "tab": "Example Studies",
+      "group": "Factorial Designs",
       "path": "demo-ffl-study/config.json"
     },
     "demo-dsf-study": {
-      "tab": "Snippets",
-      "group": "Factors",
+      "tab": "Example Studies",
+      "group": "Factorial Designs",
       "path": "demo-dsf-study/config.json"
     },
     "demo-screen-recording": {
@@ -354,8 +358,8 @@
       "path": "demo-choropleth-map/config.json"
     },
     "incentives-corr": {
-      "tab": "Snippets",
-      "group": "Factors",
+      "tab": "Example Studies",
+      "group": "Factorial Designs",
       "path": "incentives-corr/config.json"
     },
     "example-llm-chatbot": {

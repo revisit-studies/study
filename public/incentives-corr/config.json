@@ -4,16 +4,17 @@
     "title": "Correlation Judgements using Visualization",
     "version": "pilot",
     "authors": [
-      "Abhraneel Sarma"
+      "NAME"
     ],
     "date": "2026-02-08",
-    "description": "A correlation judgement study. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
+    "description": "A factors-based correlation judgement study with a 2×2 between-subjects design (incentive × chart type) and 65 test trials that cross base correlations with correlation differences, shown in Latin-square order. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
     "organizations": [
-      "Graz University of Technology"
-    ]
+      "INSTITUTION"
+    ],
+    "thumbnail": "incentives-corr/assets/thumbnail.png"
   },
   "uiConfig": {
-    "contactEmail": "asarma@tugraz.at",
+    "contactEmail": "E-MAIL",
     "helpTextPath": "incentives-corr/assets/help.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
@@ -21,8 +22,8 @@
     "withSidebar": false,
     "urlParticipantIdParam": "PROLIFIC_PID",
     "participantNameField": "introduction.prolificId",
-    "studyEndMsg": "Thank you for completing the study! Please wait while we automatically redirect you to Prolific. Or you can click on this [link](https://app.prolific.com/submissions/complete?cc=C1PEMLO4)",
-    "studyEndAutoRedirectURL": "https://app.prolific.com/submissions/complete?cc=C1PEMLO4",
+    "studyEndMsg": "Thank you for completing the study! Please wait while we automatically redirect you to Prolific. Or you can click on this [link](https://app.prolific.com/submissions/complete?cc=COMPLETION-CODE)",
+    "studyEndAutoRedirectURL": "https://app.prolific.com/submissions/complete?cc=COMPLETION-CODE",
     "studyEndAutoRedirectDelay": 10000
   },
   "factors": {
