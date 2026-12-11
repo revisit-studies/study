@@ -14,17 +14,13 @@
     "thumbnail": "incentives-corr/assets/thumbnail.png"
   },
   "uiConfig": {
-    "contactEmail": "E-MAIL",
+    "contactEmail": "contact@revisit.dev",
     "helpTextPath": "incentives-corr/assets/help.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
-    "urlParticipantIdParam": "PROLIFIC_PID",
-    "participantNameField": "introduction.prolificId",
-    "studyEndMsg": "Thank you for completing the study! Please wait while we automatically redirect you to Prolific. Or you can click on this [link](https://app.prolific.com/submissions/complete?cc=COMPLETION-CODE)",
-    "studyEndAutoRedirectURL": "https://app.prolific.com/submissions/complete?cc=COMPLETION-CODE",
-    "studyEndAutoRedirectDelay": 10000
+    "studyEndMsg": "Thank you for trying the correlation judgements demo."
   },
   "factors": {
     "incentive": [
@@ -150,17 +146,7 @@
     "introduction": {
       "type": "markdown",
       "path": "incentives-corr/assets/00-intro-{{incentive}}.md",
-      "response": [
-        {
-          "id": "prolificId",
-          "prompt": "Prolific ID:",
-          "required": false,
-          "location": "belowStimulus",
-          "type": "shortText",
-          "paramCapture": "PROLIFIC_PID",
-          "placeholder": "Prolific ID"
-        }
-      ]
+      "response": []
     },
     "consent": {
       "type": "markdown",
@@ -170,7 +156,7 @@
       "response": [
         {
           "id": "consentApproval",
-          "prompt": "By clicking on 'Yes' below, you indicate that you have understood the Information Sheet and agree to participate in this study.",
+          "prompt": "Would you like to continue with the demo?",
           "type": "radio",
           "requiredValue": "Yes",
           "options": [
