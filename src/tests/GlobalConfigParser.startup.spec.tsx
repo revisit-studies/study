@@ -12,6 +12,8 @@ import { initializeStorageEngine, selectStudyStorageEngine } from '../storage/in
 import { parseGlobalConfig } from '../parser/parser';
 import { getStudyConfig } from '../utils/fetchConfig';
 import { getStaticAssetByPath } from '../utils/getStaticAsset';
+import type * as StaticAssetModule from '../utils/getStaticAsset';
+import { hash } from '../storage/engines/utils/storageEngineHelpers';
 import { encryptIndex } from '../utils/encryptDecryptIndex';
 import {
   makeGlobalConfig, makeStorageEngine, makeStoredAnswer, makeStudyConfig,
@@ -41,7 +43,11 @@ vi.mock('../utils/fetchConfig', () => ({
   fetchStudyConfigs: vi.fn(),
   resolveConfigKey: (id: string) => (id === 'test-study' ? id : null),
 }));
-vi.mock('../utils/getStaticAsset', () => ({ getStaticAssetByPath: vi.fn(), getJsonAssetByPath: vi.fn() }));
+vi.mock('../utils/getStaticAsset', async (importOriginal) => ({
+  ...await importOriginal<typeof StaticAssetModule>(),
+  getStaticAssetByPath: vi.fn(),
+  getJsonAssetByPath: vi.fn(),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -104,47 +110,116 @@ describe('config-first study startup', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  test('renders a static first stimulus while keeping participant interaction and setup blocked', async () => {
-    const connection = deferred<ReturnType<typeof makeStorageEngine>>();
-    const selection = deferred<ReturnType<typeof makeStorageEngine>>();
-    const initialization = deferred<void>();
-    const engine = makeStorageEngine({
-      initializeStudyDb: vi.fn(() => initialization.promise),
-    });
-    vi.mocked(initializeStorageEngine).mockReturnValue(connection.promise);
-    vi.mocked(selectStudyStorageEngine).mockReturnValue(selection.promise);
-    vi.mocked(getStudyConfig).mockResolvedValue({
-      ...config,
-      components: {
-        intro: {
-          type: 'markdown',
-          path: 'intro.md',
-          instruction: 'Sidebar instructions',
-          response: [{
-            id: 'choice', type: 'buttons', prompt: 'Choose', options: [{ label: 'Alpha', value: 'a', key: 'a' }],
-          }],
-        },
+  type ParticipantSession = Awaited<ReturnType<ReturnType<typeof makeStorageEngine>['initializeParticipantSession']>>;
+  const plainConfig: ParsedConfig<StudyConfig> = {
+    ...config,
+    components: { intro: { type: 'markdown', path: 'intro.md', response: [] } },
+  };
+  // A session on the active config, so its first step can be the preview's.
+  async function participantSession(overrides: Partial<ParticipantSession> = {}): Promise<ParticipantSession> {
+    return {
+      participantId: 'p1',
+      participantConfigHash: await hash(JSON.stringify(plainConfig)),
+      sequence,
+      metadata: {
+        language: 'en', userAgent: 'test', resolution: {}, ip: '',
       },
+      answers: {},
+      searchParams: {},
+      rejected: false,
+      participantTags: [],
+      stage: 'test',
+      createdTime: 0,
+      participantIndex: 0,
+      ...overrides,
+    };
+  }
+  function startupEngine(storedParticipantId?: string) {
+    const database = deferred<void>();
+    const participant = deferred<ParticipantSession>();
+    const completion = deferred<boolean>();
+    const engine = makeStorageEngine({
+      initializeStudyDb: vi.fn(() => database.promise),
+      peekCurrentParticipantId: vi.fn().mockResolvedValue(storedParticipantId),
+      saveConfig: vi.fn().mockResolvedValue(undefined),
+      getOrCreateSequenceArray: vi.fn().mockResolvedValue([sequence]),
+      initializeParticipantSession: vi.fn(() => participant.promise),
+      getAllConfigsFromHash: vi.fn().mockResolvedValue({ saved: plainConfig }),
+      getParticipantCompletionStatus: vi.fn(() => completion.promise),
     });
+    vi.mocked(getStudyConfig).mockResolvedValue(plainConfig);
+    vi.mocked(initializeStorageEngine).mockResolvedValue(engine);
+    vi.mocked(selectStudyStorageEngine).mockResolvedValue(engine);
+    return {
+      engine, database, participant, completion,
+    };
+  }
+
+  test('shows a new participant the static first step once modes load, then hands off without reloading it', async () => {
+    const {
+      engine, database, participant, completion,
+    } = startupEngine();
     const view = mountStudy();
 
-    await waitFor(() => expect(view.container.querySelector('.mantine-AppShell-root')).not.toBeNull());
-    await waitFor(() => expect(view.getByText('First stimulus')).toBeDefined());
+    await waitFor(() => expect(engine.initializeStudyDb).toHaveBeenCalled());
+    await waitFor(() => expect(getStaticAssetByPath).toHaveBeenCalledWith('/intro.md'));
+    expect(view.queryByText('First stimulus')).toBeNull();
+
+    await act(async () => database.resolve());
+    expect(await view.findByText('First stimulus')).toBeDefined();
     expect(view.getByText('Preparing your study…')).toBeDefined();
+    expect(view.getByRole('button', { name: 'Next (loading)', hidden: true })).toBeDefined();
+    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
     expect(performance.getEntriesByName('revisit:static-preview-ready', 'mark').length).toBeGreaterThan(0);
     expect(performance.getEntriesByName('revisit:ready', 'mark')).toHaveLength(0);
-    expect(view.queryByText('Sidebar instructions')).toBeNull();
-    expect(view.queryByRole('radio', { hidden: true })).toBeNull();
-    expect(getStaticAssetByPath).toHaveBeenCalledWith('/intro.md');
+
+    // The live trial reuses the preview's text instead of waiting for a second request.
+    vi.mocked(getStaticAssetByPath).mockImplementation(() => new Promise(() => {}));
+    await act(async () => participant.resolve(await participantSession()));
+    await act(async () => completion.resolve(false));
+    await waitFor(() => expect(view.queryByTestId('study-loading-barrier')).toBeNull());
+    expect(view.getByRole('heading', { name: 'First stimulus' })).toBeDefined();
+  });
+
+  test('shows the sidebar and the development study browser with the preview', async () => {
+    const { engine, database } = startupEngine();
+    vi.mocked(engine.getModes).mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: true, dataCollectionEnabled: true });
+    const view = mountStudy();
+
+    await waitFor(() => expect(view.container.querySelector('.sidebar')).not.toBeNull());
+    expect(view.queryByTestId('app-aside')).toBeNull();
+    await act(async () => database.resolve());
+    expect(await view.findByText('First stimulus')).toBeDefined();
+    expect(view.getByTestId('app-aside')).toBeDefined();
+    expect(view.container.querySelector('.sidebar')).not.toBeNull();
+  });
+
+  test('waits for a returning participant\'s session before showing the first step', async () => {
+    const { engine, database, participant } = startupEngine('p1');
+    const view = mountStudy();
+
+    await act(async () => database.resolve());
+    await waitFor(() => expect(engine.initializeParticipantSession).toHaveBeenCalled());
+    expect(view.queryByText('First stimulus')).toBeNull();
+    expect(view.queryByText('Preparing your study…')).toBeNull();
+
+    await act(async () => participant.resolve(await participantSession()));
+    expect(await view.findByText('First stimulus')).toBeDefined();
     expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
-    expect(engine.initializeStudyDb).not.toHaveBeenCalled();
-    await act(async () => connection.resolve(engine));
-    await waitFor(() => expect(selectStudyStorageEngine).toHaveBeenCalled());
-    expect(engine.initializeStudyDb).not.toHaveBeenCalled();
-    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
-    await act(async () => selection.resolve(engine));
-    await waitFor(() => expect(engine.initializeStudyDb).toHaveBeenCalledTimes(1));
-    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
+  });
+
+  test('withdraws the preview when the participant\'s session resumes past the first step', async () => {
+    const { database, participant } = startupEngine();
+    const view = mountStudy();
+
+    await act(async () => database.resolve());
+    expect(await view.findByText('First stimulus')).toBeDefined();
+    await act(async () => participant.resolve(await participantSession({
+      answers: { intro_0: makeStoredAnswer({ identifier: 'intro_0', componentName: 'intro', endTime: 10 }) },
+    })));
+    await waitFor(() => expect(view.queryByText('First stimulus')).toBeNull());
+    expect(view.queryByText('Preparing your study…')).toBeNull();
+    expect(view.getByTestId('study-loading-barrier')).toBeDefined();
   });
 
   test.each(['!', `${encryptIndex(0)}/!`, `${encryptIndex(0)}/${encryptIndex(-1)}`])('rejects malformed route %s before mounting layout hooks', async (route) => {

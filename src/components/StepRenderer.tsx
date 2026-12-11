@@ -1,15 +1,16 @@
 import {
-  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Box, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
   useCallback, useEffect, useMemo, useRef,
   useState,
 } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 import debounce from 'lodash.debounce';
 import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-react';
-import { useStartupInteractionBlocked } from './StartupContext';
+import { useStartupInteractionBlocked, useStartupPreviewAllowed } from './StartupContext';
+import { StaticStudyPreview, type StartupPreview } from './StaticStudyPreview';
 import { GlobalStoreHistory } from './interface/GlobalStoreHistory';
 import { AppAside } from './interface/AppAside';
 import { AppHeader } from './interface/AppHeader';
@@ -24,7 +25,7 @@ import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWin
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
-import { useCurrentComponent } from '../routes/utils';
+import { useCurrentComponent, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
@@ -50,7 +51,14 @@ function RecordingBlockGuards() {
   return null;
 }
 
-export function StepRenderer({ startupPreview }: { startupPreview?: ReactNode } = {}) {
+export function StepRenderer({
+  startupPreview,
+  onStartupPreviewReady,
+}: {
+  /** The static first step to show while startup finishes. */
+  startupPreview?: StartupPreview;
+  onStartupPreviewReady?: (ready: boolean) => void;
+} = {}) {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
   const dispatch = useStoreDispatch();
   const { toggleStudyBrowser, setAlertModal } = useStoreActions();
@@ -61,8 +69,16 @@ export function StepRenderer({ startupPreview }: { startupPreview?: ReactNode } 
   const studyConfig = useStudyConfig();
   const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
+  const startupPreviewAllowed = useStartupPreviewAllowed();
+  const currentStep = useCurrentStep();
+  // The preview stands in for the first step only, and only once it is known to be this participant's.
+  const startupPreviewStep = startupInteractionBlocked && currentStep === 0 ? startupPreview : undefined;
+  const shownStartupPreview = startupPreviewAllowed ? startupPreviewStep : undefined;
 
-  const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
+  const componentConfig = useMemo(
+    () => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || shownStartupPreview?.component || {}, studyConfig),
+    [currentComponent, shownStartupPreview, studyConfig],
+  );
 
   const windowEventDebounceTime = useMemo(() => componentConfig.windowEventDebounceTime ?? studyConfig.uiConfig.windowEventDebounceTime ?? 100, [componentConfig, studyConfig]);
 
@@ -435,6 +451,16 @@ export function StepRenderer({ startupPreview }: { startupPreview?: ReactNode } 
                 </div>
               </header>
               <TrialProvenanceBoundary>
+                {startupInteractionBlocked && sidebarOpen && (
+                  // Hold the sidebar's place until the live sidebar renders.
+                  <Box
+                    className="sidebar"
+                    bg="light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))"
+                    style={{ marginTop: showTitleBar ? 70 : 0, position: 'relative', zIndex: 0 }}
+                    w={sidebarWidth}
+                    miw={sidebarWidth}
+                  />
+                )}
                 {!startupInteractionBlocked && !isScreenShareBlocked && (
                 <AppNavBar
                   width={sidebarWidth}
@@ -473,7 +499,14 @@ export function StepRenderer({ startupPreview }: { startupPreview?: ReactNode } 
                       minWidth: 0,
                     }}
                   >
-                    {startupInteractionBlocked && startupPreview}
+                    {startupPreviewStep && onStartupPreviewReady && (
+                      <StaticStudyPreview
+                        preview={startupPreviewStep}
+                        uiConfig={studyConfig.uiConfig}
+                        visible={!!shownStartupPreview}
+                        onReady={onStartupPreviewReady}
+                      />
+                    )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
                     {!startupInteractionBlocked && !isScreenShareBlocked && (
                       // Keep the live trial and its response history mounted during microphone recovery.

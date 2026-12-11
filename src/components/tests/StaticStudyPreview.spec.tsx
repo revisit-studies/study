@@ -2,37 +2,47 @@ import { MantineProvider } from '@mantine/core';
 import {
   act, cleanup, fireEvent, render, waitFor,
 } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
 import {
-  afterEach, beforeEach, expect, test, vi,
+  afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
-import { StaticStudyPreview } from '../StaticStudyPreview';
+import { StaticStudyPreview, getStartupPreview, type StartupPreview } from '../StaticStudyPreview';
 import { makeStudyConfig } from '../../tests/utils';
-import { getStaticAssetByPath } from '../../utils/getStaticAsset';
-import { encryptIndex } from '../../utils/encryptDecryptIndex';
+import * as staticAsset from '../../utils/getStaticAsset';
 import type { StudyConfig } from '../../parser/types';
 
-vi.mock('../../utils/getStaticAsset', () => ({ getStaticAssetByPath: vi.fn() }));
+const { getStaticAssetByPath, peekStartupAsset } = staticAsset;
 
-function config() {
-  return makeStudyConfig({
-    components: { intro: { type: 'markdown', path: 'intro.md', response: [] } },
-    sequence: { order: 'fixed', components: ['intro'] },
-  });
+vi.mock('../../utils/getStaticAsset', async (importOriginal) => ({
+  ...await importOriginal<typeof staticAsset>(),
+  getStaticAssetByPath: vi.fn(),
+}));
+
+function config(overrides: Partial<StudyConfig> = {}): StudyConfig {
+  return {
+    ...makeStudyConfig({
+      components: { intro: { type: 'markdown', path: 'intro.md', response: [] } },
+      sequence: { order: 'fixed', components: ['intro'] },
+    }),
+    ...overrides,
+  };
 }
 
-function mount(studyConfig = config(), route = '/') {
+function mount(preview: StartupPreview, visible = true, studyConfig = config()) {
   const onReady = vi.fn();
+  const props = {
+    preview, uiConfig: studyConfig.uiConfig, onReady,
+  };
   const view = render(
     <MantineProvider>
-      <MemoryRouter initialEntries={[route]}>
-        <Routes>
-          <Route path="/:index?/:funcIndex?" element={<StaticStudyPreview config={studyConfig} onReady={onReady} />} />
-        </Routes>
-      </MemoryRouter>
+      <StaticStudyPreview {...props} visible={visible} />
     </MantineProvider>,
   );
-  return { ...view, onReady };
+  const show = () => view.rerender(
+    <MantineProvider>
+      <StaticStudyPreview {...props} visible />
+    </MantineProvider>,
+  );
+  return { ...view, onReady, show };
 }
 
 beforeEach(() => {
@@ -47,64 +57,111 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('loads the static first page without a participant store and clears readiness on unmount', async () => {
-  const view = mount();
-  expect(await view.findByRole('heading', { name: 'Welcome' })).toBeDefined();
-  expect(getStaticAssetByPath).toHaveBeenCalledWith('/intro.md');
-  await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
-  view.unmount();
-  expect(view.onReady).toHaveBeenLastCalledWith(false);
-});
-
-test('previews a fixed prefix even when later blocks are randomized', async () => {
-  const view = mount({
-    ...config(),
-    sequence: {
-      order: 'fixed',
-      components: [{ order: 'fixed', components: ['intro'] }, { order: 'random', components: ['intro'] }],
-    },
+describe('getStartupPreview', () => {
+  test('selects a static first step, including the fixed prefix of a randomized study', () => {
+    expect(getStartupPreview(config())?.name).toBe('intro');
+    expect(getStartupPreview(config({
+      sequence: {
+        order: 'fixed',
+        components: [{ order: 'fixed', components: ['intro'] }, { order: 'random', components: ['intro'] }],
+      },
+    }))?.name).toBe('intro');
   });
-  expect(await view.findByRole('heading', { name: 'Welcome' })).toBeDefined();
-  await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
-});
 
-test('previews shared static content for recruitment URLs too', async () => {
-  const view = mount({
-    ...config(), uiConfig: { ...config().uiConfig, urlParticipantIdParam: 'PROLIFIC_PID' },
-  }, '/?PROLIFIC_PID=participant');
-  expect(await view.findByRole('heading', { name: 'Welcome' })).toBeDefined();
-  await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
-});
-
-test.each([
-  ['randomized start', () => ({ ...config(), sequence: { order: 'random' as const, components: ['intro'] } }), '/'],
-  ['conditional start', () => ({ ...config(), sequence: { order: 'fixed' as const, conditional: true, components: ['intro'] } }), '/'],
-  ['templated path', () => ({ ...config(), components: { intro: { type: 'markdown' as const, path: '{{file}}.md', response: [] } } }), '/'],
-  ['later task', config, `/${encryptIndex(1)}`],
-  ['saved participant', config, '/?participantId=saved'],
-] as const)('does not request a preview for a %s', async (_name, createConfig, route) => {
-  let view!: ReturnType<typeof mount>;
-  await act(async () => { view = mount(createConfig() as StudyConfig, route); });
-  expect(getStaticAssetByPath).not.toHaveBeenCalled();
-  expect(view.queryByRole('heading')).toBeNull();
-  expect(view.onReady).toHaveBeenLastCalledWith(false);
-});
-
-test.each([undefined, '# Hello {{participant}}'])('keeps the loading fallback for missing or participant-dependent text', async (text) => {
-  vi.mocked(getStaticAssetByPath).mockResolvedValue(text);
-  let view!: ReturnType<typeof mount>;
-  await act(async () => { view = mount(); });
-  expect(getStaticAssetByPath).toHaveBeenCalled();
-  expect(view.queryByRole('heading')).toBeNull();
-  expect(view.onReady).toHaveBeenLastCalledWith(false);
-});
-
-test('reveals an image only after its load event', async () => {
-  const view = mount({
-    ...config(), components: { intro: { type: 'image', path: 'intro.png', response: [] } },
+  test.each([
+    ['randomized start', { sequence: { order: 'random', components: ['intro'] } }],
+    ['conditional start', { sequence: { order: 'fixed', conditional: true, components: ['intro'] } }],
+    ['templated path', { components: { intro: { type: 'markdown', path: '{{file}}.md', response: [] } } }],
+    ['response', { components: { intro: { type: 'markdown', path: 'intro.md', response: [{ id: 'q', prompt: 'Q', type: 'shortText' }] } } }],
+    ['instruction', {
+      components: {
+        intro: {
+          type: 'markdown', path: 'intro.md', response: [], instruction: 'Read this',
+        },
+      },
+    }],
+    ['sidebar Next button', {
+      components: {
+        intro: {
+          type: 'markdown', path: 'intro.md', response: [], nextButtonLocation: 'sidebar',
+        },
+      },
+    }],
+    ['react component', { components: { intro: { type: 'react-component', path: 'intro.tsx', response: [] } } }],
+  ] as const)('does not preview a %s', (_name, overrides) => {
+    expect(getStartupPreview(config(overrides as unknown as Partial<StudyConfig>))).toBeNull();
   });
-  expect(view.onReady).toHaveBeenLastCalledWith(false);
-  fireEvent.load(view.getByRole('img'));
-  await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
-  expect(getStaticAssetByPath).not.toHaveBeenCalled();
+
+  test.each(['recordScreen', 'recordAudio', 'recordWebcam'] as const)('does not preview a step behind the %s gate', (setting) => {
+    const base = config();
+    expect(getStartupPreview({ ...base, uiConfig: { ...base.uiConfig, [setting]: true } })).toBeNull();
+    expect(getStartupPreview(config({
+      components: {
+        intro: {
+          type: 'markdown', path: 'intro.md', response: [], [setting]: true,
+        },
+      },
+    }))).toBeNull();
+  });
+
+  test('does not preview a step some between-subjects groups never see', () => {
+    const betweenSubjects = config({
+      factors: { treatment: ['a', 'b'] },
+      betweenSubjects: ['treatment'],
+      components: {
+        introA: {
+          type: 'markdown', path: 'a.md', response: [], parameters: { treatment: 'a' },
+        },
+        introB: {
+          type: 'markdown', path: 'b.md', response: [], parameters: { treatment: 'b' },
+        },
+        shared: { type: 'markdown', path: 'shared.md', response: [] },
+      },
+      sequence: { order: 'fixed', components: ['introA', 'introB', 'shared'] },
+    });
+    expect(getStartupPreview(betweenSubjects)).toBeNull();
+    expect(getStartupPreview({
+      ...betweenSubjects,
+      sequence: { order: 'fixed', components: ['shared', 'introA', 'introB'] },
+    })?.name).toBe('shared');
+  });
+});
+
+describe('StaticStudyPreview', () => {
+  const markdown = () => getStartupPreview(config())!;
+
+  test('loads while hidden, then shows the stimulus and a loading Next button once visible', async () => {
+    const view = mount(markdown(), false);
+    await waitFor(() => expect(getStaticAssetByPath).toHaveBeenCalledWith('/intro.md'));
+    expect(view.queryByRole('heading', { name: 'Welcome' })).toBeNull();
+    expect(view.onReady).toHaveBeenLastCalledWith(false);
+
+    view.show();
+    expect(await view.findByRole('heading', { name: 'Welcome' })).toBeDefined();
+    expect(view.container.querySelector('#intro.stimulus.markdown')).not.toBeNull();
+    const next = view.getByRole('button', { name: 'Next (loading)' });
+    expect(next.hasAttribute('disabled') || next.getAttribute('data-loading') !== null).toBe(true);
+    await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
+    expect(peekStartupAsset('/intro.md')).toBe('# Welcome');
+
+    view.unmount();
+    expect(view.onReady).toHaveBeenLastCalledWith(false);
+  });
+
+  test.each([undefined, '# Hello {{participant}}'])('stays hidden for missing or participant-dependent text', async (text) => {
+    vi.mocked(getStaticAssetByPath).mockResolvedValue(text);
+    let view!: ReturnType<typeof mount>;
+    await act(async () => { view = mount(markdown()); });
+    expect(view.queryByRole('heading')).toBeNull();
+    expect(view.onReady).toHaveBeenLastCalledWith(false);
+  });
+
+  test('reveals an image only after its load event', async () => {
+    const imageConfig = config({ components: { intro: { type: 'image', path: 'intro.png', response: [] } } });
+    const view = mount(getStartupPreview(imageConfig)!, true, imageConfig);
+    expect(view.onReady).toHaveBeenLastCalledWith(false);
+    fireEvent.load(view.getByRole('img', { hidden: true }));
+    await waitFor(() => expect(view.onReady).toHaveBeenLastCalledWith(true));
+    expect(getStaticAssetByPath).not.toHaveBeenCalled();
+  });
 });

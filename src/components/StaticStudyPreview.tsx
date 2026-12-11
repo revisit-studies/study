@@ -1,52 +1,115 @@
-import { useEffect } from 'react';
-import { Box, Image } from '@mantine/core';
-import { useParams, useSearchParams } from 'react-router';
-import type { StudyConfig } from '../parser/types';
+import { useCallback, useEffect } from 'react';
+import {
+  Box, Button, Group, Image,
+} from '@mantine/core';
+import type { ImageComponent, MarkdownComponent, StudyConfig } from '../parser/types';
 import { isDynamicBlock, isFactorBlock } from '../parser/utils';
 import { getComponent } from '../utils/handleComponentInheritance';
-import { getStaticAssetByPath } from '../utils/getStaticAsset';
+import { isComponentInAllBetweenSubjectsAssignments } from '../utils/handleRandomSequences';
+import { getStaticAssetByPath, rememberStartupAsset } from '../utils/getStaticAsset';
 import { PREFIX } from '../utils/Prefix';
-import { parseStepIndex } from '../utils/encryptDecryptIndex';
 import { getComponentContainerStyle } from '../utils/componentStyle';
+import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { useAsyncResource } from '../store/hooks/useAsyncResource';
 import { useAssetLoadStatus } from '../store/hooks/useAssetStatus';
 import { ReactMarkdownWrapper } from './ReactMarkdownWrapper';
+import classes from './response/css/ButtonsInput.module.css';
 
-function getFirstStaticStep(sequence: StudyConfig['sequence']): string | undefined {
+export type StartupPreview = { name: string; component: MarkdownComponent | ImageComponent };
+
+const nextButtonJustify = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
+
+function getFirstFixedStep(sequence: StudyConfig['sequence']): string | undefined {
   if (isDynamicBlock(sequence) || isFactorBlock(sequence) || sequence.order !== 'fixed'
     || sequence.conditional || sequence.numSamples !== undefined || sequence.skip || sequence.interruptions?.length) {
     return undefined;
   }
   const first = sequence.components[0];
-  return typeof first === 'string' ? first : first && getFirstStaticStep(first);
+  return typeof first === 'string' ? first : first && getFirstFixedStep(first);
 }
 
-export function StaticStudyPreview({ config, onReady }: { config: StudyConfig; onReady: (ready: boolean) => void }) {
-  const { index, funcIndex } = useParams();
-  const [search] = useSearchParams();
-  const first = getFirstStaticStep(config.sequence);
-  const component = typeof first === 'string' && (index === undefined || parseStepIndex(index) === 0) && funcIndex === undefined
-    && !search.has('participantId')
-    ? getComponent(first, config) : null;
-  const preview = component && (component.type === 'markdown' || component.type === 'image')
-    && !JSON.stringify(component).includes('{{') ? component : null;
-  const url = preview ? (preview.path.startsWith('http') ? preview.path : `${PREFIX}${preview.path}`) : undefined;
-  const markdown = useAsyncResource(preview?.type === 'markdown' ? url : undefined, getStaticAssetByPath);
-  const image = useAssetLoadStatus(url);
+/**
+ * The first step every new participant of this config sees, when it is a static page that
+ * can be shown before startup finishes: plain Markdown or an image with no responses,
+ * instructions, templates, or recording requirements.
+ */
+export function getStartupPreview(config: StudyConfig): StartupPreview | null {
+  const name = getFirstFixedStep(config.sequence);
+  const component = name ? getComponent(name, config) : null;
+  if (!name || !component || (component.type !== 'markdown' && component.type !== 'image')) return null;
+  const { uiConfig } = config;
+  const hasRecording = (component.recordScreen ?? uiConfig.recordScreen)
+    || (component.recordAudio ?? uiConfig.recordAudio)
+    || (component.recordWebcam ?? uiConfig.recordWebcam);
+  const eligible = !hasRecording
+    && (component.response ?? []).length === 0
+    && !component.instruction
+    && !component.previousButton
+    && !component.hideNextButton
+    && (component.nextButtonLocation ?? uiConfig.nextButtonLocation ?? 'belowStimulus') === 'belowStimulus'
+    && !JSON.stringify(component).includes('{{')
+    && isComponentInAllBetweenSubjectsAssignments(name, config);
+  return eligible ? { name, component } : null;
+}
+
+/**
+ * Loads the startup preview while the participant's session starts, and shows it once
+ * `visible`. The Next button is a disabled placeholder in the live button's position.
+ */
+export function StaticStudyPreview({
+  preview, uiConfig, visible, onReady,
+}: {
+  preview: StartupPreview;
+  uiConfig: StudyConfig['uiConfig'];
+  visible: boolean;
+  onReady: (ready: boolean) => void;
+}) {
+  const { component, name } = preview;
+  const url = component.path.startsWith('http') ? component.path : `${PREFIX}${component.path}`;
+  const loadMarkdown = useCallback(async (path: string) => {
+    const text = await getStaticAssetByPath(path);
+    if (text !== undefined) rememberStartupAsset(path, text);
+    return text;
+  }, []);
+  const markdown = useAsyncResource(component.type === 'markdown' ? url : undefined, loadMarkdown);
+  const image = useAssetLoadStatus(component.type === 'image' ? url : undefined);
+  // Templated text depends on the participant, so only plain text is previewed.
   const plainMarkdown = markdown.status === 'success' && !markdown.value?.includes('{{');
-  const ready = preview?.type === 'image' ? image.status === 'ready' : plainMarkdown;
+  const ready = visible && (component.type === 'image' ? image.status === 'ready' : plainMarkdown);
+  useFetchStylesheet(visible ? component.stylesheetPath : undefined);
 
   useEffect(() => {
     onReady(ready);
     return () => onReady(false);
   }, [onReady, ready]);
 
-  if (!preview || (preview.type === 'markdown' && !plainMarkdown)) return null;
+  const containerStyle = getComponentContainerStyle(component.type, component.style);
+  const alignment = component.nextButtonAlignment ?? uiConfig.nextButtonAlignment ?? 'right';
+  const label = component.nextButtonText ?? uiConfig.nextButtonText ?? 'Next';
+
+  // Only an image renders while hidden, since it must be in the page to load.
+  if (!ready && component.type !== 'image') return null;
   return (
-    <Box className={`stimulus ${preview.type}`} style={getComponentContainerStyle(preview.type, preview.style)}>
-      {preview.type === 'image'
-        ? <Image key={url} mx="auto" src={url} onLoad={image.onReady} onError={image.onError} />
-        : <ReactMarkdownWrapper text={markdown.value ?? ''} />}
-    </Box>
+    <div hidden={!ready} style={{ display: ready ? 'contents' : 'none' }}>
+      <Box id={name} className={`stimulus ${component.type}`} style={containerStyle}>
+        {component.type === 'image'
+          ? <Image key={url} mx="auto" src={url} onLoad={image.onReady} onError={image.onError} />
+          : <ReactMarkdownWrapper text={markdown.value ?? ''} />}
+      </Box>
+      {ready && (
+        <Group
+          className="responseBlock-actions"
+          data-alignment={alignment}
+          justify={nextButtonJustify[alignment]}
+          gap="xs"
+          mt="sm"
+          style={{ width: containerStyle.width, maxWidth: containerStyle.maxWidth }}
+        >
+          <Button className={classes.nextButton} fw={700} loading aria-label={`${label} (loading)`}>
+            {label}
+          </Button>
+        </Group>
+      )}
+    </div>
   );
 }

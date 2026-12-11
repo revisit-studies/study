@@ -15,6 +15,18 @@ export async function getStaticAssetByPath(path: string) {
   return text;
 }
 
+// The startup preview's text, so the live trial can render it without a second
+// request when it takes over the page.
+let startupAsset: { path: string; text: string } | undefined;
+
+export function rememberStartupAsset(path: string, text: string) {
+  startupAsset = { path, text };
+}
+
+export function peekStartupAsset(path: string) {
+  return startupAsset?.path === path ? startupAsset.text : undefined;
+}
+
 export async function getJsonAssetByPath(path: string) {
   const res = await fetch(path.startsWith('http') ? path : `${PREFIX}${path}`);
   if (!res.ok) return undefined;
