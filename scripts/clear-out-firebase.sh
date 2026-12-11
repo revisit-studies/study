@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-# wait -n and empty arrays under set -u need bash 4.3+; macOS ships bash 3.2.
-if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
-  printf 'error: bash 4.3 or newer is required (found %s). On macOS: brew install bash\n' "$BASH_VERSION" >&2
+# Empty arrays under set -u need bash 4.4+ (wait -n and namerefs need 4.3);
+# macOS ships bash 3.2.
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
+  printf 'error: bash 4.4 or newer is required (found %s). On macOS: brew install bash\n' "$BASH_VERSION" >&2
   exit 1
 fi
 
@@ -64,7 +65,8 @@ Options:
   --no-discover-firestore   Only delete derived and explicitly supplied Firestore collection names.
   --discover-storage        Discover matching top-level storage prefixes in both modes. Default.
   --no-discover-storage     Only delete derived storage prefixes.
-  --include-snapshots        Also delete snapshot Firestore collections and storage prefixes.
+  --include-snapshots        Also delete snapshots: their Firestore collections and storage
+                             prefixes, and each study's "snapshots" index document.
   --storage-backend BACKEND  gcloud, or none to skip storage. Default: gcloud
   --jobs N                   Maximum parallel deletes per phase. Default: 4.
   --execute                  Perform deletes after listing them and asking for confirmation.
@@ -76,8 +78,10 @@ Examples:
   scripts/clear-out-firebase.sh --execute
 
 Notes:
-  Firestore cleanup uses firebase firestore:delete.
-  Dry runs perform read-only discovery and require access to the target resources.
+  Firestore cleanup uses firebase firestore:delete. Without --include-snapshots, a
+  study collection that holds a "snapshots" index keeps that document; its other
+  documents are deleted, so preserved snapshots stay listed in the app.
+  Planning reads Firestore and the bucket with your gcloud login in both modes.
   Storage cleanup uses gcloud because Firebase CLI does not provide the same
   recursive object cleanup command for Firebase Storage.
 EOF
@@ -220,10 +224,16 @@ load_studies_from_global_config() {
 const fs = require("fs");
 const path = process.argv[1];
 const config = JSON.parse(fs.readFileSync(path, "utf8"));
-for (const studyId of config.configsList || []) {
-  if (typeof studyId === "string" && studyId.length > 0) {
-    console.log(studyId);
+if (!Array.isArray(config.configsList)) {
+  console.error(`${path}: configsList must be an array of study IDs`);
+  process.exit(1);
+}
+for (const studyId of config.configsList) {
+  if (typeof studyId !== "string" || !/^[^/\s*?[\]]+$/.test(studyId)) {
+    console.error(`${path}: invalid study ID in configsList: ${JSON.stringify(studyId)}`);
+    process.exit(1);
   }
+  console.log(studyId);
 }
 ' "$GLOBAL_CONFIG"
 }
@@ -328,6 +338,11 @@ parse_args() {
   done
 }
 
+# Snapshot copies are named <prefix><study>-snapshot-YYYY-MM-DDTHH:MM:SS.
+is_snapshot_name() {
+  [[ "$1" == *-snapshot-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ]]
+}
+
 has_wildcard() {
   [[ "$1" == *[\*\?\[]* ]]
 }
@@ -343,8 +358,8 @@ validate_args() {
   case "$STORAGE_BACKEND" in
     gcloud)
       [[ -n "$STORAGE_BUCKET" ]] || die "--bucket is required unless --storage-backend none is used"
-      [[ "$STORAGE_BUCKET" != */* ]] \
-        || die "--bucket takes a bucket name such as revisit-utah.appspot.com, not a gs:// URL or path: $STORAGE_BUCKET"
+      [[ "$STORAGE_BUCKET" =~ ^[a-z0-9][a-z0-9._-]*[a-z0-9]$ ]] \
+        || die "--bucket takes a bucket name such as revisit-utah.appspot.com, not a gs:// URL, path or wildcard: $STORAGE_BUCKET"
       ;;
     none)
       ;;
@@ -363,6 +378,10 @@ validate_args() {
     [[ "$prefix" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*-$ ]] \
       || die "--prefix must be a name ending in \"-\", such as prod- or dev-: '$prefix'"
   done
+
+  if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$DISCOVER_FIRESTORE" -eq 0 ]]; then
+    die "--include-snapshots needs Firestore discovery to find snapshot collections; remove --no-discover-firestore"
+  fi
 
   for study_id in "${STUDIES[@]}"; do
     [[ "$study_id" != */* ]] || die "--study cannot contain '/': $study_id"
@@ -392,13 +411,8 @@ require_commands() {
     command -v firebase >/dev/null 2>&1 || die "firebase CLI is required"
   fi
 
-  if [[ "$DISCOVER_FIRESTORE" -eq 1 ]]; then
-    command -v gcloud >/dev/null 2>&1 || die "gcloud is required for Firestore collection discovery"
-  fi
-
-  if [[ "$STORAGE_BACKEND" == "gcloud" && ( "$DRY_RUN" -eq 0 || "$DISCOVER_STORAGE" -eq 1 ) ]]; then
-    command -v gcloud >/dev/null 2>&1 || die "gcloud is required for storage cleanup or discovery"
-  fi
+  # Planning always reads Firestore (and the bucket) with the gcloud login.
+  command -v gcloud >/dev/null 2>&1 || die "gcloud is required to plan and run cleanup"
 }
 
 confirm_destructive_run() {
@@ -420,74 +434,120 @@ confirm_destructive_run() {
   printf 'Type delete to continue: '
 
   local confirmation
-  read -r confirmation
+  read -r confirmation || die "no confirmation received; nothing deleted"
   [[ "$confirmation" == "delete" ]] || die "confirmation did not match"
 }
 
-discover_firestore_collections() {
+# Read-only Firestore REST calls, authenticated with the gcloud user:
+#   list-collections            prints every top-level collection ID
+#   plan-collections [keep] C.. prints the delete paths for collections C. Empty
+#                               collections are dropped. With keep=1, a collection
+#                               holding a snapshot index keeps that "snapshots"
+#                               document and is planned as its other documents.
+firestore_api() {
   local access_token
   access_token="$(gcloud auth print-access-token)" || return 1
 
   FIRESTORE_ACCESS_TOKEN="$access_token" node -e '
 const https = require("https");
 
-const [projectId, databaseId] = process.argv.slice(1);
-const token = process.env.FIRESTORE_ACCESS_TOKEN;
-const collectionIds = [];
+const [projectId, databaseId, mode, ...args] = process.argv.slice(1);
+const documentsPath = `/v1/projects/${projectId}/databases/${encodeURIComponent(databaseId)}/documents`;
 
-async function listCollectionIds(pageToken) {
-  const databasePath = encodeURIComponent(databaseId);
-  const body = JSON.stringify({
-    pageSize: 300,
-    ...(pageToken ? { pageToken } : {}),
-  });
-
-  const requestOptions = {
-    method: "POST",
-    hostname: "firestore.googleapis.com",
-    path: `/v1/projects/${projectId}/databases/${databasePath}/documents:listCollectionIds`,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "Content-Length": Buffer.byteLength(body),
-    },
-  };
-
-  const responseBody = await new Promise((resolve, reject) => {
-    const request = https.request(requestOptions, (response) => {
+function request(method, path, body) {
+  const payload = body ? JSON.stringify(body) : "";
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      method,
+      hostname: "firestore.googleapis.com",
+      path,
+      headers: {
+        Authorization: `Bearer ${process.env.FIRESTORE_ACCESS_TOKEN}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(payload),
+      },
+    }, (response) => {
       let data = "";
       response.setEncoding("utf8");
-      response.on("data", (chunk) => {
-        data += chunk;
-      });
+      response.on("data", (chunk) => { data += chunk; });
       response.on("end", () => {
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          reject(new Error(`Firestore collection discovery failed with HTTP ${response.statusCode}: ${data}`));
+          reject(new Error(`Firestore request ${method} ${path} failed with HTTP ${response.statusCode}: ${data}`));
           return;
         }
-        resolve(data);
+        resolve(JSON.parse(data || "{}"));
       });
     });
-
-    request.on("error", reject);
-    request.write(body);
-    request.end();
+    req.on("error", reject);
+    req.end(payload);
   });
-
-  const parsed = JSON.parse(responseBody);
-  collectionIds.push(...(parsed.collectionIds || []));
-  if (parsed.nextPageToken) {
-    await listCollectionIds(parsed.nextPageToken);
-  }
 }
 
-listCollectionIds().then(() => {
-  collectionIds.sort().forEach((collectionId) => console.log(collectionId));
-}).catch((error) => {
+async function listCollectionIds() {
+  const ids = [];
+  let pageToken;
+  do {
+    const page = await request("POST", `${documentsPath}:listCollectionIds`, { pageSize: 300, pageToken });
+    ids.push(...(page.collectionIds || []));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return ids.sort();
+}
+
+// showMissing includes documents that only exist as parents of subcollections.
+async function listDocumentIds(collectionId) {
+  const ids = [];
+  let pageToken;
+  do {
+    const query = new URLSearchParams({ pageSize: "300", showMissing: "true", "mask.fieldPaths": "__name__" });
+    if (pageToken) query.set("pageToken", pageToken);
+    const page = await request("GET", `${documentsPath}/${encodeURIComponent(collectionId)}?${query}`);
+    ids.push(...(page.documents || []).map((document) => decodeURIComponent(document.name.split("/").pop())));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return ids;
+}
+
+async function planCollection(collectionId, keepSnapshotIndex) {
+  const documentIds = await listDocumentIds(collectionId);
+  if (!keepSnapshotIndex || !documentIds.includes("snapshots")) {
+    return { paths: documentIds.length > 0 ? [collectionId] : [] };
+  }
+  return {
+    paths: documentIds.filter((id) => id !== "snapshots").map((id) => `${collectionId}/${id}`),
+    kept: `${collectionId}/snapshots`,
+  };
+}
+
+async function run() {
+  if (mode === "list-collections") {
+    (await listCollectionIds()).forEach((id) => console.log(id));
+    return;
+  }
+  const [keep, ...collectionIds] = args;
+  const plans = [];
+  for (let i = 0; i < collectionIds.length; i += 16) {
+    plans.push(...await Promise.all(collectionIds.slice(i, i + 16).map((id) => planCollection(id, keep === "1"))));
+  }
+  plans.forEach(({ paths, kept }) => {
+    if (kept) console.error(`[keep] firestore ${kept} (snapshot index)`);
+    paths.forEach((path) => console.log(path));
+  });
+}
+
+run().catch((error) => {
   console.error(error.message);
   process.exit(1);
 });
-' "$PROJECT_ID" "$DATABASE_ID"
+' "$PROJECT_ID" "$DATABASE_ID" "$@"
+}
+
+discover_firestore_collections() {
+  firestore_api list-collections
+}
+
+plan_firestore_paths() {
+  firestore_api plan-collections "$((1 - INCLUDE_SNAPSHOTS))" "$@"
 }
 
 should_delete_discovered_collection() {
@@ -504,7 +564,7 @@ should_delete_discovered_collection() {
     return 1
   fi
 
-  if [[ "$INCLUDE_SNAPSHOTS" -eq 0 && "$collection_name" == *-snapshot-* ]]; then
+  if [[ "$INCLUDE_SNAPSHOTS" -eq 0 ]] && is_snapshot_name "$collection_name"; then
     return 1
   fi
 
@@ -569,14 +629,15 @@ build_firestore_collections() {
     done <<< "$discovered_collections"
   fi
 
-  printf '%s\n' "${collections[@]}"
+  [[ "${#collections[@]}" -eq 0 ]] || plan_firestore_paths "${collections[@]}"
 }
 
-delete_firestore_collection() {
-  local collection_name="$1"
+# Deletes a collection, or a document and its subcollections, recursively.
+delete_firestore_path() {
+  local firestore_path="$1"
 
-  [[ "$collection_name" != "user-management" ]] || die "refusing to delete user-management"
-  [[ -n "$collection_name" ]] || die "empty Firestore collection name"
+  [[ "${firestore_path%%/*}" != "user-management" ]] || die "refusing to delete user-management"
+  [[ -n "$firestore_path" ]] || die "empty Firestore path"
 
   run_command \
     firebase \
@@ -585,7 +646,7 @@ delete_firestore_collection() {
     --database "$DATABASE_ID" \
     --recursive \
     --force \
-    "$collection_name"
+    "$firestore_path"
 }
 
 # Returns 0 when the URL has objects, 1 when it matches none, and 2 on any other
@@ -604,13 +665,6 @@ gcloud_storage_url_has_matches() {
   return 2
 }
 
-normalize_storage_prefix() {
-  local object_url="$1"
-  local object_path="${object_url#gs://$STORAGE_BUCKET/}"
-
-  printf '%s\n' "${object_path%%/*}"
-}
-
 should_delete_storage_prefix() {
   local storage_prefix="$1"
   local prefix
@@ -619,7 +673,7 @@ should_delete_storage_prefix() {
 
   [[ -n "$storage_prefix" ]] || return 1
   [[ "$storage_prefix" != "user-management" ]] || return 1
-  [[ "$INCLUDE_SNAPSHOTS" -eq 1 || "$storage_prefix" != *-snapshot-* ]] || return 1
+  [[ "$INCLUDE_SNAPSHOTS" -eq 1 ]] || ! is_snapshot_name "$storage_prefix" || return 1
 
   for prefix in "${PREFIXES[@]}"; do
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
@@ -645,22 +699,21 @@ should_delete_storage_prefix() {
 }
 
 discover_gcloud_storage_prefixes() {
-  local object_url
+  local url
   local storage_prefix
-  local object_urls
-  local discovered_prefixes=()
+  local top_level_urls
 
-  # List the bucket rather than wildcard prefixes: an absent prod-/dev- prefix
-  # is valid, whereas an authentication or listing failure must stop cleanup.
-  object_urls="$(gcloud storage ls --recursive "gs://$STORAGE_BUCKET/")" || return 1
-  while IFS= read -r object_url; do
-    storage_prefix="$(normalize_storage_prefix "$object_url")"
-    if should_delete_storage_prefix "$storage_prefix" \
-      && ! array_contains "$storage_prefix" "${discovered_prefixes[@]}"; then
-      discovered_prefixes+=("$storage_prefix")
+  # List only the bucket's top level: one cheap call, where an absent prod-/dev-
+  # prefix is valid but an authentication or listing failure stops cleanup.
+  top_level_urls="$(gcloud storage ls "gs://$STORAGE_BUCKET/")" || return 1
+  while IFS= read -r url; do
+    [[ "$url" == "gs://$STORAGE_BUCKET/"*/ ]] || continue
+    storage_prefix="${url#gs://"$STORAGE_BUCKET"/}"
+    storage_prefix="${storage_prefix%/}"
+    if should_delete_storage_prefix "$storage_prefix"; then
       printf '%s\n' "$storage_prefix"
     fi
-  done <<< "$object_urls"
+  done <<< "$top_level_urls"
 }
 
 build_storage_prefixes() {
@@ -774,7 +827,7 @@ main() {
 
   reset_parallel_state
   for collection_name in "${FIRESTORE_COLLECTIONS[@]}"; do
-    start_task "firestore $collection_name" delete_firestore_collection "$collection_name"
+    start_task "firestore $collection_name" delete_firestore_path "$collection_name"
   done
   wait_for_all_tasks
 
