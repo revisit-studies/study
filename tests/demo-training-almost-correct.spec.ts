@@ -3,7 +3,7 @@ import { nextClick, openStudyFromLanding, resetClientStudyState } from './utils'
 
 async function openSliderTrial(page: Page) {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'How To Do Training Demo');
+  await openStudyFromLanding(page, 'Snippets', 'How To Do Training Demo');
   await nextClick(page);
 
   const mark = page.getByPlaceholder('Choose mark');
