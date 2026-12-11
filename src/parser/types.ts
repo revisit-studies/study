@@ -309,7 +309,7 @@ export type Styles = {
  */
 export interface UIConfig {
   // Required fields
-  /** The path to the logo image. This is displayed on the landing page and the header. */
+  /** The path to the logo image. This is displayed on the landing page and the header, and in previews of shared study links. Link previews can't show SVG, so for an SVG logo they use a PNG, JPG, GIF, or WebP file with the same name in the same folder (for example, `logo.png` next to `logo.svg`) and otherwise fall back to the reVISit logo. */
   logoPath: string;
   /** The email address that used during the study if a participant clicks contact. */
   contactEmail: string;
