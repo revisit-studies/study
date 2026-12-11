@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://content-firebaseappcheck.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://www.google.com">
+    <link rel="preconnect" href="https://www.gstatic.com">
+    <link rel="preload" href="/study/PR1655/global.json" as="fetch" crossorigin="anonymous">
+
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/study/PR1655/revisitAssets/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ReVISit</title>
+
+    <!-- Required for react browser router on GitHub pages -->
+    <script type="text/javascript">
+      // Single Page Apps for GitHub Pages
+      // MIT License
+      // https://github.com/rafgraph/spa-github-pages
+      // This script checks to see if a redirect is present in the query string,
+      // converts it back into the correct url and adds it to the // browser's history using window.history.replaceState(...),
+      // which won't cause the browser to attempt to load the new url.
+      // When the single page app is loaded further down in this file,
+      // the correct url will be waiting in the browser's history for
+      // the single page app to route accordingly.
+      (function(l) {
+        if (l.search[1] === '/' ) {
+          var decoded = l.search.slice(1).split('&').map(function(s) { 
+            return s.replace(/~and~/g, '&')
+          }).join('?');
+          window.history.replaceState(null, null,
+              l.pathname.slice(0, -1) + decoded + l.hash
+          );
+        }
+      }(window.location))
+    </script>
+
+    <script type="module" crossorigin src="/study/PR1655/assets/index-BlaF3G4h.js"></script>
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/rolldown-runtime-C0FnF6B9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/react-C21x__mS.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/react-dom-BddMPX6d.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/clamp-BVhf2JRQ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/use-id-DNOlRwW-.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/to-int-BUxqyWcn.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/use-merged-ref-DALjXO0h.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/clsx-DB0hHKMi.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/jsx-runtime-BdxMnOeJ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Box-AQKwppQo.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/create-safe-context-DyY1EXuR.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/DirectionProvider-BP370mPs.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/floating-ui.react-dom-BCxsn7dt.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/floating-ui.react-BWxchz-k.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/ScrollArea-EyGehjpi.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Transition-kpOefR2n.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/use-uncontrolled-D6JyaPJK.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/notifications-x8CSldUb.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/get-sorted-breakpoints-CMbEoqT3.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/get-default-z-index-yYa8620z.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/get-size-BVVAmeRH.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Tooltip-BW0qY1Ma.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/noop-mXPS5vjY.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Loader-BgsKuun1.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/UnstyledButton-D2hdmYWb.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/CloseButton-BoWaLDA8.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Input-DshOhHbG.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Paper-CFySPFKj.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/LoadingOverlay-BOO3TAKM.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/tslib.es6-BmVIhgZL.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Combination-DZoEHxn6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/InputBase-BEj4z2l9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/storageEngineHooks-Dg1n4Qh6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/preload-helper-CQl4OWk6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/useIsAnalysis-CgVHIAR9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/createReactComponent-BAT4QaN9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/v4-DDdyfk2q.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/deferredModules-7eOjfN-X.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/use-move-D5ZvkpJ_.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/get-contrast-color-DL2EAPhG.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/InlineInput-DRfIl17M.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/core-DrGgzIQk.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/parseTrialOrder-BUR5eZ70.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/provenance-BK4uHiZU.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/StartupContext-C-epJVXH.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/utils-CtPgtKEJ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/responseVisibility-Cj9vmhb0.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/skipConditions-CCymXMqQ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/get-env-MimdSsZv.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Slider.module-B0PHETVF.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Flex-Jepry8ol.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Alert-DSctepMB.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Text-zt3Q-hii.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Button-nt9UpmV4.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/Prefix-DtMIdHe7.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/useStudyRecordings-BIiLYN6e.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/globalStoreHistory-Cb231YKW.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/useGlobalStore-DK5Kmka_.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/useStoredAnswer-7Ja3JZyS.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/useRecording-47x2h47g.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1655/assets/gamepadButtons-CKKBB8W1.js">
+    <link rel="stylesheet" crossorigin href="/study/PR1655/assets/index-DbCn7uQe.css">
+  </head>
+  <body style="margin: 0;">
+    <style>
+      /* Global style overrides */
+      .no-last-child-bottom-padding > *:last-child {
+        padding-bottom: 0 !important;
+      }
+
+      .no-last-child-bottom-padding {
+        font-weight: 500;
+      }
+
+      .required-asterisk {
+        color: var(--mantine-color-red-text);
+        margin-left: 4px;
+      }
+    </style>
+
+    <div id="root"></div>
+  </body>
+</html>

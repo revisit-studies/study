@@ -1,0 +1,1 @@
+import{t as e}from"./core-DrGgzIQk.js";var t={selectedStates:[],hoveredState:``},n=e.create(),r=n.register(`select`,((e,t)=>{e.selectedStates=t}),{eventType:`select`,label:`select-state`}),i=n.register(`hover`,((e,t)=>{e.hoveredState=t}),{eventType:`hover`,label:`hover-state`});export{i as hoverStateAction,t as initialState,n as registry,r as selectStateAction};

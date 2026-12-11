@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";var n=e(t(),1);function r(){return(0,n.jsx)(`div`,{children:`test react file`})}export{r as default};

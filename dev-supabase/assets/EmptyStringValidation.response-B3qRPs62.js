@@ -1,0 +1,1 @@
+function e(e){return e===`accepted`?``:`This value is not accepted`}export{e as validate};

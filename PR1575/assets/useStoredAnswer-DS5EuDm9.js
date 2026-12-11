@@ -1,0 +1,1 @@
+import{p as e}from"./useIsAnalysis--avHS-NN.js";import{_ as t,m as n,r,s as i,t as a}from"./utils-0o9j1kc9.js";function o(){let{funcIndex:o}=e(),s=n(),c=r(),l=a(),u=o&&typeof c==`number`?`${s[c]}_${c}_${l}_${i(o)}`:`${l}_${c}`;return t(e=>e.answers[u])}export{o as t};

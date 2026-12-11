@@ -1,0 +1,1 @@
+function e({answers:e,customParameters:t}){let n=Object.entries(e).filter(([e,n])=>e.startsWith(`${t.name}`)).filter(([e,t])=>t.endTime>-1).length;return n===5?{component:null}:{component:`reactComponent`,parameters:{n:n||0}}}export{e as default};

@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";var n=e(t(),1);function r({positions:e}){return(0,n.jsx)(`g`,{children:e.map((e,t)=>(0,n.jsx)(`g`,{transform:`translate(${e.centroid()})`,children:(0,n.jsx)(`circle`,{r:2,cx:0,cy:0},t)},t))})}export{r as SlicesDotMarks};

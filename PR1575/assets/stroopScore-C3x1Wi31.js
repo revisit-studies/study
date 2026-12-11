@@ -1,0 +1,1 @@
+function e(e,t){return typeof t.inkColor==`string`?e===t.inkColor:null}export{e as score};

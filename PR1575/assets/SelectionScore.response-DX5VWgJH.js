@@ -1,0 +1,1 @@
+function e(e){return!Array.isArray(e)||e.length<2?`Select at least two options.`:null}function t(e,t,n,r){if(!Array.isArray(e)||r===void 0||!Array.isArray(r))return null;let i=new Set(e),a=new Set(r),o=new Set([...i,...a]);return[...i].filter(e=>a.has(e)).length/o.size}export{t as score,e as validate};

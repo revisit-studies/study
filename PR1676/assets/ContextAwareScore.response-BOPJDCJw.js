@@ -1,0 +1,1 @@
+function e(e,t){return+(t.secret===`visible`||t[`secret-other`]===`visible`)}export{e as score};

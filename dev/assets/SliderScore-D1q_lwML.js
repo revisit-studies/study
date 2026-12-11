@@ -1,0 +1,1 @@
+function e(e){let t=typeof e==`string`&&e.trim()!==``?Number(e):e;return typeof t!=`number`||!Number.isInteger(t)?`Enter a whole number.`:null}function t(e){let t=typeof e==`string`&&e.trim()!==``?Number(e):e;return typeof t!=`number`||!Number.isInteger(t)?null:t>=10?1:t>=7?.8:t>=5?.6:t===4?.2:0}export{t as score,e as validate};

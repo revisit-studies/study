@@ -1,0 +1,1 @@
+import{t as e}from"./parseTrialOrder-BUR5eZ70.js";function t({answers:t,currentStep:n,store:r}){let i=Object.values(t).filter(t=>e(t.trialOrder).step===n&&t.endTime>0);return i.length>=2?{component:null}:{component:`dynamicPurchase`,parameters:{iteration:i.length+1,budgetAtGeneration:r.budget}}}export{t as default};

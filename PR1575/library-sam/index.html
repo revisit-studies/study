@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://content-firebaseappcheck.googleapis.com" crossorigin="anonymous">
+    <link rel="preconnect" href="https://www.google.com">
+    <link rel="preconnect" href="https://www.gstatic.com">
+    <link rel="preload" href="/study/PR1575/global.json" as="fetch" crossorigin="anonymous">
+
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/study/PR1575/revisitAssets/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/study/PR1575/revisitAssets/favicon.svg" />
+    <link rel="apple-touch-icon" href="/study/PR1575/revisitAssets/apple-touch-icon.png" />
+    <link rel="manifest" href="/study/PR1575/revisitAssets/site.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The landing route sets the same title. Link preview, canonical, and robots tags are added at build time by scripts/link-previews.mjs. -->
+    <title>Interactive Visualization User Studies | ReVISit</title>
+    <meta name="description" content="Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ReVISit Studies",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web browser",
+        "browserRequirements": "Requires JavaScript.",
+        "isAccessibleForFree": true,
+        "isBasedOn": "https://github.com/revisit-studies/study",
+        "softwareHelp": { "@type": "WebSite", "name": "reVISit documentation", "url": "https://revisit.dev/" }
+      }
+    </script>
+
+    <!-- Required for react browser router on GitHub pages -->
+    <script type="text/javascript">
+      // Single Page Apps for GitHub Pages
+      // MIT License
+      // https://github.com/rafgraph/spa-github-pages
+      // This script checks to see if a redirect is present in the query string,
+      // converts it back into the correct url and adds it to the // browser's history using window.history.replaceState(...),
+      // which won't cause the browser to attempt to load the new url.
+      // When the single page app is loaded further down in this file,
+      // the correct url will be waiting in the browser's history for
+      // the single page app to route accordingly.
+      (function(l) {
+        if (l.search[1] === '/' ) {
+          var decoded = l.search.slice(1).split('&').map(function(s) { 
+            return s.replace(/~and~/g, '&')
+          }).join('?');
+          window.history.replaceState(null, null,
+              l.pathname.slice(0, -1) + decoded + l.hash
+          );
+        }
+      }(window.location))
+    </script>
+
+    <script type="module" crossorigin src="/study/PR1575/assets/index-CoHzohpc.js"></script>
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/rolldown-runtime-C0FnF6B9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/react-C21x__mS.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/react-dom-BddMPX6d.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/clamp-BVhf2JRQ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/use-id-DNOlRwW-.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/to-int-BUxqyWcn.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/use-merged-ref-DALjXO0h.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/clsx-DB0hHKMi.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/jsx-runtime-BdxMnOeJ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Box-AQKwppQo.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/create-safe-context-DyY1EXuR.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/DirectionProvider-BP370mPs.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/floating-ui.react-dom-BCxsn7dt.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/floating-ui.react-BWxchz-k.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/ScrollArea-EyGehjpi.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Transition-kpOefR2n.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/use-uncontrolled-D6JyaPJK.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/notifications-x8CSldUb.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/get-sorted-breakpoints-CMbEoqT3.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/get-default-z-index-yYa8620z.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/get-size-BVVAmeRH.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Tooltip-BW0qY1Ma.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/noop-mXPS5vjY.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Loader-BgsKuun1.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/UnstyledButton-D2hdmYWb.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/CloseButton-BoWaLDA8.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Input-DshOhHbG.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Paper-CFySPFKj.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/LoadingOverlay-BOO3TAKM.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/tslib.es6-BmVIhgZL.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Combination-DZoEHxn6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/InputBase-BEj4z2l9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/storageEngineHooks-Dg1n4Qh6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/preload-helper-DIxgtu8a.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/useIsAnalysis--avHS-NN.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/createReactComponent-BAT4QaN9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/v4-DDdyfk2q.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/deferredModules-D2tChLV6.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/use-move-D5ZvkpJ_.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/get-contrast-color-DL2EAPhG.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/InlineInput-DRfIl17M.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/core-DrGgzIQk.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/parseTrialOrder-BUR5eZ70.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/provenance-DeD_0TxZ.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/StartupContext-DzYz0ZUI.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/utils-0o9j1kc9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/responseVisibility-lbGHaQ4L.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/skipConditions-Bk9kNEHN.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/get-env-MimdSsZv.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Slider.module-B0PHETVF.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Flex-Jepry8ol.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Alert-DSctepMB.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Text-zt3Q-hii.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Button-nt9UpmV4.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/Prefix-2PYymTxo.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/useStudyRecordings-DWU5JrxF.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/globalStoreHistory-Cbg1xv1G.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/useGlobalStore-DUtvruJ5.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/useStoredAnswer-DS5EuDm9.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/useRecording-D1tW_0N3.js">
+    <link rel="modulepreload" crossorigin href="/study/PR1575/assets/gamepadButtons-CKKBB8W1.js">
+    <link rel="stylesheet" crossorigin href="/study/PR1575/assets/index-DbCn7uQe.css">
+      <meta name="robots" content="noindex" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="SAM: Self-Assessment Manikin" />
+    <meta property="og:image" content="https://revisit.dev/study/PR1575/revisitAssets/social-card.png" />
+    <meta name="twitter:card" content="summary" />
+  </head>
+  <body style="margin: 0;">
+    <style>
+      /* Global style overrides */
+      .no-last-child-bottom-padding > *:last-child {
+        padding-bottom: 0 !important;
+      }
+
+      .no-last-child-bottom-padding {
+        font-weight: 500;
+      }
+
+      .required-asterisk {
+        color: var(--mantine-color-red-text);
+        margin-left: 4px;
+      }
+    </style>
+
+    <!-- Fallback for crawlers and visitors without JavaScript; React replaces it on mount. -->
+    <div id="root">
+      <main style="max-width: 640px; margin: 48px auto; padding: 0 16px; font-family: system-ui, sans-serif; line-height: 1.5;">
+        <h1>ReVISit Studies</h1>
+        <p>
+          Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations.
+          Study designers write a JSON study configuration, and reVISit handles the participant flow, data collection, and analysis.
+        </p>
+        <p>
+          Learn more on the <a href="https://revisit.dev/">reVISit website</a>, follow the <a href="https://revisit.dev/docs/getting-started/">getting started guide</a>,
+          or view the source on <a href="https://github.com/revisit-studies/study">GitHub</a>.
+        </p>
+        <noscript><p>These studies run in your browser and need JavaScript.</p></noscript>
+      </main>
+    </div>
+  </body>
+</html>

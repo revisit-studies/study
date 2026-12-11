@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";import{t as n}from"./Text-zt3Q-hii.js";var r=e(t(),1);function i({parameters:e}){return(0,r.jsx)(n,{children:e&&e.n!==void 0?e.n:`There was a problem`})}export{i as default};
