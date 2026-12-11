@@ -12,7 +12,7 @@
         },
         {
           "label": "Interaction and Exploration",
-          "description": "Studies of interactive selection, network exploration, and chat-based analysis."
+          "description": "Studies of interactive selection and chat-based analysis."
         }
       ]
     },
@@ -154,7 +154,6 @@
     "example-brush-interactions",
     "example-cleveland",
     "example-llm-chatbot",
-    "example-mvnv",
     "example-VLAT-adaptive",
     "library-adaptive-vlat",
     "library-beauvis",
@@ -187,6 +186,7 @@
     "test-library",
     "test-likert-matrix",
     "test-parser-errors",
+    "test-pdf-export",
     "test-randomization",
     "test-component-timeout",
     "test-skip-logic",
@@ -379,11 +379,6 @@
       "group": "Perception and Literacy",
       "path": "example-cleveland/config.json"
     },
-    "example-mvnv": {
-      "tab": "Example Studies",
-      "group": "Interaction and Exploration",
-      "path": "example-mvnv/config.json"
-    },
     "library-adaptive-vlat": {
       "tab": "Libraries",
       "group": "Visualization Literacy and Numeracy",
@@ -554,6 +549,12 @@
       "tab": "Tests",
       "group": "Platform and Configuration",
       "path": "test-parser-errors/config.json",
+      "test": true
+    },
+    "test-pdf-export": {
+      "tab": "Tests",
+      "group": "Platform and Configuration",
+      "path": "test-pdf-export/config.json",
       "test": true
     },
     "test-randomization": {
