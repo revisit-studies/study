@@ -115,6 +115,7 @@ vi.mock('../../components/screenRecording/ScreenRecordingReplay', () => ({
 vi.mock('../../utils/getStaticAsset', () => ({
   getStaticAssetByPath: vi.fn(),
   getJsonAssetByPath: vi.fn(),
+  peekStartupAsset: vi.fn(),
 }));
 
 vi.mock('../../utils/Prefix', () => ({

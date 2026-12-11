@@ -74,6 +74,7 @@ vi.mock('../../utils/handleRandomSequences', () => ({
   generateSequenceArray: vi.fn().mockResolvedValue([{
     id: 'root', order: 'fixed', components: [], skip: [], orderPath: 'root',
   }]),
+  isComponentInAllBetweenSubjectsAssignments: vi.fn(() => true),
 }));
 
 vi.mock('../../parser/parser', () => ({
@@ -99,6 +100,7 @@ vi.mock('../../storage/engines/utils/storageEngineHelpers', () => ({
 vi.mock('../../utils/getStaticAsset', () => ({
   getStaticAssetByPath: vi.fn(),
   getJsonAssetByPath: vi.fn(),
+  rememberStartupAsset: vi.fn(),
 }));
 
 vi.mock('../ErrorLoadingConfig', () => ({
@@ -149,6 +151,7 @@ vi.mock('@mantine/core', () => ({
   LoadingOverlay: ({ visible, loaderProps }: { visible: boolean; loaderProps?: { children?: ReactNode } }) => (
     visible ? <div data-testid="loading-overlay">{loaderProps?.children}</div> : null
   ),
+  Notification: ({ children }: { children: ReactNode }) => <div data-testid="startup-preview-status">{children}</div>,
   Paper: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Text: ({ children, ...props }: HTMLAttributes<HTMLParagraphElement>) => <p {...props}>{children}</p>,
@@ -165,6 +168,7 @@ vi.mock('../../store/store', () => ({
     actions: {
       setMetadata: vi.fn((metadata) => ({ type: 'setMetadata', payload: metadata })),
       setParticipantCompleted: vi.fn((completed) => ({ type: 'setParticipantCompleted', payload: completed })),
+      setModes: vi.fn((modes) => ({ type: 'setModes', payload: modes })),
     },
   }),
   StudyStoreContext: {
@@ -247,7 +251,7 @@ describe('Shell', () => {
         dispatch: vi.fn(),
         subscribe: vi.fn(),
       },
-      actions: { setMetadata: vi.fn(), setParticipantCompleted: vi.fn() },
+      actions: { setMetadata: vi.fn(), setParticipantCompleted: vi.fn(), setModes: vi.fn() },
     }) as unknown as Awaited<ReturnType<typeof studyStoreCreator>>);
     mockStudyId = 'test-study';
     mockSystemColorMode = 'light';
@@ -547,6 +551,22 @@ describe('Shell', () => {
 
     rerender(<StudyLoadingOverlay visible={false} />);
     expect(queryByRole('status')).toBeNull();
+  });
+
+  test('shows a status pill over a ready preview that escalates with time and acknowledges blocked input', () => {
+    vi.useFakeTimers();
+
+    const {
+      getByRole, getByTestId, queryByTestId, rerender,
+    } = render(<StudyLoadingOverlay visible previewReady />);
+
+    expect(queryByTestId('loading-overlay')).toBeNull();
+    expect(getByTestId('study-loading-barrier').getAttribute('role')).toBeNull();
+    expect(getByRole('status').textContent).toBe('Preparing your study…');
+    act(() => vi.advanceTimersByTime(1500));
+    expect(getByRole('status').textContent).toBe('Still preparing your study. This can take a few seconds.');
+    rerender(<StudyLoadingOverlay visible previewReady blockedInputCount={1} />);
+    expect(getByRole('status').textContent).toBe('Almost ready. Next will unlock in a moment.');
   });
 
   test('removes loading context once study content is ready while completion verification continues', () => {
@@ -1154,6 +1174,7 @@ describe('Shell', () => {
         actions: {
           setMetadata: vi.fn(),
           setParticipantCompleted: vi.fn(),
+          setModes: vi.fn(),
         },
       } as never)
       .mockRejectedValueOnce(new Error('fallback store failed'));

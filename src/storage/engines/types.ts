@@ -1479,6 +1479,7 @@ export abstract class StorageEngine {
   }
 
   // Gets the current participant ID from the URL, local persistence, or generates a new one if none exists.
+  // Keep `hasExistingParticipant` in step with the order used here.
   async getCurrentParticipantId(urlParticipantId?: string) {
     // Prioritize urlParticipantId and avoid persisting it across pages.
     if (urlParticipantId) {
@@ -1516,6 +1517,13 @@ export abstract class StorageEngine {
     }
 
     return this.currentParticipantId;
+  }
+
+  // Whether `getCurrentParticipantId` would return an existing participant instead of creating
+  // one, checking the same sources in the same order, without creating or storing anything.
+  async hasExistingParticipant(studyId: string, urlParticipantId?: string) {
+    if (urlParticipantId || this.currentParticipantId) return true;
+    return !!await this.peekCurrentParticipantId(studyId);
   }
 
   // Clears the current participant ID from persistence and resets the currentParticipantId property.
