@@ -67,10 +67,10 @@ describe('writeLinkPreviews', () => {
     expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}${SITE_PREVIEW.image}`);
   });
 
-  it('uses the raster file next to an SVG study logo', () => {
+  it.each(['', '#symbol', '?v=2'])('uses the raster file next to an SVG study logo (suffix: %j)', (suffix) => {
     write('svg/assets/logo.png', 'png');
     write('svg/assets/logo.jpg', 'jpg');
-    build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: 'svg/assets/logo.SVG' } })] });
+    build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: `svg/assets/logo.SVG${suffix}` } })] });
     expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}svg/assets/logo.png`);
   });
 

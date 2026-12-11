@@ -48,10 +48,11 @@ export function withPreviewTags(html, { title, description, image }, siteUrl, { 
 
 /** The raster image to preview for `logoPath`: the logo itself, or the raster file next to an SVG logo. */
 function rasterLogo(logoPath, exists) {
-  const extension = extname(logoPath);
-  if (RASTER_IMAGE.includes(extension.toLowerCase())) return logoPath;
-  if (extension.toLowerCase() !== '.svg') return undefined;
-  const base = logoPath.slice(0, -extension.length);
+  const [assetPath] = logoPath.split(/[?#]/, 1);
+  const extension = extname(assetPath).toLowerCase();
+  if (RASTER_IMAGE.includes(extension)) return logoPath;
+  if (extension !== '.svg') return undefined;
+  const base = assetPath.slice(0, -extension.length);
   return RASTER_IMAGE.map((raster) => `${base}${raster}`).find(exists);
 }
 
