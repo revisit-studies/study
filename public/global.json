@@ -135,6 +135,7 @@
     "demo-form-elements",
     "demo-training",
     "demo-answer-feedback",
+    "test-almost-correct",
     "demo-html-trrack",
     "demo-svelte-trrack",
     "demo-react-trrack",
@@ -282,6 +283,11 @@
       "tab": "Snippets",
       "group": "Responses and Feedback",
       "path": "demo-answer-feedback/config.json"
+    },
+    "test-almost-correct": {
+      "tab": "Tests",
+      "path": "test-almost-correct/config.json",
+      "test": true
     },
     "demo-training": {
       "tab": "Snippets",
