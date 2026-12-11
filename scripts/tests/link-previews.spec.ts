@@ -62,9 +62,22 @@ describe('writeLinkPreviews', () => {
     expect(meta(read('yaml-study/index.html'), 'og:title')).toBe('From YAML');
   });
 
-  it('uses the site logo when the study logo is an SVG', () => {
+  it('uses the site logo when the study logo is an SVG without a raster copy', () => {
     build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: 'revisitAssets/revisitLogoSquare.svg' } })] });
     expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}${SITE_PREVIEW.image}`);
+  });
+
+  it('uses the raster file next to an SVG study logo', () => {
+    write('svg/assets/logo.png', 'png');
+    write('svg/assets/logo.jpg', 'jpg');
+    build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: 'svg/assets/logo.SVG' } })] });
+    expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}svg/assets/logo.png`);
+  });
+
+  it('uses the site logo for a logo that is neither raster nor SVG', () => {
+    write('other/assets/logo.png', 'png');
+    build({ other: ['other/config.json', JSON.stringify({ studyMetadata: { title: 'Other logo' }, uiConfig: { logoPath: 'other/assets/logo.ico' } })] });
+    expect(meta(read('other/index.html'), 'og:image')).toBe(`${SITE_URL}${SITE_PREVIEW.image}`);
   });
 
   it('gives each page its own canonical URL so shared study links keep their address', () => {

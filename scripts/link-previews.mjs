@@ -1,4 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, readFileSync, writeFileSync,
+} from 'node:fs';
 import { extname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
@@ -12,8 +14,9 @@ export const SITE_PREVIEW = {
   image: 'revisitAssets/social-card.png',
 };
 
-// Unfurlers don't render SVG, so an SVG study logo falls back to the site image.
-const RASTER_IMAGE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+// Unfurlers don't render SVG, so an SVG study logo uses a raster file of the same
+// name next to it (logo.svg -> logo.png), or the site image if there is none.
+const RASTER_IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 
 function escapeAttribute(value) {
   return String(value)
@@ -43,13 +46,24 @@ export function withPreviewTags(html, { title, description, image }, siteUrl, { 
   return html.replace('</head>', `${tags.join('\n')}\n  </head>`);
 }
 
-/** The preview for one study: its title and, if it is a raster image, its logo. */
-export function studyPreview(config) {
+/** The raster image to preview for `logoPath`: the logo itself, or the raster file next to an SVG logo. */
+function rasterLogo(logoPath, exists) {
+  const extension = extname(logoPath);
+  if (RASTER_IMAGE.includes(extension.toLowerCase())) return logoPath;
+  if (extension.toLowerCase() !== '.svg') return undefined;
+  const base = logoPath.slice(0, -extension.length);
+  return RASTER_IMAGE.map((raster) => `${base}${raster}`).find(exists);
+}
+
+/**
+ * The preview for one study: its title and a raster version of its logo.
+ * `exists` reports whether a `public`-relative path is in the build.
+ */
+export function studyPreview(config, exists = () => false) {
   const title = config?.studyMetadata?.title;
   if (!title) return SITE_PREVIEW;
   const logoPath = config.uiConfig?.logoPath;
-  const image = logoPath && RASTER_IMAGE.has(extname(logoPath).toLowerCase()) ? logoPath : SITE_PREVIEW.image;
-  return { title, image };
+  return { title, image: (logoPath && rasterLogo(logoPath, exists)) || SITE_PREVIEW.image };
 }
 
 function readStudyConfig(path) {
@@ -65,7 +79,7 @@ export function writeLinkPreviews(outDir, siteUrl, { noindex = false } = {}) {
   configsList.forEach((studyId) => {
     let preview = SITE_PREVIEW;
     try {
-      preview = studyPreview(readStudyConfig(join(outDir, configs[studyId].path)));
+      preview = studyPreview(readStudyConfig(join(outDir, configs[studyId].path)), (file) => existsSync(join(outDir, file)));
     } catch (error) {
       // A missing or broken config already fails in the app; it shouldn't block the deployment.
       console.warn(`Link preview for ${studyId} uses the site default: ${error.message}`);
