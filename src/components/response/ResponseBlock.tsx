@@ -49,6 +49,7 @@ import {
   AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
+import { isMultiselectDropdown } from '../../utils/dropdownOptions';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
 import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
@@ -910,7 +911,7 @@ export function ResponseBlock({
     }
     const responseFeedback = config.correctAnswer?.find((answer) => answer.id === response.id)?.feedback;
     const checkedValue = checkedAnswerValues?.[response.id];
-    const valueFeedback = (response.type === 'radio' || response.type === 'buttons' || response.type === 'likert' || response.type === 'dropdown')
+    const valueFeedback = (response.type === 'radio' || response.type === 'buttons' || response.type === 'likert' || (response.type === 'dropdown' && !isMultiselectDropdown(response)))
       && (typeof checkedValue === 'string' || typeof checkedValue === 'number')
       && responseFeedback?.incorrectTextByValue
       && Object.hasOwn(responseFeedback.incorrectTextByValue, String(checkedValue))

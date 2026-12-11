@@ -37,7 +37,7 @@ import {
 } from '../utils/dateTimeValidation';
 import { verifyTextResponseConstraints } from '../utils/textResponseConstraints';
 import { responseValueKeys, visibilityControllerTypes } from '../utils/responseVisibility';
-import { getDropdownOptions } from '../utils/dropdownOptions';
+import { getDropdownOptions, isMultiselectDropdown } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
 import { hasResponseScorer } from '../utils/correctAnswer';
 import {
@@ -700,8 +700,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         else if (!controller) message = 'visibleIf must reference a response in the same component';
         else if (!visibilityControllerTypes.has(controller.type)) message = `visibleIf cannot use a ${controller.type} response as its controller`;
         else {
-          const isMultiselect = controller.type === 'dropdown'
-            && ((controller.minSelections ?? 0) >= 1 || (controller.maxSelections ?? 0) > 1);
+          const isMultiselect = controller.type === 'dropdown' && isMultiselectDropdown(controller);
           if (condition.comparison === 'equals' || condition.comparison === 'doesNotEqual') {
             const expectsList = controller.type === 'checkbox' || isMultiselect;
             const expectedType = expectsList ? 'string[]' : controller.type === 'numerical' ? 'number' : 'string';

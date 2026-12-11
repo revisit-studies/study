@@ -3066,6 +3066,39 @@ describe('custom training feedback', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
   });
 
+  test.each([
+    ['single-select', {}, 'The mean changes with extreme values.'],
+    ['multiselect', { minSelections: 1 }, 'Try another option.'],
+  ])('chooses feedback for a scalar value in a %s dropdown', async (_, selections, expectedMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'dropdown', prompt: 'Choose', options: ['mean', 'median'], ...selections,
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: { mean: 'The mean changes with extreme values.' },
+        },
+      }],
+    };
+    // A captured URL parameter can leave a multiselect dropdown with a scalar value.
+    const status = makeStoredAnswer({
+      answer: { q1: 'mean' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'mean' },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
+  });
+
   test('uses exhausted feedback before an option-specific message', async () => {
     const optionConfig: IndividualComponent = {
       type: 'questionnaire',
