@@ -379,8 +379,11 @@ validate_args() {
       || die "--prefix must be a name ending in \"-\", such as prod- or dev-: '$prefix'"
   done
 
-  if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$DISCOVER_FIRESTORE" -eq 0 ]]; then
-    die "--include-snapshots needs Firestore discovery to find snapshot collections; remove --no-discover-firestore"
+  if [[ "$INCLUDE_SNAPSHOTS" -eq 1 ]]; then
+    [[ "$DISCOVER_FIRESTORE" -eq 1 ]] \
+      || die "--include-snapshots needs Firestore discovery to find snapshot collections; remove --no-discover-firestore"
+    [[ "$DISCOVER_STORAGE" -eq 1 || "$STORAGE_BACKEND" == "none" ]] \
+      || die "--include-snapshots needs storage discovery to find snapshot prefixes; remove --no-discover-storage"
   fi
 
   for study_id in "${STUDIES[@]}"; do
@@ -502,7 +505,8 @@ async function listDocumentIds(collectionId) {
     const query = new URLSearchParams({ pageSize: "300", showMissing: "true", "mask.fieldPaths": "__name__" });
     if (pageToken) query.set("pageToken", pageToken);
     const page = await request("GET", `${documentsPath}/${encodeURIComponent(collectionId)}?${query}`);
-    ids.push(...(page.documents || []).map((document) => decodeURIComponent(document.name.split("/").pop())));
+    // Resource names hold literal IDs; decoding would change the delete target.
+    ids.push(...(page.documents || []).map((document) => document.name.split("/").pop()));
     pageToken = page.nextPageToken;
   } while (pageToken);
   return ids;
@@ -732,14 +736,6 @@ build_storage_prefixes() {
       target="${prefix}${study_id}"
       if ! array_contains "$target" "${storage_prefixes[@]}"; then
         storage_prefixes+=("$target")
-      fi
-
-      # Discovery lists snapshots by name; without it, fall back to a wildcard.
-      if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$STUDY_FILTER_SET" -eq 1 && "$DISCOVER_STORAGE" -eq 0 ]]; then
-        storage_prefix="${target}-snapshot-*"
-        if ! array_contains "$storage_prefix" "${storage_prefixes[@]}"; then
-          storage_prefixes+=("$storage_prefix")
-        fi
       fi
     done
   done

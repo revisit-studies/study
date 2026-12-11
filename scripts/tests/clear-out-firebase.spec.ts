@@ -147,6 +147,8 @@ describe.skipIf(bashTooOld)('Firebase cleanup planning', () => {
     ['--global-config missing.json', 'global config not found: missing.json'],
     ["--study 'demo*' --no-discover-firestore", 'needs Firestore discovery'],
     ['--include-snapshots --no-discover-firestore', '--include-snapshots needs Firestore discovery'],
+    ['--include-snapshots --no-discover-storage', '--include-snapshots needs storage discovery'],
+    ['--study demo --include-snapshots --no-discover-storage', '--include-snapshots needs storage discovery'],
   ])('rejects %s before any work', (args, message) => {
     const result = run(`${args} --execute`, 'discover_firestore_collections() { echo discovery-ran >&2; }');
     expect(result.status).not.toBe(0);
@@ -248,7 +250,8 @@ https.request = (options, callback) => {
       env: {
         NODE_OPTIONS: `--require ${fakeHttps}`,
         FAKE_FIRESTORE: JSON.stringify({
-          'GET /prod-demo': documents('prod-demo', ['allocation', 'sequenceAssignment', 'snapshots']),
+          // Resource names hold literal IDs, so percent signs must not be decoded.
+          'GET /prod-demo': documents('prod-demo', ['allocation', 'sequenceAssignment', 'snapshots', '%2F', '100%complete']),
           [`GET /${snapshot}`]: documents(snapshot, ['configHash']),
         }),
       },
@@ -259,6 +262,8 @@ https.request = (options, callback) => {
       expect(result.status, result.stderr).toBe(0);
       expect(result.stderr).toContain('[keep] firestore prod-demo/snapshots (snapshot index)');
       expect(targets(result.stdout).filter((target) => target.startsWith('[start] firestore'))).toEqual([
+        '[start] firestore prod-demo/%2F',
+        '[start] firestore prod-demo/100%complete',
         '[start] firestore prod-demo/allocation',
         '[start] firestore prod-demo/sequenceAssignment',
       ]);
