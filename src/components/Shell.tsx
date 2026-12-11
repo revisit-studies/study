@@ -8,7 +8,9 @@ import {
   useRef,
 } from 'react';
 import { Provider } from 'react-redux';
-import { RouteObject, useRoutes, useSearchParams } from 'react-router';
+import {
+  RouteObject, useHref, useRoutes, useSearchParams,
+} from 'react-router';
 import {
   Anchor, Center, Code, Loader, LoadingOverlay, Notification, Paper, Stack, Text, Title,
 } from '@mantine/core';
@@ -35,6 +37,7 @@ import { getStartupPreview } from './StaticStudyPreview';
 import { getSequenceFlatMap } from '../utils/getSequenceFlatMap';
 import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
+import { clearStoredParticipantIds } from '../storage/initialize';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
 import { ensureStudyConfigModules, preloadStudyConfigModules } from '../utils/studyModules';
@@ -226,6 +229,39 @@ export function getInitialStartupAlert(
   };
 }
 
+/**
+ * Returns the stored config a participant session was created with. Cloud storage engines
+ * resolve a missing object to `{}`, so check its shape rather than trusting the cast.
+ */
+export function getStoredParticipantConfig(
+  configs: Record<string, unknown>,
+  configHash: string,
+): ParsedConfig<StudyConfig> {
+  const config = configs[configHash] as Partial<ParsedConfig<StudyConfig>> | null | undefined;
+  if (!config || typeof config !== 'object' || !config.components || !config.sequence) {
+    throw new Error(`The study configuration for this participant session (${configHash}) could not be loaded.`);
+  }
+  return config as ParsedConfig<StudyConfig>;
+}
+
+/**
+ * Whether the startup error screen should offer to discard the stored participant session.
+ * Only studies in development mode offer it, so participants of a study collecting data in
+ * production never see it.
+ */
+export function canResetParticipantSession({
+  developmentModeEnabled,
+  isParticipantStartupError,
+  viewingParticipantId,
+}: {
+  developmentModeEnabled?: boolean;
+  isParticipantStartupError: boolean;
+  viewingParticipantId?: string | null;
+}) {
+  // An analyst viewing a specific participant must not have this browser's session discarded.
+  return developmentModeEnabled === true && isParticipantStartupError && !viewingParticipantId;
+}
+
 export function getShellUiState({
   isValidStudyId,
   hasRoutes,
@@ -289,6 +325,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   const [startupError, setStartupError] = useState<{
     error: unknown;
     retryParticipantStartup?: boolean;
+    // The study's development mode when startup failed, if it was read.
+    developmentModeEnabled?: boolean;
   } | null>(null);
   const [startupPhase, setStartupPhase] = useState<StartupPhase>('config-loading');
   // When the study config finished loading, for the participant's load timing.
@@ -648,10 +686,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         }
         let participantConfig = activeConfig;
         if (participantSession.participantConfigHash !== activeHash) {
-          participantConfig = (await storageEngine.getAllConfigsFromHash(
-            [participantSession.participantConfigHash],
-            canonicalStudyId,
-          ))[participantSession.participantConfigHash] as ParsedConfig<StudyConfig>;
+          participantConfig = getStoredParticipantConfig(
+            await storageEngine.getAllConfigsFromHash([participantSession.participantConfigHash], canonicalStudyId),
+            participantSession.participantConfigHash,
+          );
         }
 
         const resolvedCondition = resolveParticipantConditions({
@@ -779,7 +817,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           }).catch((error) => {
             console.error('Error fetching participant completion status:', error);
             if (isCurrentStartup()) {
-              setStartupError({ error, retryParticipantStartup: true });
+              setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes.developmentModeEnabled });
               setStartupPhase('error');
             }
           });
@@ -819,7 +857,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
         if (!isStorageFailure && initialAlertModal?.title !== 'Failed to connect to the storage engine') {
           if (isCurrentStartup()) {
-            setStartupError({ error, retryParticipantStartup: true });
+            setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');
           }
           return;
@@ -863,7 +901,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         } catch (fallbackError) {
           console.error('Error initializing fallback study store:', fallbackError);
           if (isCurrentStartup()) {
-            setStartupError({ error, retryParticipantStartup: true });
+            setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');
           }
         }
@@ -901,6 +939,19 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   }, [previewModes, previewStore]);
 
   const routing = useRoutes(routes);
+  const studyHref = useHref(`/${routeStudyId}`);
+  const resetEngine = configuredStorageEngine ?? storageEngine;
+  const resetSession = resetEngine && canonicalStudyId && canResetParticipantSession({
+    developmentModeEnabled: startupError?.developmentModeEnabled,
+    isParticipantStartupError: !!startupError?.retryParticipantStartup,
+    viewingParticipantId: participantId || urlParticipantId,
+  })
+    ? () => {
+      clearStoredParticipantIds(resetEngine, canonicalStudyId)
+        .then(() => { window.location.href = studyHref; })
+        .catch((error) => console.error('Error starting a new session:', error));
+    }
+    : undefined;
   const participantState = store?.store.getState();
   const loadingColorMode = activeConfig?.uiConfig?.colorMode === 'userPreference'
     ? initialSystemColorMode : activeConfig?.uiConfig?.colorMode;
@@ -961,6 +1012,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
             setStartupAttempt((attempt) => attempt + 1);
           }
           : undefined}
+        onResetSession={resetSession}
       />
     );
   } else if (stageEntryError) {
