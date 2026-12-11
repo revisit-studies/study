@@ -274,7 +274,9 @@
       "correctAnswer": [
         {
           "id": "cm-response",
-          "answer": 66
+          "answer": 66,
+          "acceptableLow": 61,
+          "acceptableHigh": 71
         }
       ]
     },
@@ -290,7 +292,9 @@
       "correctAnswer": [
         {
           "id": "cm-response",
-          "answer": 66
+          "answer": 66,
+          "acceptableLow": 61,
+          "acceptableHigh": 71
         }
       ]
     },
@@ -306,7 +310,9 @@
       "correctAnswer": [
         {
           "id": "cm-response",
-          "answer": 66
+          "answer": 66,
+          "acceptableLow": 61,
+          "acceptableHigh": 71
         }
       ]
     },
@@ -322,7 +328,9 @@
       "correctAnswer": [
         {
           "id": "cm-response",
-          "answer": 66
+          "answer": 66,
+          "acceptableLow": 61,
+          "acceptableHigh": 71
         }
       ]
     },
