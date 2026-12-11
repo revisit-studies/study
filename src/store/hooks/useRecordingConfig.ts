@@ -52,6 +52,11 @@ export function useRecordingConfig() {
   const firstScreenPermission = useMemo(() => flatSequence.findIndex(
     (name) => isScreenRecordingPermission(getComponent(name, studyConfig)),
   ), [flatSequence, studyConfig]);
+  const firstRecordingPermission = useMemo(() => flatSequence.findIndex((name) => {
+    const component = getComponent(name, studyConfig);
+    return isScreenRecordingPermission(component)
+      || (component?.type === 'react-component' && component.path === 'libraries/webcam-recording/assets/WebcamRecording.tsx');
+  }), [flatSequence, studyConfig]);
 
   const {
     recordScreen,
@@ -91,6 +96,8 @@ export function useRecordingConfig() {
 
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
+    isAfterRecordingPermission: firstRecordingPermission !== -1
+      && typeof currentStep === 'number' && currentStep > firstRecordingPermission,
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
       && typeof currentStep === 'number' && currentStep < firstScreenPermission,

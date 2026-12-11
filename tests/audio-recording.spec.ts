@@ -12,7 +12,7 @@ const blockedMessage = 'Your browser blocked the microphone. Click the icon next
 async function stubMicrophone(page: Page, mode: 'blocked' | 'held' | 'allowed', studyId = 'test-audio') {
   await page.addInitScript((initialMode) => {
     if (!sessionStorage.getItem('test-mic-mode')) sessionStorage.setItem('test-mic-mode', initialMode);
-    const start = MediaRecorder.prototype.start;
+    const { start } = MediaRecorder.prototype;
     MediaRecorder.prototype.start = function startRecording(timeslice?: number) {
       (window as MicrophoneWindow).recordingTrack = this.stream.getAudioTracks()[0];
       start.call(this, timeslice);
@@ -40,18 +40,19 @@ test('blocks an audio task until the participant allows the microphone', async (
 
   const main = page.getByRole('main');
   const header = page.getByRole('banner');
+  const recovery = page.getByRole('dialog', { name: 'Microphone required' });
   const prolificId = main.getByPlaceholder('Prolific ID');
-  await expect(main.getByText('Your microphone is needed to continue this task.')).toBeVisible();
-  await expect(main.getByRole('alert')).toHaveText(blockedMessage);
+  await expect(recovery.getByText('Your microphone is needed to continue this task.')).toBeVisible();
+  await expect(recovery.getByRole('alert')).toHaveText(blockedMessage);
   await expect(header.getByText('Recording error')).toBeVisible();
   await expect(prolificId).toBeHidden();
 
-  await main.getByRole('button', { name: 'Try again' }).click();
-  await expect(main.getByRole('alert')).toHaveText('Your microphone is still blocked. Allow it from the icon next to the address bar, then click Try again.');
+  await recovery.getByRole('button', { name: 'Try again' }).click();
+  await expect(recovery.getByRole('alert')).toHaveText('Your microphone is still blocked. Allow it from the icon next to the address bar, then click Try again.');
   await expect(prolificId).toBeHidden();
 
   await page.evaluate(() => sessionStorage.setItem('test-mic-mode', 'allowed'));
-  await main.getByRole('button', { name: 'Try again' }).click();
+  await recovery.getByRole('button', { name: 'Try again' }).click();
   await expect(prolificId).toBeVisible();
   await expect(header.getByText('Recording', { exact: true })).toBeVisible();
   await expect(header.getByText('Recording error')).toHaveCount(0);
@@ -89,7 +90,7 @@ test('preserves an unfinished response when the microphone disconnects', async (
     track.dispatchEvent(new Event('ended'));
   });
   await expect(response).toBeHidden();
-  await main.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('dialog', { name: 'Microphone required' }).getByRole('button', { name: 'Try again' }).click();
   await expect(response).toBeVisible();
   await expect(response).toHaveValue('participant-1');
   await expect(next).toBeEnabled();
@@ -106,7 +107,7 @@ test('lets the bundled microphone check detect sound after permission is retried
   await page.goto(`/${studyId}`);
 
   const main = page.getByRole('main');
-  const retry = main.getByRole('button', { name: 'Try again' });
+  const retry = page.getByRole('dialog', { name: 'Microphone required' }).getByRole('button', { name: 'Try again' });
   await advanceStudyStep(page, undefined, retry);
   await page.evaluate(() => sessionStorage.setItem('test-mic-mode', 'allowed'));
   await retry.click();
@@ -148,6 +149,14 @@ for (const width of [320, 375, 768, 1400]) {
       const badgeBox = (await badge.boundingBox())!;
       const progressBox = (await progress.boundingBox())!;
       expect(progressBox.x + progressBox.width).toBeLessThanOrEqual(badgeBox.x);
+      expect(Math.abs(progressBox.x + progressBox.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+
+      await page.evaluate(() => sessionStorage.setItem('test-mic-mode', 'allowed'));
+      await page.getByRole('dialog', { name: 'Microphone required' }).getByRole('button', { name: 'Try again' }).click();
+      await expect(header.getByText('Recording', { exact: true })).toBeVisible();
+      const activeProgressBox = (await progress.boundingBox())!;
+      expect(Math.abs(activeProgressBox.x + activeProgressBox.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(activeProgressBox.width - progressBox.width)).toBeLessThanOrEqual(1);
     } else {
       await expect(progress).toBeHidden();
     }
