@@ -12,7 +12,7 @@
         },
         {
           "label": "Interaction and Exploration",
-          "description": "Studies of interactive selection, network exploration, and chat-based analysis."
+          "description": "Studies of interactive selection and chat-based analysis."
         }
       ]
     },
@@ -153,7 +153,6 @@
     "example-brush-interactions",
     "example-cleveland",
     "example-llm-chatbot",
-    "example-mvnv",
     "example-VLAT-adaptive",
     "library-adaptive-vlat",
     "library-beauvis",
@@ -186,13 +185,15 @@
     "test-library",
     "test-likert-matrix",
     "test-parser-errors",
+    "test-pdf-export",
     "test-randomization",
     "test-component-timeout",
     "test-skip-logic",
     "test-step-logic",
     "test-global-store",
     "test-global-store-operations",
-    "test-global-store-failures"
+    "test-global-store-failures",
+    "test-load-performance"
   ],
   "configs": {
     "tutorial": {
@@ -371,11 +372,6 @@
       "group": "Perception and Literacy",
       "path": "example-cleveland/config.json"
     },
-    "example-mvnv": {
-      "tab": "Example Studies",
-      "group": "Interaction and Exploration",
-      "path": "example-mvnv/config.json"
-    },
     "library-adaptive-vlat": {
       "tab": "Libraries",
       "group": "Visualization Literacy and Numeracy",
@@ -548,6 +544,12 @@
       "path": "test-parser-errors/config.json",
       "test": true
     },
+    "test-pdf-export": {
+      "tab": "Tests",
+      "group": "Platform and Configuration",
+      "path": "test-pdf-export/config.json",
+      "test": true
+    },
     "test-randomization": {
       "tab": "Tests",
       "group": "Study Flow and Logic",
@@ -610,6 +612,10 @@
       "tab": "Tests",
       "group": "Global Store",
       "path": "test-global-store-failures/config.json"
+    },
+    "test-load-performance": {
+      "tab": "Tests",
+      "path": "test-load-performance/config.json"
     }
   }
 }

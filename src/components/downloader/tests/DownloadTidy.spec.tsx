@@ -13,6 +13,23 @@ import type { ParticipantDataWithStatus } from '../../../storage/types';
 import type { StoredAnswer } from '../../../store/types';
 import testConfigSimple from '../../../storage/tests/testConfigSimple.json';
 import { generateSequenceArray } from '../../../utils/handleRandomSequences';
+import { StudyModuleLoadError } from '../../../utils/studyModules';
+import type * as StudyModules from '../../../utils/studyModules';
+
+// Study code loads for real unless a test makes the next load fail.
+const studyModuleMocks = vi.hoisted(() => ({ failNext: null as Error | null }));
+vi.mock('../../../utils/studyModules', async (importOriginal) => {
+  const actual = await importOriginal() as typeof StudyModules;
+  return {
+    ...actual,
+    ensureStudyConfigModules: async (...args: Parameters<typeof actual.ensureStudyConfigModules>) => {
+      const failure = studyModuleMocks.failNext;
+      studyModuleMocks.failNext = null;
+      if (failure) throw failure;
+      return actual.ensureStudyConfigModules(...args);
+    },
+  };
+});
 
 const storageEngineHookMock = vi.hoisted(() => ({
   storageEngine: undefined as StorageEngine | undefined,
@@ -257,6 +274,12 @@ describe('getTableData', () => {
     const tableData = await getTableData(['correctAnswer'], [participant], makeStorageEngine({ 'hash-1': configWithExactAnswer }), 'test-study');
 
     expect(tableData.rows[0].correctAnswer).toBe(expected);
+  });
+
+  test('stops instead of exporting wrong scores when a scorer fails to download', async () => {
+    studyModuleMocks.failNext = new StudyModuleLoadError(['my-study/assets/Score.ts']);
+    await expect(getTableData(['correctAnswer'], [makeParticipant()], makeStorageEngine({ 'hash-1': configWithComponentMetadata }), 'test-study'))
+      .rejects.toThrow(StudyModuleLoadError);
   });
 
   test('falls back to the stored config when a legacy answer omits correctAnswer', async () => {
@@ -739,6 +762,54 @@ describe('DownloadTidy', () => {
     cleanup();
     storageEngineHookMock.storageEngine = undefined;
     vi.clearAllMocks();
+  });
+
+  test('explains optional fields on hover and keyboard focus without changing selection', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.mouseEnter(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Adds the time from the start to the end of each task, in milliseconds (1,000 milliseconds = 1 second).');
+    fireEvent.mouseLeave(durationButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    const eventsButton = screen.getByRole('button', { name: 'windowEvents' });
+    fireEvent.focus(eventsButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Adds a separate row for each task containing counts of recorded activity');
+    await waitFor(() => expect(within(document.body.querySelector('tbody')!).getByText('response')).not.toBeNull());
+    expect(within(document.body.querySelector('tbody')!).queryByText('windowEvents')).toBeNull();
+    fireEvent.blur(eventsButton);
+  });
+
+  test('replaces a focused tooltip when another field is hovered and closes on leaving', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.focus(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('start to the end of each task');
+
+    const answerButton = screen.getByRole('button', { name: 'answer' });
+    fireEvent.mouseEnter(answerButton);
+    await waitFor(() => {
+      const tooltips = screen.getAllByRole('tooltip');
+      expect(tooltips).toHaveLength(1);
+      expect(tooltips[0].textContent).toContain('participant’s answer to each question');
+      expect(window.getComputedStyle(tooltips[0]).pointerEvents).toBe('none');
+    });
+
+    fireEvent.mouseLeave(answerButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.blur(durationButton);
   });
 
   test('regression: previews generated object-valued factor parameters', async () => {

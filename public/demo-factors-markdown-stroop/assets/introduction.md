@@ -31,4 +31,3 @@ Try to respond as quickly and accurately as possible.
 - [Templating](https://revisit.dev/docs/designing-studies/templating/): use placeholders in component files and configs.
 - [Study sequences](https://revisit.dev/docs/designing-studies/sequences/study-sequences/): control block order, including random order.
 - [`cross` and `zip` actions](https://revisit.dev/docs/typedoc/interfaces/FactorCombinationExpression/): reference for combining factors and naming their outputs with `as`.
-- The [HTML version of this demo](../demo-factors-html-stroop) renders the trials with an HTML page instead of Markdown.

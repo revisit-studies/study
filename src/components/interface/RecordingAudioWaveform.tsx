@@ -27,6 +27,7 @@ export function RecordingAudioWaveform({
   const { dataCollectionEnabled } = modes;
 
   useEffect(() => {
+    let cancelled = false;
     let lastTime = 0;
     const frameInterval = 1000 / fps;
     const draw = (now: number) => {
@@ -97,6 +98,11 @@ export function RecordingAudioWaveform({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // The waveform may have unmounted while the browser answered; release the late stream.
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         mediaStreamRef.current = stream;
 
         const context = new window.AudioContext();
@@ -121,6 +127,7 @@ export function RecordingAudioWaveform({
     setupAudio();
 
     return () => {
+      cancelled = true;
       cancelAnimationFrame(animationFrameIdRef.current);
       if (analyserRef.current) analyserRef.current.disconnect();
       if (sourceRef.current) sourceRef.current.disconnect();

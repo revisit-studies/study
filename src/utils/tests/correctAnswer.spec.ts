@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import {
+  beforeAll, describe, expect, test,
+} from 'vitest';
 import {
   Answer, Response, StoredAnswer,
 } from '../../parser/types';
@@ -8,6 +10,21 @@ import {
 } from '../correctAnswer';
 
 import { componentAnswersAreCorrect, getComponentAnswerStatus } from '../componentCorrectness';
+import { preloadStudyModules } from '../studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'demo-form-elements/assets/CustomResponseCard.tsx',
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EmptyStringValidation.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+    'test-response-functions/assets/SelectionScore.response.ts',
+    'test-response-functions/assets/SliderScore.ts',
+    'libraries/test/assets/test.tsx',
+  ]);
+});
 
 type TestStoredAnswer = StoredAnswer['answer'][string];
 type TestCorrectAnswer = Answer['answer'];

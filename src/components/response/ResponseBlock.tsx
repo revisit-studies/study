@@ -21,6 +21,7 @@ import {
 } from '../../store/store';
 
 import { NextButton } from '../NextButton';
+import { getNextButtonText } from '../nextButtonLayout';
 import {
   generateInitFields, mergeReactiveAnswers, useAnswerField,
 } from './utils';
@@ -49,6 +50,7 @@ import {
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
+import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
 import { useManagedTrrack } from '../../store/hooks/useRevisitTrrack';
 import { useTrialProvenance } from '../../store/hooks/useTrialProvenance';
@@ -347,6 +349,8 @@ export function ResponseBlock({
     [allResponsesWithDefaults],
   );
 
+  // Re-read the modules if one finishes loading after this block first renders.
+  const studyModulesVersion = useStudyModules();
   const customResponseModules = useMemo(() => Object.fromEntries(
     customResponses.map((response) => [response.id, {
       response,
@@ -355,7 +359,8 @@ export function ResponseBlock({
   ) as Record<string, {
     response: (typeof customResponses)[number];
     module: ReturnType<typeof getCustomResponseModule>;
-  }>, [customResponses]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }>, [customResponses, studyModulesVersion]);
 
   const customResponseValidators = useMemo(
     () => Object.fromEntries(
@@ -1087,7 +1092,7 @@ export function ResponseBlock({
     if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
   }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, buttonAutoAdvancePending, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, identifier, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, storeDispatch, usedAllAttempts]);
 
-  const nextButtonText = useMemo(() => config?.nextButtonText ?? studyConfig.uiConfig.nextButtonText ?? 'Next', [config, studyConfig]);
+  const nextButtonText = useMemo(() => getNextButtonText(config, studyConfig.uiConfig), [config, studyConfig]);
 
   useEffect(() => {
     if (isAnalysis || currentSubmitAttempt !== undefined) {

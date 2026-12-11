@@ -18,14 +18,7 @@ import { responseValueKeys } from '../utils/responseVisibility';
 import { compileTemplate } from '../utils/handlebars';
 import { useTemplateAnswerContext } from '../store/hooks/useTemplateAnswerContext';
 import { useAssetStatus, useAssetLoadStatus } from '../store/hooks/useAssetStatus';
-
-const modules = import.meta.glob<{ default: ComponentType<StimulusParams<ReactComponent['parameters'], unknown>> }>(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: true },
-);
+import { getStudyModule, getStudyModuleStatus, useStudyModules } from '../utils/studyModules';
 
 export function ReactComponentController({ currentConfig, provState, answers }: { currentConfig: ReactComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
   const globalVariables = useGlobalStore();
@@ -34,17 +27,19 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
   const templateData = useTemplateAnswerContext();
   const templatedPath = templateData ? compileTemplate(currentConfig.path, currentConfig.parameters ?? {}, { noEscape: true, data: templateData }) : undefined;
   const reactPath = templatedPath ? `../public/${templatedPath}` : undefined;
-  const StimulusComponent = reactPath ? modules[reactPath]?.default : undefined;
+  // Re-render once this stimulus's code arrives. The parser preloads paths named
+  // in the config; templated paths are only known here and load on first use.
+  useStudyModules();
+  const StimulusComponent = templatedPath
+    ? getStudyModule(templatedPath)?.default as ComponentType<StimulusParams<ReactComponent['parameters'], unknown>> | undefined
+    : undefined;
+  const moduleLoading = !!templatedPath && getStudyModuleStatus(templatedPath) === 'loading';
   const identifier = useCurrentIdentifier();
   const provenance = useTrialProvenance('stimulus');
   const retainedValues = useStoreSelector((state) => state.trialValidation[identifier]?.stimulus.values);
   const [restoredAnswers] = useState(() => ({ ...answers[identifier]?.answer, ...retainedValues }));
   const [restoreAttempt, setRestoreAttempt] = useState(0);
-  // Registration is part of the study-state hook contract but no longer drives any UI.
-  const stateContext = useMemo(() => ({
-    answers: restoredAnswers,
-    register: () => () => {},
-  }), [restoredAnswers]);
+  const stateContext = useMemo(() => ({ answers: restoredAnswers }), [restoredAnswers]);
   const hostResponseKeys = new Set((currentConfig.response ?? [])
     .filter((response) => response.type !== 'reactive').flatMap(responseValueKeys));
   const hasSavedData = !!provenance || Object.keys(stateContext.answers).some((key) => !hostResponseKeys.has(key));
@@ -85,10 +80,10 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
 
   const requestKey = `${identifier}:${reactPath}`;
   const { status: componentStatus, onReady: handleReady, onError: handleRuntimeError } = useAssetLoadStatus(requestKey);
-  const assetStatus = !templateData ? 'loading' : !StimulusComponent ? 'error' : componentStatus;
+  const assetStatus = !templateData || moduleLoading ? 'loading' : !StimulusComponent ? 'error' : componentStatus;
   useAssetStatus(assetStatus);
 
-  if (!templateData) {
+  if (!templateData || moduleLoading) {
     return null;
   }
 

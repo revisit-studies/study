@@ -19,6 +19,7 @@ test('uses the same participant ID precedence as Shell when selecting storage', 
 
 vi.mock('../parser/parser', () => ({
   parseGlobalConfig: vi.fn(),
+  warmStudyConfigValidator: vi.fn(),
 }));
 
 vi.mock('../storage/initialize', () => ({

@@ -2,11 +2,12 @@ import {
   Alert, Button, Group, Kbd,
 } from '@mantine/core';
 import {
-  ReactNode, useEffect, useMemo, useRef, useState,
+  ReactNode, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { IconInfoCircle, IconAlertTriangle } from '@tabler/icons-react';
 import { useNavigate } from 'react-router';
 import { useNextStep } from '../store/hooks/useNextStep';
+import { RecordingContext } from '../store/hooks/useRecording';
 import { shouldIgnoreEnter } from './keyboardUtils';
 import type { IndividualComponent, ResponseBlockLocation } from '../parser/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -21,12 +22,7 @@ import {
   getAutoAdvanceWarning,
 } from './nextButtonTimeout';
 import { useStartupInteractionBlocked } from './StartupContext';
-
-const nextButtonJustify = {
-  left: 'flex-start',
-  center: 'center',
-  right: 'flex-end',
-} as const;
+import { getNextButtonAlignment, nextButtonJustify } from './nextButtonLayout';
 
 type Props = {
   label?: string;
@@ -49,11 +45,12 @@ export function NextButton({
   onNext,
   hideNextButton = false,
 }: Props) {
-  const { isNextDisabled, goToNextStep } = useNextStep(config?.response, config?.correctAnswer);
+  const { isNextDisabled, goToNextStep, visitStartedAt } = useNextStep(config?.response, config?.correctAnswer);
   const studyConfig = useStudyConfig();
   const navigate = useNavigate();
   const identifier = useCurrentIdentifier();
   const startupInteractionBlocked = useStartupInteractionBlocked();
+  const { isWaitingForAudioRecording, getTaskTime = Date.now } = useContext(RecordingContext) ?? {};
 
   const nextButtonDisableTime = config?.nextButtonDisableTime ?? studyConfig.uiConfig.nextButtonDisableTime;
   const nextButtonEnableTime = config?.nextButtonEnableTime ?? studyConfig.uiConfig.nextButtonEnableTime ?? 0;
@@ -71,24 +68,24 @@ export function NextButton({
     }
 
     autoAdvanceTriggered.current = false;
-    const start = Date.now();
-    setTimer(0);
+    const start = visitStartedAt ?? getTaskTime();
+    setTimer(getTaskTime() - start);
     const interval = setInterval(() => {
-      setTimer(Date.now() - start);
+      setTimer(getTaskTime() - start);
     }, 100);
     return () => {
       clearInterval(interval);
     };
-  }, [identifier, startupInteractionBlocked]);
+  }, [getTaskTime, identifier, startupInteractionBlocked, visitStartedAt]);
 
   useEffect(() => {
-    if (startupInteractionBlocked || timer === undefined) {
+    if (startupInteractionBlocked || isWaitingForAudioRecording || timer === undefined) {
       return;
     }
     if (nextButtonDisableTime && timer >= nextButtonDisableTime && studyConfig.uiConfig.timeoutReject) {
       navigate(`./../__timedOut${window.location.search}`);
     }
-  }, [nextButtonDisableTime, timer, navigate, startupInteractionBlocked, studyConfig.uiConfig.timeoutReject]);
+  }, [isWaitingForAudioRecording, nextButtonDisableTime, timer, navigate, startupInteractionBlocked, studyConfig.uiConfig.timeoutReject]);
 
   useEffect(() => {
     if (startupInteractionBlocked || isNextDisabled || timer === undefined || nextButtonAutoAdvanceTime === undefined || timer < nextButtonAutoAdvanceTime || autoAdvanceTriggered.current) {
@@ -148,7 +145,7 @@ export function NextButton({
   const nextButtonDisabled = startupInteractionBlocked
     || disabled || isNextDisabled || !buttonTimerSatisfied;
   const previousButtonText = config?.previousButtonText ?? studyConfig.uiConfig.previousButtonText ?? 'Previous';
-  const nextButtonAlignment = config?.nextButtonAlignment ?? studyConfig.uiConfig.nextButtonAlignment ?? 'right';
+  const nextButtonAlignment = getNextButtonAlignment(config, studyConfig.uiConfig);
   const componentWidth = config && getComponentContainerStyle(config.type, config.style);
 
   return (

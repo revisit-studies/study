@@ -28,6 +28,9 @@ jobs:
 
       - name: delete preview from current-only snapshot
         run: .github/scripts/publish-pages-snapshot.sh ./empty-pages "PR${{ github.event.number }}" ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
       - name: Comment on PR
         uses: hasura/comment-progress@v2.3.0

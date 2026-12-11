@@ -180,14 +180,19 @@ export interface StageData {
 export type ModesAndStageData = {
   modes: StudyModes;
   stageData: StageData;
-  sequenceArray?: Sequence[];
+  // Only reserving a new slot needs it, so startup may pass it still loading.
+  sequenceArray?: Sequence[] | Promise<Sequence[]>;
+  // The participant's assignment as read under the admission lock, or null
+  // when it has none. Undefined means the engine must read it.
+  existingAssignment?: SequenceAssignment | null;
 };
 
 // Reuse the orders prepared during startup. Admission still rechecks policy
 // under its own lock rather than trusting the earlier modes snapshot.
 export type ParticipantSessionBootstrapData = {
   modesDocument: Record<REVISIT_MODE, boolean> & { stage?: StageData };
-  sequenceArray: Sequence[];
+  // May still be loading: a returning participant never waits for it.
+  sequenceArray: Sequence[] | Promise<Sequence[]>;
 };
 
 export interface ConditionData {
@@ -517,6 +522,8 @@ export abstract class StorageEngine {
 
   private pendingAssetOperations = new Set<Promise<unknown>>();
 
+  private audioWriteChains = new Map<string, Promise<unknown>>();
+
   private failedAssetUploads = new Map<string, Error>();
 
   private failedAssetRetryOperations = new Map<string, AssetRetryOperation>();
@@ -566,14 +573,22 @@ export abstract class StorageEngine {
   // Gets an object from the storage engine. The object is identified by its type and studyId.
   protected abstract _getFromStorage<T extends StorageObjectType>(prefix: string, type: T, studyId?: string, strict?: boolean, fresh?: boolean): Promise<StorageObject<T> | null>;
 
-  // Pushes an object to the storage engine. The object is identified by its type and studyId.
-  protected abstract _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>): Promise<void>;
+  // Pushes an object to the storage engine. The object is identified by its type and studyId,
+  // which defaults to the engine's current study.
+  protected abstract _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>, studyId?: string): Promise<void>;
 
   // Deletes an object from the storage engine. The object is identified by its type and studyId.
   protected abstract _deleteFromStorage<T extends StorageObjectType>(prefix: string, type: T): Promise<void>;
 
   // Caches an object in the storage engine (using cache headers) to avoid fetching it from the server every time.
   protected abstract _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T): Promise<void>;
+
+  // Whether a non-empty object is stored. Engines that can check metadata
+  // override this so the check does not download the object.
+  protected async _storageObjectExists<T extends StorageObjectType>(prefix: string, type: T, studyId?: string): Promise<boolean> {
+    const stored = await this._getFromStorage(prefix, type, studyId);
+    return !!stored && Object.keys(stored).length > 0;
+  }
 
   /* Realtime database --------------------------------------------------- */
   // Verifies that the realtime study database and storage is set up correctly.
@@ -642,6 +657,11 @@ export abstract class StorageEngine {
   // operations whose correctness depends on multiple reads and writes, such as assigning
   // the final available participant slot or rejecting a participant with a pending save.
   protected abstract _runWithLock<T>(lockKey: string, operation: () => Promise<T>): Promise<T>;
+
+  /** Waits for lock releases still committing in the background, if the engine has any. */
+  async settleLockReleases(): Promise<void> {
+    // Engines that release locks before returning have nothing to wait for.
+  }
 
   // Sets up the study database (firestore, indexedDB, etc.) for the given studyId. Also sets the studyId in the storage engine.
   abstract initializeStudyDb(studyId: string): Promise<void>;
@@ -1166,21 +1186,33 @@ export abstract class StorageEngine {
 
   private trackAssetOperation<T>(assetKey: string, operation: () => Promise<T>) {
     this.noteAssetUploadActivity();
-    this.clearAssetUploadError(assetKey);
-    this.failedAssetRetryOperations.delete(assetKey);
+    // Microphone recovery can save multiple takes to one audio asset. Commit them in recording order.
+    const isAudio = assetKey.startsWith('audio/');
+    const previousWrite = isAudio ? this.audioWriteChains.get(assetKey) : undefined;
+    const start = () => {
+      this.clearAssetUploadError(assetKey);
+      this.failedAssetRetryOperations.delete(assetKey);
+      return operation();
+    };
 
-    const operationPromise = operation()
+    const operationPromise = (previousWrite ? previousWrite.then(start, start) : start())
       .catch((error) => {
         const normalizedError = normalizeError(error);
-        this.recordAssetUploadError(assetKey, normalizedError);
-        this.failedAssetRetryOperations.set(assetKey, operation);
+        if (!isAudio || this.audioWriteChains.get(assetKey) === operationPromise) {
+          this.recordAssetUploadError(assetKey, normalizedError);
+          this.failedAssetRetryOperations.set(assetKey, operation);
+        }
         throw normalizedError;
       })
       .finally(() => {
+        if (isAudio && this.audioWriteChains.get(assetKey) === operationPromise) {
+          this.audioWriteChains.delete(assetKey);
+        }
         this.pendingAssetOperations.delete(operationPromise);
         this.noteAssetUploadActivity();
       });
 
+    if (isAudio) this.audioWriteChains.set(assetKey, operationPromise);
     this.pendingAssetOperations.add(operationPromise);
 
     return operationPromise;
@@ -1371,21 +1403,62 @@ export abstract class StorageEngine {
     }
   }
 
-  async saveConfig(config: StudyConfig) {
-    await this._runWithLock(ADMISSION_POLICY_LOCK_KEY, async () => {
+  /**
+   * Stores and activates the study config if it is not already the active one.
+   * Resolves to true when the config was not already active when this call
+   * started. This call or a concurrent one may then have changed the stage's
+   * condition keys, so callers must re-read modes afterwards.
+   */
+  async saveConfig(config: StudyConfig): Promise<boolean> {
+    const { studyId } = this;
+    if (!studyId) throw new Error('Study ID is not set');
+    const configHash = await hash(JSON.stringify(config));
+    // Fast path, taken on every participant load after the first one per
+    // deploy. The active hash is written only after its config upload succeeds
+    // (see activateConfig), so a match means the config is already stored and
+    // the study-wide lock, which would queue every arriving participant, is not
+    // needed.
+    if (await this._getCurrentConfigHash() === configHash) {
+      // The engine may have switched studies while the hash was read, so the
+      // repair targets the study this call started for.
+      this.repairMissingConfig(config, configHash, studyId);
+      return false;
+    }
+    return this.saveConfigLocked(config, configHash);
+  }
+
+  private async saveConfigLocked(config: StudyConfig, configHash: string) {
+    return this._runWithLock(ADMISSION_POLICY_LOCK_KEY, async () => {
       if (!this.studyId) throw new Error('Study ID is not set');
       const currentConfigHash = await this._getCurrentConfigHash();
-      const configHash = await hash(JSON.stringify(config));
-      const storedConfig = currentConfigHash === configHash
-        ? await this._getFromStorage(`configs/${configHash}`, 'config') : null;
-      if (storedConfig && Object.keys(storedConfig).length > 0) return;
+      // Another session may have activated this config while we waited for the
+      // lock. Modes read before that are stale, so still report a change.
+      if (currentConfigHash === configHash && await this._storageObjectExists(`configs/${configHash}`, 'config')) return true;
       const keys = getConfigConditionKeys(config);
       await this.validateStageConditions(this.studyId, keys);
       await this._pushToStorage(`configs/${configHash}`, 'config', config);
       await this._cacheStorageObject(`configs/${configHash}`, 'config');
       // Failed uploads must not advance the append-only condition definitions.
       await this.activateConfig(configHash, keys);
+      return true;
     });
+  }
+
+  // Background config repair, awaited by test resets before they clear storage.
+  protected configRepair: Promise<void> = Promise.resolve();
+
+  // A config object deleted by hand from storage used to be re-uploaded by the
+  // next participant. Keep that repair, off the participant's startup path. It
+  // only restores the content-addressed object, for the study it was started
+  // for: it never activates a config or changes stage settings, so a later
+  // activation or a switch to another study cannot be undone by it.
+  private repairMissingConfig(config: StudyConfig, configHash: string, studyId: string) {
+    this.configRepair = this._storageObjectExists(`configs/${configHash}`, 'config', studyId)
+      .then(async (stored) => {
+        if (stored) return;
+        await this._pushToStorage(`configs/${configHash}`, 'config', config, studyId);
+      })
+      .catch((error) => console.warn('Failed to verify the stored study config:', error));
   }
 
   protected async activateConfig(configHash: string, keys: string[]) {
@@ -1406,6 +1479,7 @@ export abstract class StorageEngine {
   }
 
   // Gets the current participant ID from the URL, local persistence, or generates a new one if none exists.
+  // Keep `hasExistingParticipant` in step with the order used here.
   async getCurrentParticipantId(urlParticipantId?: string) {
     // Prioritize urlParticipantId and avoid persisting it across pages.
     if (urlParticipantId) {
@@ -1429,6 +1503,7 @@ export abstract class StorageEngine {
     }
 
     this.currentParticipantId = uuidv4();
+    this.generatedParticipantId = this.currentParticipantId;
     await this.participantStore.setItem(storageKey, this.currentParticipantId);
     return this.currentParticipantId;
   }
@@ -1444,14 +1519,23 @@ export abstract class StorageEngine {
     return this.currentParticipantId;
   }
 
+  // Whether `getCurrentParticipantId` would return an existing participant instead of creating
+  // one, checking the same sources in the same order, without creating or storing anything.
+  async hasExistingParticipant(studyId: string, urlParticipantId?: string) {
+    if (urlParticipantId || this.currentParticipantId) return true;
+    return !!await this.peekCurrentParticipantId(studyId);
+  }
+
   // Clears the current participant ID from persistence and resets the currentParticipantId property.
-  async clearCurrentParticipantId() {
+  // Pass studyId to clear a study this engine has not been initialized for.
+  async clearCurrentParticipantId(studyId?: string) {
     this.currentParticipantId = undefined;
-    if (!this.studyId) {
+    const studyIdToUse = studyId || this.studyId;
+    if (!studyIdToUse) {
       throw new Error('Study ID is not set');
     }
 
-    const storageKey = `${this.collectionPrefix}${this.studyId}/currentParticipantId`;
+    const storageKey = `${this.collectionPrefix}${studyIdToUse}/currentParticipantId`;
     await this.participantStore.removeItem(storageKey);
   }
 
@@ -1467,7 +1551,7 @@ export abstract class StorageEngine {
     if (!this.currentParticipantId || !this.studyId) throw new Error('Participant not initialized');
     const { modes, stageData } = bootstrapData;
     const stage = stageData.allStages.find((item) => item.stageName === stageData.currentStage.stageName)!;
-    const sequences = bootstrapData.sequenceArray
+    const sequences = (await bootstrapData.sequenceArray)
       ?? await this.getSequenceArray(await this._getCurrentConfigHash() ? participantConfigHash : undefined);
     if (!sequences?.length) throw new Error('Latin square not initialized');
     const existing = modes.dataCollectionEnabled ? await this._getSequenceAssignment(this.currentParticipantId) : null;
@@ -1679,6 +1763,13 @@ export abstract class StorageEngine {
 
   protected hasAtomicSequenceReservation = false;
 
+  // Set when the last initializeParticipantSession stored a new participant
+  // record. Only used to label load timings: completion is still checked.
+  private newlyCreatedParticipant: { studyId: string; participantId: string } | undefined;
+
+  // A participant ID generated by this engine, which therefore has no stored record yet.
+  private generatedParticipantId?: string;
+
   protected async prepareParticipantReservation(participantId: string) {
     return this._getSequenceAssignment(participantId);
   }
@@ -1705,6 +1796,7 @@ export abstract class StorageEngine {
     urlParticipantId?: string,
     bootstrapData?: ParticipantSessionBootstrapData,
   ) {
+    this.newlyCreatedParticipant = undefined;
     await this.verifyStudyDatabase();
 
     // Ensure that we have a participantId
@@ -1724,7 +1816,9 @@ export abstract class StorageEngine {
       }
     }
     if (cachedParticipant && (cachedParticipant.globalStoreRevision !== undefined || config.globalVariables !== undefined)
-      && (await this.getModes(this.studyId!)).dataCollectionEnabled) {
+      // A startup snapshot that says collection is off may predate a Study
+      // Designer enabling it, so only an enabled snapshot skips the fresh read.
+      && (bootstrapData?.modesDocument?.dataCollectionEnabled || (await this.getModes(this.studyId!)).dataCollectionEnabled)) {
       const remote = await this.getParticipantSessionSnapshot(this.currentParticipantId);
       if (isParticipantData(remote) && (remote.finalized || isStaleGlobalStoreSnapshot(cachedParticipant, remote))) {
         // Trial assets have logical keys, so an older local copy must not shadow the new history.
@@ -1741,8 +1835,10 @@ export abstract class StorageEngine {
       return cachedParticipant;
     }
 
-    // Check if the participant has already been initialized
-    let participant = await this._getFromStorage(
+    // Check if the participant has already been initialized. An ID this browser
+    // just generated cannot have a stored record yet; the read inside the lock
+    // below still covers another tab that picked up the same new ID.
+    let participant = this.generatedParticipantId === this.currentParticipantId ? null : await this._getFromStorage(
       `participants/${this.currentParticipantId}`,
       'participantData',
     );
@@ -1762,7 +1858,19 @@ export abstract class StorageEngine {
     }
 
     let autoTimeoutEnabled = false;
+    let participantCreated = false;
+    let sequenceArray = bootstrapData?.sequenceArray;
     const initializeParticipant = async (): Promise<ParticipantData> => {
+      // The reservation starts from the participant's current assignment. Read
+      // it alongside the participant record, which it does not depend on, so
+      // both cost one round trip. Both reads happen under this lock, and atomic
+      // engines reread the assignment in their reservation transaction before
+      // writing. A found record makes this read unnecessary, so its failure
+      // only matters if the reservation uses it.
+      const assignmentRead = this.prepareParticipantReservation(this.currentParticipantId!).then(
+        (assignment) => ({ assignment }),
+        (error: unknown) => ({ error }),
+      );
       // Another session may have completed initialization while this session waited
       // for the lock, so always read the participant record again inside it.
       let existingParticipant = await this._getFromStorage(
@@ -1777,13 +1885,28 @@ export abstract class StorageEngine {
         return existingParticipant;
       }
 
+      // Engines without atomic reservation must recheck policy under their
+      // admission lock. Atomic engines re-read modes inside the reservation
+      // transaction, so the startup snapshot can prepare it, but only when it
+      // leads into that transaction: a snapshot showing data collection off
+      // would skip it, and one without a stage would write a default stage over
+      // one another session may have set since. Read those afresh.
+      const startupModes = bootstrapData?.modesDocument;
+      const reuseStartupModes = !this.cloudEngine
+        || (this.hasAtomicSequenceReservation && !!startupModes?.dataCollectionEnabled && !!startupModes.stage);
+      const { modes, stageData } = await this.getModesAndStageData(
+        this.studyId!,
+        reuseStartupModes ? startupModes : undefined,
+      );
       // A previous attempt can leave an active assignment with no participant
       // record when both its participant write and its own cleanup failed. Release
       // it before counting, so the participant's abandoned slot cannot keep them
       // out of the stage, and the retry below assigns them afresh.
-      const existingReservation = await this.prepareParticipantReservation(this.currentParticipantId!);
-
-      const { modes, stageData } = await this.getModesAndStageData(this.studyId!, this.cloudEngine ? undefined : bootstrapData?.modesDocument);
+      const assignmentResult = await assignmentRead;
+      // The assignment only matters while data is collected. Otherwise nothing
+      // is written, so a failed read must not stop the participant.
+      if ('error' in assignmentResult && modes.dataCollectionEnabled) throw assignmentResult.error;
+      const existingReservation = 'error' in assignmentResult ? undefined : assignmentResult.assignment;
       const currentStage = stageData.currentStage.stageName;
       autoTimeoutEnabled = modes.dataCollectionEnabled && modes.autoTimeoutMinutes !== undefined;
       const currentStageInfo = stageData.allStages.find((stage) => stage.stageName === currentStage);
@@ -1799,7 +1922,9 @@ export abstract class StorageEngine {
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
       let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
       try {
-        sequence = await this._getSequence(conditions, { modes, stageData, sequenceArray: bootstrapData?.sequenceArray }, config, participantConfigHash);
+        sequence = await this._getSequence(conditions, {
+          modes, stageData, sequenceArray, existingAssignment: existingReservation,
+        }, config, participantConfigHash);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
         // later failure leaves an assignment that occupies a stage slot with no
@@ -1836,6 +1961,9 @@ export abstract class StorageEngine {
           if (!await this.confirmParticipantReservation(participantData, sequence.reservationToken)) {
             throw new Error('The participant reservation changed while joining. Please reload.');
           }
+          // A completed assignment can be reused when its participant record is
+          // missing. That participant was not created by this load.
+          participantCreated = !existingReservation || existingReservation.completed === null;
         } else {
           await this.cacheParticipantDataSnapshot(participantData, this.currentParticipantId);
         }
@@ -1857,6 +1985,10 @@ export abstract class StorageEngine {
     const admit = () => (this.hasAtomicSequenceReservation
       ? this._runWithLock(`initialize-participant-${this.currentParticipantId}`, initializeParticipant)
       : this._runWithLock(ADMISSION_POLICY_LOCK_KEY, initializeParticipant));
+    // Engines without atomic reservation admit under the study-wide lock, so
+    // wait for a sequence array still loading before taking it, rather than
+    // holding up every other joining participant meanwhile.
+    if (!this.hasAtomicSequenceReservation) sequenceArray = await sequenceArray;
     let initializedParticipant: ParticipantData | undefined;
     while (!initializedParticipant) {
       try {
@@ -1885,6 +2017,7 @@ export abstract class StorageEngine {
     }
 
     this.participantData = initializedParticipant;
+    if (participantCreated) this.newlyCreatedParticipant = { studyId: this.studyId!, participantId: initializedParticipant.participantId };
     return initializedParticipant;
   }
 
@@ -2473,6 +2606,14 @@ export abstract class StorageEngine {
     }
   }
 
+  /**
+   * Whether the last initializeParticipantSession stored a new record for this
+   * participant, rather than resuming one. Labels load timings only.
+   */
+  isNewlyCreatedParticipant(participantId: string) {
+    return this.newlyCreatedParticipant?.studyId === this.studyId && this.newlyCreatedParticipant?.participantId === participantId;
+  }
+
   async getParticipantCompletionStatus(participantId?: string, studyId?: string): Promise<boolean> {
     const studyIdToUse = this.studyId || studyId;
     const participantIdToUse = participantId || this.currentParticipantId;
@@ -2506,7 +2647,11 @@ export abstract class StorageEngine {
     const { studyId, currentParticipantId } = this;
     // Keep finalization in the local update queue through the final flush and
     // completion marker, so accepted background writes cannot arrive afterward.
-    return this.updateParticipantDataLocally(studyId, currentParticipantId, (assertCurrentSession) => this.finalizeParticipantSession(assertCurrentSession));
+    const result = await this.updateParticipantDataLocally(studyId, currentParticipantId, (assertCurrentSession) => this.finalizeParticipantSession(assertCurrentSession));
+    // The study end page may redirect right away, which would cut off a release
+    // still committing and leave the participant's lock held until it expires.
+    await this.settleLockReleases();
+    return result;
   }
 
   private async finalizeParticipantSession(assertCurrentSession: () => void): Promise<FinalizeParticipantResult> {
@@ -2837,11 +2982,15 @@ export abstract class StorageEngine {
     blob: Blob,
     taskName: string,
   ) {
+    const { studyId, currentParticipantId } = this;
     return this.trackAssetOperation(`audio/${taskName}`, async () => {
-      if (this.studyId === undefined) {
+      if (studyId === undefined) {
         throw new Error('Study ID is not set');
       }
-      const modes = await this.getModes(this.studyId);
+      const modes = await this.getModes(studyId);
+      if (this.studyId !== studyId || this.currentParticipantId !== currentParticipantId) {
+        throw new Error('The participant session changed before audio could be uploaded.');
+      }
       if (!modes.dataCollectionEnabled) {
         throw new Error('Data collection is disabled for this study');
       }
@@ -2901,14 +3050,15 @@ export abstract class StorageEngine {
     });
   }
 
-  // Gets the sequence array from the storage engine.
-  async getSequenceArray(configHash?: string) {
+  // Gets the sequence array from the storage engine, for the current study unless another is given.
+  async getSequenceArray(configHash?: string, studyId?: string) {
     await this.verifyStudyDatabase();
 
     const version = configHash ?? await this._getCurrentConfigHash();
     const sequenceArrayDocData = await this._getFromStorage(
       version ? `configs/${version}` : '',
       'sequenceArray',
+      studyId,
     );
 
     return Array.isArray(sequenceArrayDocData) ? sequenceArrayDocData : null;
@@ -2916,28 +3066,35 @@ export abstract class StorageEngine {
 
   // Only first-time preparation takes a config-specific lock. Every caller gets
   // the published array, including callers that waited for another publisher.
+  // Startup does not wait for this, so the engine may switch studies before it
+  // finishes: it reads and writes only the study it started for, and stops
+  // rather than take a lock in another study.
   async getOrCreateSequenceArray(configHash: string, generate: () => Sequence[]) {
-    const existing = await this.getSequenceArray(configHash);
+    const { studyId } = this;
+    if (!studyId) throw new Error('Study ID is not set');
+    const existing = await this.getSequenceArray(configHash, studyId);
     if (existing) return existing;
+    if (this.studyId !== studyId) throw new Error('The study changed while its sequences were being prepared');
 
     return this._runWithLock(`prepare-sequences-${configHash}`, async () => {
-      const prepared = await this.getSequenceArray(configHash);
+      const prepared = await this.getSequenceArray(configHash, studyId);
       if (prepared) return prepared;
       const sequences = generate();
-      await this.setSequenceArray(sequences, configHash);
+      await this.setSequenceArray(sequences, configHash, studyId);
       return sequences;
     });
   }
 
-  // Sets the sequence array in the storage engine.
-  async setSequenceArray(latinSquare: Sequence[], configHash?: string) {
+  // Sets the sequence array in the storage engine, for the current study unless another is given.
+  async setSequenceArray(latinSquare: Sequence[], configHash?: string, studyId?: string) {
     await this.verifyStudyDatabase();
 
     const version = configHash ?? await this._getCurrentConfigHash();
-    await this._pushToStorage(version ? `configs/${version}` : '', 'sequenceArray', latinSquare);
+    await this._pushToStorage(version ? `configs/${version}` : '', 'sequenceArray', latinSquare, studyId);
   }
 
   protected async __testingReset() {
+    await this.configRepair;
     this.clearPendingParticipantDataWriteTimer();
     this.pendingParticipantDataWrite = undefined;
     this.participantDataWriteChain = Promise.resolve();
@@ -2945,6 +3102,7 @@ export abstract class StorageEngine {
     this.participantDataWriteError = null;
     this.pendingAssetUploads.clear();
     this.pendingAssetOperations.clear();
+    this.audioWriteChains.clear();
     this.failedAssetUploads.clear();
     this.failedAssetRetryOperations.clear();
     this.globalStorePendingTrials.clear();

@@ -53,4 +53,18 @@ describe('useAsyncResource', () => {
     rerender({ key: 'error' });
     await waitFor(() => expect(result.current).toMatchObject({ key: 'error', status: 'error' }));
   });
+
+  test('renders a value that is already loaded without a loading state or a request', async () => {
+    const load = vi.fn();
+    const peek = vi.fn((key: string) => (key === 'cached' ? 'text' : undefined));
+    const { result, rerender } = renderHook(
+      ({ key }: { key: string }) => useAsyncResource(key, load, peek),
+      { initialProps: { key: 'cached' } },
+    );
+
+    expect(result.current).toEqual({ key: 'cached', status: 'success', value: 'text' });
+    expect(load).not.toHaveBeenCalled();
+    rerender({ key: 'other' });
+    await waitFor(() => expect(load).toHaveBeenCalledWith('other'));
+  });
 });

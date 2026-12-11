@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
-  advanceStudyStep, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
+  advanceStudyStep, disableDevelopmentMode, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
 } from './utils';
 
 const studyId = 'demo-entire-screen-recording';
@@ -36,20 +36,10 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function disableDevelopmentMode(page: Page, id: string) {
-  await page.goto(`/analysis/stats/${id}/manage`);
-  const developmentMode = page.getByLabel('Development Mode', { exact: true });
-  await expect(developmentMode).toBeChecked();
-  await page.locator(`label[for="${await developmentMode.getAttribute('id')}"]`).click();
-  await expect(developmentMode).not.toBeChecked();
-  await page.reload();
-  await expect(developmentMode).not.toBeChecked();
-}
-
 test('rejects a window share, blocks on reload, and preserves an interrupted recording', async ({ page }) => {
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   await advanceStudyStep(page);
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
@@ -124,7 +114,7 @@ test('prompts on the first recorded task when the assigned sequence has no permi
   });
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   await advanceStudyStep(page, undefined, share);
 
@@ -145,7 +135,7 @@ test('requires confirmation for each unverified share and saves the confirmation
   });
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   const confirm = page.getByRole('button', { name: 'I shared my entire monitor' });
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
@@ -200,7 +190,7 @@ test('records intentional edits and opens a saved question after reload without 
   });
   await disableDevelopmentMode(page, studyId);
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   await advanceStudyStep(page, undefined, share);
   await share.click();
@@ -247,7 +237,7 @@ test('records intentional edits and opens a saved question after reload without 
 
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   const task = page.getByText('recorded_task', { exact: true });
   await expect(task).toBeVisible();
   await advanceStudyStep(page, () => task.click());
@@ -258,7 +248,7 @@ test('Development Mode can skip sharing through the Study Browser', async ({ pag
 test('requires tab sharing again after reload and keeps the initial permission step', async ({ page }) => {
   await disableDevelopmentMode(page, 'demo-gamepad');
   await page.goto('/demo-gamepad');
-  await expect(page.getByRole('heading', { name: 'Gamepad Input with Provenance' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Gamepad Input with Provenance' })).toBeVisible();
   await advanceStudyStep(page);
 
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
@@ -280,7 +270,7 @@ test('requires tab sharing again after reload and keeps the initial permission s
 
 test('Development Mode opens a recorded task after reload without prompting to share again', async ({ page }) => {
   await page.goto(`/${studyId}`);
-  await expect(page.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   await advanceStudyStep(page);
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   await share.click();

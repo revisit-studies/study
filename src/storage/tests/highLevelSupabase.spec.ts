@@ -639,6 +639,24 @@ describe.each([
     expect(readSpy).not.toHaveBeenCalled();
   });
 
+  test('a new participant waits for a loading sequence array before taking the study-wide lock', async () => {
+    let resolveSequences!: (sequences: Sequence[]) => void;
+    const loading = new Promise<Sequence[]>((resolve) => { resolveSequences = resolve; });
+    let loaded = false;
+    loading.then(() => { loaded = true; });
+    const lockSpy = vi.spyOn(storageEngine as unknown as { _runWithLock: (key: string, operation: () => Promise<unknown>) => Promise<unknown> }, '_runWithLock');
+    const modesDocument = await storageEngine.getModes(studyId);
+    lockSpy.mockClear();
+    const joining = storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'waits-outside-lock', { modesDocument, sequenceArray: loading });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    // Other participants can still be admitted while this one's sequence array loads.
+    expect(lockSpy.mock.calls.filter(([key]) => key === 'participant-assignment')).toHaveLength(0);
+    resolveSequences(sequenceArray);
+    expect((await joining).sequence).toBeDefined();
+    expect(loaded).toBe(true);
+    expect(lockSpy.mock.calls.filter(([key]) => key === 'participant-assignment')).toHaveLength(1);
+  });
+
   test.each([false, true])('failed sequence reads cannot replace published orders (locked recheck: %s)', async (lockedRecheck) => {
     const configHash = await hash(JSON.stringify(configSimple));
     const canonical = generateSequenceArray(configSimple);
@@ -724,7 +742,7 @@ describe.each([
     // Inject an upload failure after append-only validation.
     vi.spyOn(storageEngine as unknown as { _pushToStorage: typeof storageEngine['_pushToStorage'] }, '_pushToStorage').mockRejectedValueOnce(new Error('config upload failed'));
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('config upload failed');
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
   });
@@ -794,7 +812,7 @@ describe.each([
     await expect(storageEngine.saveConfig(appended)).rejects.toThrow('Failed to activate study config');
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(original)));
     expect((await storageEngine.getStageData(studyId)).allStages[0].conditionKeys).toHaveLength(1);
-    await expect(storageEngine.saveConfig(original)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(original)).resolves.toBe(false);
     await expect(storageEngine.initializeParticipantSession({}, original, participantMetadata, 'second')).resolves.toBeDefined();
   });
 

@@ -1,7 +1,7 @@
 import { createElement, type ContextType, type PropsWithChildren } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
-  afterEach, beforeEach, describe, expect, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { StudyStoreContext, type StudyStore } from '../../store';
 import type { Response, StudyConfig } from '../../../parser/types';
@@ -13,6 +13,17 @@ import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../u
 import { useNextStep } from '../useNextStep';
 import { RecordingContext } from '../useRecording';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 // ── mutable state ────────────────────────────────────────────────────────────
 
@@ -1011,6 +1022,19 @@ describe('useNextStep', () => {
     await act(async () => { await result.current.goToNextStep(); });
 
     expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier, entireScreenVerification }));
+  });
+
+  test('waits for a required audio recording to start before submitting', async () => {
+    const recording = { isWaitingForAudioRecording: true } as ContextType<typeof RecordingContext>;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(RecordingContext.Provider, { value: recording }, children),
+    });
+
+    expect(result.current.isNextDisabled).toBe(true);
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {

@@ -963,11 +963,11 @@ export function ConfigSwitcher({
   const studies = (
     <>
       {!isLoadingStudies && modeLoadErrors.length > 0 && (
-        <Text c="red" role="alert" mb="md">
-          Unable to load study visibility for:
+        // Study names are logged to the console; listing them all here buries the page content.
+        <Text c="dimmed" size="sm" role="alert" mb="md">
+          {modeLoadErrors.length === 1 ? '1 study is' : `${modeLoadErrors.length} studies are`}
           {' '}
-          {modeLoadErrors.join(', ')}
-          . Check the storage connection and try again.
+          hidden because study visibility could not be loaded. Check the storage connection and try again.
         </Text>
       )}
       <Flex gap="lg" align="flex-start">
@@ -1038,7 +1038,7 @@ export function ConfigSwitcher({
     </>
   );
 
-  const header = <AppHeader studyIds={configsList} studyConfigs={studyConfigs} />;
+  const header = <AppHeader studyIds={configsList} />;
 
   const main = introduction.enabled ? (
     <AppShell.Main>

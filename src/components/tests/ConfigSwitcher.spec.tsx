@@ -396,7 +396,7 @@ describe('ConfigSwitcher', () => {
 
     const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />));
 
-    expect(view.getByRole('alert').textContent).toBe('Unable to load study visibility for: test-study. Check the storage connection and try again.');
+    expect(view.getByRole('alert').textContent).toBe('1 study is hidden because study visibility could not be loaded. Check the storage connection and try again.');
     expect(view.queryByText('Test Study')).toBeNull();
     expect(engine.getAllSequenceAssignments).not.toHaveBeenCalled();
     expect(engine.getConditionData).not.toHaveBeenCalled();
@@ -879,7 +879,7 @@ describe('ConfigSwitcher', () => {
       <ConfigSwitcher globalConfig={multiGlobalConfig} studyConfigs={configs} />,
     ));
 
-    await waitFor(() => expect(container.textContent).toContain('Unable to load study visibility for: failed-study. Check the storage connection and try again.'));
+    await waitFor(() => expect(container.textContent).toContain('1 study is hidden because study visibility could not be loaded. Check the storage connection and try again.'));
     expect(container.textContent).toContain('Test Study');
     expect(container.textContent).toContain('Ready to Collect Data');
     expect(container.textContent).not.toContain('Failed Study');
@@ -903,10 +903,10 @@ describe('ConfigSwitcher', () => {
       <ConfigSwitcher globalConfig={multiGlobalConfig} studyConfigs={configs} />,
     ));
 
-    await waitFor(() => {
-      expect(container.textContent).toContain('failed-study-a');
-      expect(container.textContent).toContain('failed-study-b');
-    });
+    await waitFor(() => expect(container.textContent).toContain('2 studies are hidden because study visibility could not be loaded.'));
+    expect(container.textContent).not.toContain('failed-study-a');
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('failed-study-a'), expect.anything());
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('failed-study-b'), expect.anything());
     expect(container.textContent).not.toContain('No studies found.');
     expect(mockEngine.getModes).toHaveBeenCalledTimes(2);
     consoleSpy.mockRestore();

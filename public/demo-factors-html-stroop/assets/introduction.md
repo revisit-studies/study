@@ -34,4 +34,3 @@ Try to respond as quickly and accurately as possible.
 - [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/): build stimuli as HTML pages and exchange data with reVISit.
 - [Study sequences](https://revisit.dev/docs/designing-studies/sequences/study-sequences/): control block order, including random order.
 - [`cross` and `zip` actions](https://revisit.dev/docs/typedoc/interfaces/FactorCombinationExpression/): reference for combining factors.
-- The [Markdown version of this demo](../demo-factors-markdown-stroop) renders the trials from a templated Markdown file and crosses every word with every ink color.

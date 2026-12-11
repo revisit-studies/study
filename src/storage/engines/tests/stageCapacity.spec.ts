@@ -146,7 +146,7 @@ describe('stage capacity', () => {
     await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
     await storageEngine.initializeParticipantSession({}, betweenSubjectsConfig, metadata, 'assigned');
     const appended = { ...betweenSubjectsConfig, factors: { version: ['control', 'treatment', 'new'] } };
-    await expect(storageEngine.saveConfig(appended)).resolves.toBeUndefined();
+    await expect(storageEngine.saveConfig(appended)).resolves.toBe(true);
     const removed = { ...appended, factors: { version: ['control', 'new'] } };
     await expect(storageEngine.saveConfig(removed)).rejects.toThrow(/removed or renamed/);
   });

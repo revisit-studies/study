@@ -1,5 +1,5 @@
 import {
-  forwardRef, Ref, RefObject, useCallback, useEffect, useMemo, useRef, useState,
+  forwardRef, Ref, RefObject, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import {
   APITypes, PlyrOptions, PlyrProps, PlyrSource, usePlyr,
@@ -16,6 +16,7 @@ import 'plyr-react/plyr.css';
 import { useStoreActions, useStoreDispatch } from '../store/store';
 import { useCurrentIdentifier } from '../routes/utils';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
+import { RecordingContext } from '../store/hooks/useRecording';
 // eslint-disable-next-line import/order
 import { Box, LoadingOverlay } from '@mantine/core';
 
@@ -43,40 +44,74 @@ function isValidVimeoUrl(url: string): boolean {
   return vimeoRegex.test(url);
 }
 
+type CustomPlyrProps = PlyrProps & {
+  endedCallback: () => void;
+  loadedCallback: () => void;
+  errorCallback: () => void;
+  isMicrophoneBlocked: boolean;
+};
+
 // eslint-disable-next-line react/display-name
-const CustomPlyrInstance = forwardRef<APITypes, PlyrProps & { endedCallback:() => void; loadedCallback: () => void; errorCallback: () => void; }>(
+const CustomPlyrInstance = forwardRef<APITypes, CustomPlyrProps>(
   (props, ref) => {
     const {
-      source, options = null, endedCallback, loadedCallback, errorCallback,
+      source, options = null, endedCallback, loadedCallback, errorCallback, isMicrophoneBlocked,
     } = props;
     const raptorRef = usePlyr(ref, { options, source });
+    const playerRef = ref as RefObject<APITypes>;
+    const microphoneBlocked = useRef(isMicrophoneBlocked);
+    const completionSuspended = useRef(isMicrophoneBlocked);
+
+    useLayoutEffect(() => {
+      microphoneBlocked.current = isMicrophoneBlocked;
+      if (isMicrophoneBlocked) {
+        completionSuspended.current = true;
+        playerRef.current?.plyr?.pause?.();
+      }
+    }, [isMicrophoneBlocked, playerRef]);
+
+    const handlePlay = useCallback(() => {
+      if (microphoneBlocked.current) {
+        playerRef.current?.plyr?.pause?.();
+        return;
+      }
+      completionSuspended.current = false;
+    }, [playerRef]);
+
+    const handleEnded = useCallback(() => {
+      // An embed can deliver an ended event after recovery. Require playback to resume first.
+      if (!completionSuspended.current) endedCallback();
+    }, [endedCallback]);
 
     useEffect(() => {
       let animationFrameId: number | undefined;
       let cleanup = () => { };
 
       const registerPlayerHandlers = () => {
-        const plyr = (ref as RefObject<APITypes>).current?.plyr;
+        const plyr = playerRef.current?.plyr;
         if (!plyr || typeof plyr.on !== 'function' || typeof plyr.off !== 'function') {
           animationFrameId = window.requestAnimationFrame(registerPlayerHandlers);
           return;
         }
 
         const handleReady = () => {
+          if (microphoneBlocked.current) plyr.pause?.();
           // If player is not HTML5, it means it's a third-party provider (like YouTube or Vimeo) which requires checking if the video is ready.
           if (plyr.provider !== 'html5' || (plyr.media as HTMLMediaElement).readyState >= 2) loadedCallback();
         };
         try {
           // Make registration idempotent across StrictMode mount/unmount cycles.
-          plyr.off('ended', endedCallback);
-          plyr.on('ended', endedCallback);
+          plyr.off('ended', handleEnded);
+          plyr.on('ended', handleEnded);
+          plyr.on('play', handlePlay);
           plyr.on('loadeddata', loadedCallback);
           plyr.on('ready', handleReady);
           plyr.on('error', errorCallback);
           if (plyr.provider !== 'html5' || plyr.ready || (plyr.media as HTMLMediaElement).readyState >= 2) handleReady();
           cleanup = () => {
             try {
-              plyr.off('ended', endedCallback);
+              plyr.off('ended', handleEnded);
+              plyr.off('play', handlePlay);
               plyr.off('loadeddata', loadedCallback);
               plyr.off('ready', handleReady);
               plyr.off('error', errorCallback);
@@ -97,7 +132,7 @@ const CustomPlyrInstance = forwardRef<APITypes, PlyrProps & { endedCallback:() =
         }
         cleanup();
       };
-    }, [endedCallback, loadedCallback, errorCallback, ref, source]);
+    }, [handleEnded, handlePlay, loadedCallback, errorCallback, playerRef, source]);
 
     return source.sources[0]?.provider === 'vimeo' || source.sources[0]?.provider === 'youtube'
       ? (
@@ -115,10 +150,12 @@ const CustomPlyrInstance = forwardRef<APITypes, PlyrProps & { endedCallback:() =
           // Ensure HTML5 videos still trigger completion even if Plyr event wiring fails.
           onLoadedData={loadedCallback}
           onError={errorCallback}
-          onEnded={endedCallback}
+          onPlay={handlePlay}
+          onEnded={handleEnded}
         />
       );
-  });
+  },
+);
 
 export function VideoController({ currentConfig }: { currentConfig: VideoComponent; }) {
   const studyConfig = useStudyConfig();
@@ -228,6 +265,7 @@ export function VideoController({ currentConfig }: { currentConfig: VideoCompone
   const storeDispatch = useStoreDispatch();
   const { updateResponseBlockValidation } = useStoreActions();
   const isAnalysis = useIsAnalysis();
+  const isMicrophoneBlocked = !!useContext(RecordingContext)?.isMicrophoneBlocked;
   useAssetStatus(assetStatus);
 
   // Require playback completion only while the video is available.
@@ -276,6 +314,7 @@ export function VideoController({ currentConfig }: { currentConfig: VideoCompone
           endedCallback={endedCallback}
           loadedCallback={loadedCallback}
           errorCallback={errorCallback}
+          isMicrophoneBlocked={isMicrophoneBlocked}
         />
       </Box>
     )

@@ -1,7 +1,20 @@
-import { describe, expect, test } from 'vitest';
+import {
+  beforeAll, describe, expect, test,
+} from 'vitest';
 import type { StoredAnswer } from '../../store/types';
 import type { Response } from '../../parser/types';
 import { resolveResponseVisibility } from '../responseVisibility';
+import { preloadStudyModules } from '../studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/ContextAwareScore.response.ts',
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 const responses: Response[] = [
   {

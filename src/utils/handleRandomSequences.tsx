@@ -136,6 +136,12 @@ function componentMatchesBetweenSubjectsAssignment(
   ));
 }
 
+/** Whether every between-subjects assignment keeps this component in its sequence. */
+export function isComponentInAllBetweenSubjectsAssignments(componentName: string, config: StudyConfig): boolean {
+  return getBetweenSubjectsAssignments(config)
+    .every((assignment) => componentMatchesBetweenSubjectsAssignment(componentName, config, assignment));
+}
+
 function parametersMatchBetweenSubjectsAssignment(
   parameters: Record<string, unknown> | undefined,
   assignment: BetweenSubjectsAssignment,
