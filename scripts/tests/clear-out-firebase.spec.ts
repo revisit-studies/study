@@ -99,4 +99,70 @@ describe('Firebase cleanup planning', () => {
     expect(result.stderr).toContain('Storage discovery failed; no data deleted');
     expect(targets(result.stdout)).toEqual([]);
   });
+
+  it.each([
+    ['--study', '--study requires a value'],
+    ['--study --execute', '--study requires a value'],
+    ["--study ''", '--study requires a value'],
+    ['--study a/b', "--study cannot contain '/'"],
+    ["--prefix ''", '--prefix requires a value'],
+    ['--prefix prod', '--prefix must be a name ending in "-"'],
+    ["--prefix 'p*-'", '--prefix must be a name ending in "-"'],
+    ["--collection ''", '--collection requires a value'],
+    ['--collection user-management', '--collection cannot be user-management'],
+    ["--collection 'x*'", '--collection takes an exact name'],
+    ['--bucket gs://revisit-utah.appspot.com', '--bucket takes a bucket name'],
+    ['--storage-backend aws', '--storage-backend must be gcloud or none'],
+    ['--jobs 0', '--jobs must be a positive integer'],
+    ['--global-config missing.json', 'global config not found: missing.json'],
+    ["--study 'demo*' --no-discover-firestore", 'needs Firestore discovery'],
+  ])('rejects %s before any work', (args, message) => {
+    const result = run(`${args} --execute`, 'discover_firestore_collections() { echo discovery-ran >&2; }');
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(message);
+    expect(result.stderr).not.toContain('discovery-ran');
+    expect(targets(result.stdout)).toEqual([]);
+  });
+
+  it('expands wildcard study IDs against discovered names only', () => {
+    const result = run("--study 're*' --include-snapshots");
+    expect(result.status, result.stderr).toBe(0);
+    expect(targets(result.stdout)).toEqual([
+      '[start] firestore dev-retired',
+      '[start] firestore prod-retired',
+      '[start] storage dev-retired',
+      '[start] storage prod-retired',
+    ]);
+  });
+
+  it('lists every target before asking for confirmation and deletes nothing when declined', () => {
+    const result = run('--study demo --execute <<< no');
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain([
+      'About to delete Firebase study data from project revisit-utah:',
+      '  firestore prod-demo',
+      '  firestore dev-demo',
+      '  storage gs://revisit-utah.appspot.com/prod-demo/**',
+      '  storage gs://revisit-utah.appspot.com/dev-demo/**',
+    ].join('\n'));
+    expect(result.stderr).toContain('confirmation did not match');
+    expect(targets(result.stdout)).toEqual([]);
+  });
+
+  it('skips storage prefixes with no objects but fails on other listing errors', () => {
+    const listing = (missing: string) => `gcloud() {
+      if [[ "$3" == gs://revisit-utah.appspot.com/prod-demo/* ]]; then ${missing}
+      elif [[ "$1 $2" != "storage rm" ]]; then :; fi
+    }`;
+    const execute = (missing: string) => run('--study demo --no-discover-storage --execute', `confirm_destructive_run() { :; }\n${listing(missing)}`);
+
+    const empty = execute('echo "ERROR: One or more URLs matched no objects." >&2; return 1;');
+    expect(empty.status, empty.stderr).toBe(0);
+    expect(empty.stdout).toContain('[skip] storage prefix prod-demo matched no objects');
+
+    const denied = execute('echo "ERROR: HTTPError 403: access denied" >&2; return 1;');
+    expect(denied.status).not.toBe(0);
+    expect(denied.stderr).toContain('HTTPError 403: access denied');
+    expect(denied.stderr).toContain('1 storage cleanup task(s) failed');
+  });
 });

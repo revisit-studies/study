@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+# wait -n and empty arrays under set -u need bash 4.3+; macOS ships bash 3.2.
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
+  printf 'error: bash 4.3 or newer is required (found %s). On macOS: brew install bash\n' "$BASH_VERSION" >&2
+  exit 1
+fi
+
 set -euo pipefail
 
 DEFAULT_PROJECT_ID="revisit-utah"
@@ -12,7 +18,6 @@ STORAGE_BUCKET="${FIREBASE_STORAGE_BUCKET:-$DEFAULT_STORAGE_BUCKET}"
 DATABASE_ID="${FIRESTORE_DATABASE_ID:-$DEFAULT_DATABASE_ID}"
 GLOBAL_CONFIG="$DEFAULT_GLOBAL_CONFIG"
 STORAGE_BACKEND="${STORAGE_BACKEND:-gcloud}"
-S3_ENDPOINT_URL="${S3_ENDPOINT_URL:-}"
 JOBS="${CLEAR_OUT_FIREBASE_JOBS:-4}"
 DRY_RUN=1
 INCLUDE_SNAPSHOTS=0
@@ -31,6 +36,8 @@ COLOR_YELLOW=""
 PREFIXES=("prod-")
 STUDIES=()
 EXTRA_FIRESTORE_COLLECTIONS=()
+FIRESTORE_COLLECTIONS=()
+STORAGE_PREFIXES=()
 
 usage() {
   cat <<'EOF'
@@ -48,8 +55,9 @@ Options:
   --bucket BUCKET            Storage bucket. Default: revisit-utah.appspot.com
   --database DATABASE_ID     Firestore database ID. Default: (default)
   --global-config PATH       Global config to read study IDs from. Default: public/global.json
-  --study STUDY_ID           Only delete one study ID. Can be repeated.
-  --prefix PREFIX            Study collection/storage prefix. Default: prod-
+  --study STUDY_ID           Only delete one study ID. Can be repeated. Accepts shell
+                             wildcards (quote them), expanded against discovered names.
+  --prefix PREFIX            Study collection/storage prefix ending in "-". Default: prod-
   --include-dev              Also delete dev- prefixed study data.
   --collection COLLECTION    Additional Firestore collection to delete. Can be repeated.
   --discover-firestore      Discover matching top-level Firestore collections in both modes. Default.
@@ -57,10 +65,9 @@ Options:
   --discover-storage        Discover matching top-level storage prefixes in both modes. Default.
   --no-discover-storage     Only delete derived storage prefixes.
   --include-snapshots        Also delete snapshot Firestore collections and storage prefixes.
-  --storage-backend BACKEND  gcloud, aws, or none. Default: gcloud
-  --s3-endpoint-url URL      Endpoint URL for --storage-backend aws.
+  --storage-backend BACKEND  gcloud, or none to skip storage. Default: gcloud
   --jobs N                   Maximum parallel deletes per phase. Default: 4.
-  --execute                  Perform deletes instead of printing commands.
+  --execute                  Perform deletes after listing them and asking for confirmation.
   -h, --help                 Show this help.
 
 Examples:
@@ -71,8 +78,8 @@ Examples:
 Notes:
   Firestore cleanup uses firebase firestore:delete.
   Dry runs perform read-only discovery and require access to the target resources.
-  Storage cleanup uses the selected object-storage CLI because Firebase CLI does
-  not provide the same recursive object cleanup command for Firebase Storage.
+  Storage cleanup uses gcloud because Firebase CLI does not provide the same
+  recursive object cleanup command for Firebase Storage.
 EOF
 }
 
@@ -221,32 +228,44 @@ for (const studyId of config.configsList || []) {
 ' "$GLOBAL_CONFIG"
 }
 
+# Options are checked as they are read, so a missing value never swallows the
+# next flag (for example, --study --execute).
+require_value() {
+  [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 requires a value"
+}
+
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --project)
-        PROJECT_ID="${2:-}"
+        require_value "$@"
+        PROJECT_ID="$2"
         shift 2
         ;;
       --bucket)
-        STORAGE_BUCKET="${2:-}"
+        require_value "$@"
+        STORAGE_BUCKET="$2"
         shift 2
         ;;
       --database)
-        DATABASE_ID="${2:-}"
+        require_value "$@"
+        DATABASE_ID="$2"
         shift 2
         ;;
       --global-config)
-        GLOBAL_CONFIG="${2:-}"
+        require_value "$@"
+        GLOBAL_CONFIG="$2"
         shift 2
         ;;
       --study)
-        STUDIES+=("${2:-}")
+        require_value "$@"
+        STUDIES+=("$2")
         STUDY_FILTER_SET=1
         shift 2
         ;;
       --prefix)
-        PREFIXES=("${2:-}")
+        require_value "$@"
+        PREFIXES=("$2")
         shift 2
         ;;
       --include-dev)
@@ -256,7 +275,8 @@ parse_args() {
         shift
         ;;
       --collection)
-        EXTRA_FIRESTORE_COLLECTIONS+=("${2:-}")
+        require_value "$@"
+        EXTRA_FIRESTORE_COLLECTIONS+=("$2")
         shift 2
         ;;
       --discover-firestore)
@@ -280,15 +300,13 @@ parse_args() {
         shift
         ;;
       --storage-backend)
-        STORAGE_BACKEND="${2:-}"
-        shift 2
-        ;;
-      --s3-endpoint-url)
-        S3_ENDPOINT_URL="${2:-}"
+        require_value "$@"
+        STORAGE_BACKEND="$2"
         shift 2
         ;;
       --jobs)
-        JOBS="${2:-}"
+        require_value "$@"
+        JOBS="$2"
         shift 2
         ;;
       --execute)
@@ -310,24 +328,60 @@ parse_args() {
   done
 }
 
+has_wildcard() {
+  [[ "$1" == *[\*\?\[]* ]]
+}
+
 validate_args() {
+  local prefix
+  local study_id
+  local collection_name
+
   [[ -n "$PROJECT_ID" ]] || die "--project is required"
   [[ -n "$DATABASE_ID" ]] || die "--database is required"
 
-  if [[ "$STORAGE_BACKEND" != "none" ]]; then
-    [[ -n "$STORAGE_BUCKET" ]] || die "--bucket is required unless --storage-backend none is used"
-  fi
-
   case "$STORAGE_BACKEND" in
-    gcloud|aws|none)
+    gcloud)
+      [[ -n "$STORAGE_BUCKET" ]] || die "--bucket is required unless --storage-backend none is used"
+      [[ "$STORAGE_BUCKET" != */* ]] \
+        || die "--bucket takes a bucket name such as revisit-utah.appspot.com, not a gs:// URL or path: $STORAGE_BUCKET"
+      ;;
+    none)
       ;;
     *)
-      die "--storage-backend must be one of: gcloud, aws, none"
+      die "--storage-backend must be gcloud or none: $STORAGE_BACKEND"
       ;;
   esac
 
   if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
-    die "--jobs must be a positive integer"
+    die "--jobs must be a positive integer: $JOBS"
+  fi
+
+  for prefix in "${PREFIXES[@]}"; do
+    # Every discovered name starting with the prefix is deleted, so a short or
+    # empty prefix would match unrelated data.
+    [[ "$prefix" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*-$ ]] \
+      || die "--prefix must be a name ending in \"-\", such as prod- or dev-: '$prefix'"
+  done
+
+  for study_id in "${STUDIES[@]}"; do
+    [[ "$study_id" != */* ]] || die "--study cannot contain '/': $study_id"
+    if has_wildcard "$study_id"; then
+      [[ "$DISCOVER_FIRESTORE" -eq 1 ]] \
+        || die "--study wildcard $study_id needs Firestore discovery; remove --no-discover-firestore"
+      [[ "$DISCOVER_STORAGE" -eq 1 || "$STORAGE_BACKEND" == "none" ]] \
+        || die "--study wildcard $study_id needs storage discovery; remove --no-discover-storage"
+    fi
+  done
+
+  for collection_name in "${EXTRA_FIRESTORE_COLLECTIONS[@]}"; do
+    [[ "$collection_name" != */* ]] || die "--collection takes a top-level collection name without '/': $collection_name"
+    ! has_wildcard "$collection_name" || die "--collection takes an exact name; wildcards are not supported: $collection_name"
+    [[ "$collection_name" != "user-management" ]] || die "--collection cannot be user-management; it is always preserved"
+  done
+
+  if [[ "$STUDY_FILTER_SET" -eq 0 ]]; then
+    [[ -f "$GLOBAL_CONFIG" ]] || die "global config not found: $GLOBAL_CONFIG (set --global-config or pass --study)"
   fi
 }
 
@@ -342,28 +396,26 @@ require_commands() {
     command -v gcloud >/dev/null 2>&1 || die "gcloud is required for Firestore collection discovery"
   fi
 
-  case "$STORAGE_BACKEND" in
-    gcloud)
-      if [[ "$DRY_RUN" -eq 0 || "$DISCOVER_STORAGE" -eq 1 ]]; then
-        command -v gcloud >/dev/null 2>&1 || die "gcloud is required for storage cleanup or discovery"
-      fi
-      ;;
-    aws)
-      if [[ "$DRY_RUN" -eq 0 ]]; then
-        command -v aws >/dev/null 2>&1 || die "aws CLI is required for S3-compatible storage cleanup"
-      fi
-      ;;
-    none)
-      ;;
-  esac
+  if [[ "$STORAGE_BACKEND" == "gcloud" && ( "$DRY_RUN" -eq 0 || "$DISCOVER_STORAGE" -eq 1 ) ]]; then
+    command -v gcloud >/dev/null 2>&1 || die "gcloud is required for storage cleanup or discovery"
+  fi
 }
 
 confirm_destructive_run() {
+  local collection_name
+  local storage_prefix
+
   if [[ "$DRY_RUN" -eq 1 ]]; then
     return 0
   fi
 
-  printf 'About to delete Firebase study data from project %s.\n' "$PROJECT_ID"
+  printf 'About to delete Firebase study data from project %s:\n' "$PROJECT_ID"
+  for collection_name in "${FIRESTORE_COLLECTIONS[@]}"; do
+    printf '  firestore %s\n' "$collection_name"
+  done
+  for storage_prefix in "${STORAGE_PREFIXES[@]}"; do
+    printf '  storage gs://%s/%s/**\n' "$STORAGE_BUCKET" "$storage_prefix"
+  done
   printf 'Firestore user-management will be preserved.\n'
   printf 'Type delete to continue: '
 
@@ -460,10 +512,11 @@ should_delete_discovered_collection() {
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
       for study_id in "${STUDIES[@]}"; do
         target="${prefix}${study_id}"
-        if [[ "$collection_name" == "$target" ]]; then
+        # Unquoted on purpose: study IDs may be wildcards.
+        if [[ "$collection_name" == $target ]]; then
           return 0
         fi
-        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$collection_name" == "$target-snapshot-"* ]]; then
+        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$collection_name" == $target-snapshot-* ]]; then
           return 0
         fi
       done
@@ -498,6 +551,7 @@ build_firestore_collections() {
 
   for prefix in "${PREFIXES[@]}"; do
     for study_id in "${STUDIES[@]}"; do
+      ! has_wildcard "$study_id" || continue
       target="${prefix}${study_id}"
       if ! array_contains "$target" "${collections[@]}"; then
         collections+=("$target")
@@ -534,10 +588,20 @@ delete_firestore_collection() {
     "$collection_name"
 }
 
+# Returns 0 when the URL has objects, 1 when it matches none, and 2 on any other
+# listing failure (for example, missing permission), which must not look empty.
 gcloud_storage_url_has_matches() {
   local url="$1"
+  local errors
 
-  gcloud storage ls "$url" >/dev/null 2>&1
+  if errors="$(gcloud storage ls "$url" 2>&1 >/dev/null)"; then
+    return 0
+  fi
+  if [[ "$errors" == *"matched no objects"* ]]; then
+    return 1
+  fi
+  printf 'error: could not list %s:\n%s\n' "$url" "$errors" >&2
+  return 2
 }
 
 normalize_storage_prefix() {
@@ -561,10 +625,11 @@ should_delete_storage_prefix() {
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
       for study_id in "${STUDIES[@]}"; do
         target="${prefix}${study_id}"
-        if [[ "$storage_prefix" == "$target" ]]; then
+        # Unquoted on purpose: study IDs may be wildcards.
+        if [[ "$storage_prefix" == $target ]]; then
           return 0
         fi
-        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$storage_prefix" == "$target-snapshot-"* ]]; then
+        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$storage_prefix" == $target-snapshot-* ]]; then
           return 0
         fi
       done
@@ -606,14 +671,18 @@ build_storage_prefixes() {
   local discovered_prefixes
   local storage_prefixes=()
 
+  [[ "$STORAGE_BACKEND" == "gcloud" ]] || return 0
+
   for prefix in "${PREFIXES[@]}"; do
     for study_id in "${STUDIES[@]}"; do
+      ! has_wildcard "$study_id" || continue
       target="${prefix}${study_id}"
       if ! array_contains "$target" "${storage_prefixes[@]}"; then
         storage_prefixes+=("$target")
       fi
 
-      if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$STUDY_FILTER_SET" -eq 1 ]]; then
+      # Discovery lists snapshots by name; without it, fall back to a wildcard.
+      if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$STUDY_FILTER_SET" -eq 1 && "$DISCOVER_STORAGE" -eq 0 ]]; then
         storage_prefix="${target}-snapshot-*"
         if ! array_contains "$storage_prefix" "${storage_prefixes[@]}"; then
           storage_prefixes+=("$storage_prefix")
@@ -622,15 +691,13 @@ build_storage_prefixes() {
     done
   done
 
-  if [[ "$DISCOVER_STORAGE" -eq 1 && "$STORAGE_BACKEND" == "gcloud" ]]; then
+  if [[ "$DISCOVER_STORAGE" -eq 1 ]]; then
     discovered_prefixes="$(discover_gcloud_storage_prefixes)" || return 1
     while IFS= read -r storage_prefix; do
       if ! array_contains "$storage_prefix" "${storage_prefixes[@]}"; then
         storage_prefixes+=("$storage_prefix")
       fi
     done <<< "$discovered_prefixes"
-  elif [[ "$DISCOVER_STORAGE" -eq 1 && "$STORAGE_BACKEND" != "gcloud" ]]; then
-    printf '[skip] storage prefix discovery requires gcloud backend\n' >&2
   fi
 
   printf '%s\n' "${storage_prefixes[@]}"
@@ -638,48 +705,49 @@ build_storage_prefixes() {
 
 delete_storage_prefix() {
   local prefix="$1"
-  local storage_url
+  local storage_url="gs://$STORAGE_BUCKET/$prefix/**"
+  local status=0
 
   [[ -n "$prefix" ]] || die "empty storage prefix"
   [[ "$prefix" != "user-management" ]] || die "refusing to delete user-management storage prefix"
 
-  case "$STORAGE_BACKEND" in
-    gcloud)
-      storage_url="gs://$STORAGE_BUCKET/$prefix/**"
-      if [[ "$DRY_RUN" -eq 0 ]] && ! gcloud_storage_url_has_matches "$storage_url"; then
-        printf '[skip] storage prefix %s matched no objects\n' "$prefix"
-        return 0
-      fi
-      run_command gcloud storage rm --recursive "$storage_url"
-      ;;
-    aws)
-      if [[ "$prefix" == *'*'* ]]; then
-        printf '[skip] aws storage backend cannot expand wildcard prefix %s\n' "$prefix"
-        return 0
-      fi
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    gcloud_storage_url_has_matches "$storage_url" || status=$?
+    if [[ "$status" -eq 1 ]]; then
+      printf '[skip] storage prefix %s matched no objects\n' "$prefix"
+      return 0
+    fi
+    [[ "$status" -eq 0 ]] || return 1
+  fi
+  run_command gcloud storage rm --recursive "$storage_url"
+}
 
-      if [[ -n "$S3_ENDPOINT_URL" ]]; then
-        run_command aws s3 rm "s3://$STORAGE_BUCKET/$prefix/" --recursive --endpoint-url "$S3_ENDPOINT_URL"
-      else
-        run_command aws s3 rm "s3://$STORAGE_BUCKET/$prefix/" --recursive
-      fi
-      ;;
-    none)
-      printf '[skip] storage prefix %s\n' "$prefix"
-      ;;
-  esac
+# Reads non-empty lines from $2 into the global array named $1.
+read_plan() {
+  local -n plan="$1"
+  local line
+
+  plan=()
+  while IFS= read -r line; do
+    [[ -z "$line" ]] || plan+=("$line")
+  done <<< "$2"
 }
 
 main() {
+  local studies_output
+  local collection_plan
+  local storage_plan
+  local collection_name
+  local storage_prefix
+
   setup_colors
   parse_args "$@"
   validate_args
   require_commands
 
-  if [[ "${#STUDIES[@]}" -eq 0 ]]; then
-    while IFS= read -r study_id; do
-      STUDIES+=("$study_id")
-    done < <(load_studies_from_global_config)
+  if [[ "$STUDY_FILTER_SET" -eq 0 ]]; then
+    studies_output="$(load_studies_from_global_config)" || die "could not read study IDs from $GLOBAL_CONFIG"
+    read_plan STUDIES "$studies_output"
   fi
 
   printf 'Project: %s\n' "$PROJECT_ID"
@@ -692,27 +760,20 @@ main() {
   printf 'Parallel jobs: %s\n' "$JOBS"
   printf 'Study count: %s\n' "${#STUDIES[@]}"
 
-  local prefix
-  local study_id
-  local target
-  local collection_name
-  local storage_prefix
-  local collection_plan
-  local storage_plan
-  local firestore_collections=()
-  local storage_prefixes=()
-
   collection_plan="$(build_firestore_collections)" || die "Firestore discovery failed; no data deleted"
   storage_plan="$(build_storage_prefixes)" || die "Storage discovery failed; no data deleted"
+  read_plan FIRESTORE_COLLECTIONS "$collection_plan"
+  read_plan STORAGE_PREFIXES "$storage_plan"
+
+  if [[ "${#FIRESTORE_COLLECTIONS[@]}" -eq 0 && "${#STORAGE_PREFIXES[@]}" -eq 0 ]]; then
+    printf 'Nothing to delete.\n'
+    return 0
+  fi
 
   confirm_destructive_run
 
-  while IFS= read -r collection_name; do
-    firestore_collections+=("$collection_name")
-  done <<< "$collection_plan"
-
   reset_parallel_state
-  for collection_name in "${firestore_collections[@]}"; do
+  for collection_name in "${FIRESTORE_COLLECTIONS[@]}"; do
     start_task "firestore $collection_name" delete_firestore_collection "$collection_name"
   done
   wait_for_all_tasks
@@ -722,14 +783,8 @@ main() {
   fi
 
   reset_parallel_state
-  while IFS= read -r storage_prefix; do
-    storage_prefixes+=("$storage_prefix")
-  done <<< "$storage_plan"
-
-  for storage_prefix in "${storage_prefixes[@]}"; do
-    if [[ -n "$storage_prefix" ]]; then
-      start_task "storage $storage_prefix" delete_storage_prefix "$storage_prefix"
-    fi
+  for storage_prefix in "${STORAGE_PREFIXES[@]}"; do
+    start_task "storage $storage_prefix" delete_storage_prefix "$storage_prefix"
   done
   wait_for_all_tasks
 
