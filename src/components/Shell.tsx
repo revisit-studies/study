@@ -62,6 +62,7 @@ import { useStudyColorMode } from './AppThemeProvider';
 import {
   StartupInteractionProvider,
   StartupPreviewAllowedProvider,
+  StartupPreviewShownAtProvider,
   useStudyStorageReady,
 } from './StartupContext';
 import {
@@ -376,6 +377,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   const [routes, setRoutes] = useState<RouteObject[]>([]);
   const [previewStore, setPreviewStore] = useState<Nullable<StudyStore>>(null);
   const [staticPreviewReady, setStaticPreviewReady] = useState(false);
+  const [startupPreviewShownAt, setStartupPreviewShownAt] = useState<number>();
   // The preview shows only once its first step is known to apply to this participant.
   const [startupPreviewAllowed, setStartupPreviewAllowed] = useState(false);
   const [previewModes, setPreviewModes] = useState<Record<REVISIT_MODE, boolean> | null>(null);
@@ -550,6 +552,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setStartupError(null);
       setStartupPhase('participant-loading');
       setStartupPreviewAllowed(false);
+      setStartupPreviewShownAt(undefined);
       setBlockedInputCount(0);
       const storageReadyMs = markLoadPhase('storage-ready');
       // A participant this browser or URL already identifies may be resuming, or may be on
@@ -933,7 +936,13 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
     } else {
       interfaceRef.current?.removeAttribute('inert');
     }
-    if (isInteractionBlocked && staticPreviewReady) markLoadPhase('static-preview-ready');
+    // The first step's timing starts when its preview appears, and resets if it is withdrawn.
+    if (isInteractionBlocked && staticPreviewReady) {
+      markLoadPhase('static-preview-ready');
+      setStartupPreviewShownAt((shownAt) => shownAt ?? Date.now());
+    } else if (isInteractionBlocked) {
+      setStartupPreviewShownAt(undefined);
+    }
   }, [hideInterface, isInteractionBlocked, staticPreviewReady]);
 
   let content: ReactNode = null;
@@ -1027,7 +1036,9 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       >
         <StartupInteractionProvider value={isInteractionBlocked} onBlockedInput={handleBlockedInput}>
           <StartupPreviewAllowedProvider value={startupPreviewAllowed}>
-            {content}
+            <StartupPreviewShownAtProvider value={startupPreviewShownAt}>
+              {content}
+            </StartupPreviewShownAtProvider>
           </StartupPreviewAllowedProvider>
         </StartupInteractionProvider>
       </div>

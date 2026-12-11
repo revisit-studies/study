@@ -54,6 +54,15 @@ export function useStartupPreviewAllowed() {
   return useContext(StartupPreviewAllowedContext);
 }
 
+// When the startup preview of the first step appeared, so that step's timing starts then.
+const StartupPreviewShownAtContext = createContext<number | undefined>(undefined);
+
+export const StartupPreviewShownAtProvider = StartupPreviewShownAtContext.Provider;
+
+export function useStartupPreviewShownAt() {
+  return useContext(StartupPreviewShownAtContext);
+}
+
 const StudyStorageReadyContext = createContext(true);
 
 export const StudyStorageReadyProvider = StudyStorageReadyContext.Provider;

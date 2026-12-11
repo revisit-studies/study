@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import {
-  act, cleanup, render, waitFor,
+  act, cleanup, fireEvent, render, waitFor,
 } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
@@ -184,6 +184,8 @@ describe('config-first study startup', () => {
 
     // The live trial reuses the preview's text instead of waiting for a second request.
     vi.mocked(getStaticAssetByPath).mockImplementation(() => new Promise(() => {}));
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    const handoffAt = Date.now();
     await act(async () => participant.resolve(await participantSession()));
     await act(async () => completion.resolve(false));
     await waitFor(() => expect(view.queryByTestId('study-loading-barrier')).toBeNull());
@@ -191,6 +193,14 @@ describe('config-first study startup', () => {
     // The live trial keeps the preview's loaded stylesheet instead of adding it again.
     await act(async () => {});
     expect(document.head.querySelector('link[data-stylesheet-path="intro.css"]')).toBe(stylesheet);
+
+    // The step's visit started when its preview appeared, not at handoff.
+    const saveAnswers = vi.spyOn(engine, 'saveAnswers').mockResolvedValue(undefined);
+    // Next leads to the study's end page, which reads the participant.
+    vi.spyOn(engine, 'getCurrentParticipantId').mockResolvedValue('p1');
+    fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(saveAnswers).toHaveBeenCalled());
+    expect(Object.values(saveAnswers.mock.calls[0][0])[0].startTime).toBeLessThan(handoffAt);
   });
 
   test('shows the sidebar and the development study browser with the preview', async () => {

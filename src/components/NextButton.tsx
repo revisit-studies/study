@@ -50,7 +50,7 @@ export function NextButton({
   onNext,
   hideNextButton = false,
 }: Props) {
-  const { isNextDisabled, goToNextStep } = useNextStep(config?.response, config?.correctAnswer);
+  const { isNextDisabled, goToNextStep, visitStartedAt } = useNextStep(config?.response, config?.correctAnswer);
   const studyConfig = useStudyConfig();
   const navigate = useNavigate();
   const identifier = useCurrentIdentifier();
@@ -73,15 +73,15 @@ export function NextButton({
     }
 
     autoAdvanceTriggered.current = false;
-    const start = getTaskTime();
-    setTimer(0);
+    const start = visitStartedAt ?? getTaskTime();
+    setTimer(getTaskTime() - start);
     const interval = setInterval(() => {
       setTimer(getTaskTime() - start);
     }, 100);
     return () => {
       clearInterval(interval);
     };
-  }, [getTaskTime, identifier, startupInteractionBlocked]);
+  }, [getTaskTime, identifier, startupInteractionBlocked, visitStartedAt]);
 
   useEffect(() => {
     if (startupInteractionBlocked || isWaitingForAudioRecording || timer === undefined) {

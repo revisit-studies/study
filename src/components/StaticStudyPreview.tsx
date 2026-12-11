@@ -31,7 +31,7 @@ function getFirstFixedStep(sequence: StudyConfig['sequence']): string | undefine
 /**
  * The first step every new participant of this config sees, when it is a static page that
  * can be shown before startup finishes: plain Markdown or an image with no responses,
- * instructions, templates, or recording requirements.
+ * instructions, templates, recording requirements, or time limits.
  */
 export function getStartupPreview(config: StudyConfig): StartupPreview | null {
   const name = getFirstFixedStep(config.sequence);
@@ -46,6 +46,9 @@ export function getStartupPreview(config: StudyConfig): StartupPreview | null {
     && !component.instruction
     && !component.previousButton
     && !component.hideNextButton
+    // A step that ends on its own or locks Next after a time limit would be shown longer than set.
+    && component.nextButtonAutoAdvanceTime === undefined
+    && (component.nextButtonDisableTime ?? uiConfig.nextButtonDisableTime) === undefined
     && (component.nextButtonLocation ?? uiConfig.nextButtonLocation ?? 'belowStimulus') === 'belowStimulus'
     && !JSON.stringify(component).includes('{{')
     && isComponentInAllBetweenSubjectsAssignments(name, config);

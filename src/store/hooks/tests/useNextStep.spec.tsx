@@ -8,6 +8,7 @@ import {
   vi,
 } from 'vitest';
 import { useNextStep } from '../useNextStep';
+import { StartupPreviewShownAtProvider } from '../../../components/StartupContext';
 import type { Answer } from '../../../parser/types';
 
 const mockNavigate = vi.fn();
@@ -54,6 +55,7 @@ let mockStudyConfig: {
 };
 let mockTrialValidation: Record<string, unknown>;
 let capturedIsNextDisabled: boolean | undefined;
+let capturedVisitStartedAt: number | undefined;
 
 const mockDispatch = vi.fn((action) => {
   if (action.type === 'saveTrialAnswer') {
@@ -137,9 +139,10 @@ vi.mock('../../../utils/notifications', () => ({
 }));
 
 function HookHarness() {
-  const { goToNextStep, isNextDisabled } = useNextStep();
+  const { goToNextStep, isNextDisabled, visitStartedAt } = useNextStep();
   capturedGoToNextStep = goToNextStep;
   capturedIsNextDisabled = isNextDisabled;
+  capturedVisitStartedAt = visitStartedAt;
   return null;
 }
 
@@ -204,6 +207,7 @@ describe('useNextStep', () => {
     };
     capturedGoToNextStep = undefined;
     capturedIsNextDisabled = undefined;
+    capturedVisitStartedAt = undefined;
 
     vi.stubGlobal('window', {
       location: { search: '' },
@@ -300,6 +304,27 @@ describe('useNextStep', () => {
       show: true,
       title: 'Failed to Save Response',
     }));
+  });
+
+  test('starts the first visit of a step shown as the startup preview when the preview appeared', async () => {
+    renderToStaticMarkup(
+      <StartupPreviewShownAtProvider value={1234}>
+        <HookHarness />
+      </StartupPreviewShownAtProvider>,
+    );
+    expect(capturedVisitStartedAt).toBe(1234);
+    capturedGoToNextStep?.();
+    expect(mockSaveTrialAnswer.mock.calls[0][0].startTime).toBe(1234);
+  });
+
+  test('starts a later visit of that step when it mounts', () => {
+    mockStoredAnswer.endTime = 10;
+    renderToStaticMarkup(
+      <StartupPreviewShownAtProvider value={1234}>
+        <HookHarness />
+      </StartupPreviewShownAtProvider>,
+    );
+    expect(capturedVisitStartedAt).toBeUndefined();
   });
 
   test('schedules the queued write and navigates without flushing it', async () => {

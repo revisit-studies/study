@@ -8,7 +8,7 @@ import {
 import { StaticStudyPreview, getStartupPreview, type StartupPreview } from '../StaticStudyPreview';
 import { makeStudyConfig } from '../../tests/utils';
 import * as staticAsset from '../../utils/getStaticAsset';
-import type { StudyConfig } from '../../parser/types';
+import type { MarkdownComponent, StudyConfig } from '../../parser/types';
 
 const { getStaticAssetByPath, peekStartupAsset } = staticAsset;
 
@@ -102,6 +102,15 @@ describe('getStartupPreview', () => {
         },
       },
     }))).toBeNull();
+  });
+
+  test('does not preview a step with a time limit, but does with a minimum time', () => {
+    const intro: MarkdownComponent = { type: 'markdown', path: 'intro.md', response: [] };
+    expect(getStartupPreview(config({ components: { intro: { ...intro, nextButtonAutoAdvanceTime: 5000 } } }))).toBeNull();
+    expect(getStartupPreview(config({ components: { intro: { ...intro, nextButtonDisableTime: 5000 } } }))).toBeNull();
+    const base = config();
+    expect(getStartupPreview({ ...base, uiConfig: { ...base.uiConfig, nextButtonDisableTime: 5000 } })).toBeNull();
+    expect(getStartupPreview(config({ components: { intro: { ...intro, nextButtonEnableTime: 5000 } } }))?.name).toBe('intro');
   });
 
   test('does not preview a step some between-subjects groups never see', () => {
