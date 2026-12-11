@@ -2217,29 +2217,216 @@ export interface OrderedFactorValues {
   numSamples?: number;
 }
 
-/** Operations that combine or allocate factor conditions. */
+/**
+ * The `action` of a {@link FactorExpression}. An action creates a new factor from one or more existing factors, which can be names of other factors or inline actions. For a walkthrough of factors, including how to bind them to components and how to vary them between subjects, see [Declarative Study Design using Factors](https://revisit.dev/docs/designing-studies/factors/), and its [Actions](https://revisit.dev/docs/designing-studies/factors/#actions) section for an overview of each action.
+ *
+ * Every factor resolves to a list of **conditions**. Each condition is a set of named parameters, such as `{ "color": "RED", "congruence": "neutral" }`. By default, each parameter is named after the factor it came from. A level that is an object adds each of its keys as a parameter instead. A {@link FactorBlock} creates one copy of its components for each condition, and the components read the parameters as templates, such as `{{color}}`.
+ *
+ * | Action | Fields | Result | Details and examples |
+ * | --- | --- | --- | --- |
+ * | `cross` | `factors`, optional `as` | Every combination of the levels (Cartesian product) | {@link FactorCombinationExpression} |
+ * | `zip` | `factors`, optional `as` | The levels paired by position | {@link FactorCombinationExpression} |
+ * | `concat` | `factors` | The conditions of each factor, in order | {@link FactorConcatExpression} |
+ * | `repeat` | `factors`, `numRepeats` | The conditions repeated `numRepeats` times | {@link FactorRepeatExpression} |
+ * | `sample` | `factors`, `numSamples`, `samplingStrategy` | `numSamples` random conditions for each participant | {@link FactorSampleExpression} |
+ * | `keep` | `factor`, `condition` or `items` | Only the matching conditions | {@link FactorKeepExpression} |
+ * | `remove` | `factor`, `condition` or `items` | Every condition except the matching ones | {@link FactorRemoveExpression} |
+ *
+ * For an example that nests several actions, see {@link FactorExpression}.
+ *
+ * ## Example
+ *
+ * The Stroop test crosses a color factor with a congruence factor:
+ *
+ * ```json
+ * "factors": {
+ *   "color": ["RED", "GREEN", "BLUE"],
+ *   "congruence": ["neutral", "incongruent"],
+ *   "stroopConditions": {
+ *     "action": "cross",
+ *     "factors": ["color", "congruence"]
+ *   }
+ * }
+ * ```
+ *
+ * This results in 3 × 2 = 6 conditions, one for each combination of color and congruence:
+ *
+ * ```json
+ * [
+ *   { "color": "RED", "congruence": "neutral" },
+ *   { "color": "RED", "congruence": "incongruent" },
+ *   { "color": "GREEN", "congruence": "neutral" },
+ *   { "color": "GREEN", "congruence": "incongruent" },
+ *   { "color": "BLUE", "congruence": "neutral" },
+ *   { "color": "BLUE", "congruence": "incongruent" }
+ * ]
+ * ```
+ */
 export type FactorAction = 'cross' | 'zip' | 'concat' | 'keep' | 'remove' | 'sample' | 'repeat';
 
 /** A named factor reference or another inline factor expression. */
 export type FactorOption = string | FactorExpression;
 
-/** Combine factors with a Cartesian product (`cross`) or pair corresponding levels (`zip`). */
+/**
+ * Combines two or more factors with `"action": "cross"` or `"action": "zip"`. See {@link FactorAction} for the other actions, and the factors guide on [cross](https://revisit.dev/docs/designing-studies/factors/#action-cross), [zip](https://revisit.dev/docs/designing-studies/factors/#action-zip), and [naming output parameters](https://revisit.dev/docs/designing-studies/factors/#naming-output-parameters).
+ *
+ * ## Cross
+ *
+ * `cross` creates the [Cartesian product](https://en.wikipedia.org/wiki/Cartesian_product) of its factors: one condition for every combination of their levels. For example, with `"color": ["RED", "GREEN", "BLUE"]` and `"congruence": ["neutral", "incongruent"]`:
+ *
+ * ```json
+ * "stroopConditions": {
+ *   "action": "cross",
+ *   "factors": ["color", "congruence"]
+ * }
+ * ```
+ *
+ * results in 3 × 2 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "color": "RED", "congruence": "neutral" },
+ *   { "color": "RED", "congruence": "incongruent" },
+ *   { "color": "GREEN", "congruence": "neutral" },
+ *   { "color": "GREEN", "congruence": "incongruent" },
+ *   { "color": "BLUE", "congruence": "neutral" },
+ *   { "color": "BLUE", "congruence": "incongruent" }
+ * ]
+ * ```
+ *
+ * ## Zip
+ *
+ * `zip` pairs the levels of its factors by position. For example, a zip over `"f1": ["x", "y", "z"]` and `"f2": ["1", "2", "3"]`:
+ *
+ * ```json
+ * "paired": {
+ *   "action": "zip",
+ *   "factors": ["f1", "f2"]
+ * }
+ * ```
+ *
+ * results in three conditions:
+ *
+ * ```json
+ * [
+ *   { "f1": "x", "f2": "1" },
+ *   { "f1": "y", "f2": "2" },
+ *   { "f1": "z", "f2": "3" }
+ * ]
+ * ```
+ *
+ * If the factors have different lengths, ReVISit stops after the shortest one and shows a parser warning.
+ *
+ * ## Naming Output Parameters
+ *
+ * The optional `as` array renames the output parameters, with one name per input factor. Each input that `as` renames must give a single parameter. You need `as` when you combine a factor with itself. Without it, the parameters are numbered, so crossing `color` with itself gives conditions such as `{ "color_0": "RED", "color_1": "GREEN" }`. With `as`:
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * results in 3 × 3 = 9 conditions, from `{ "word": "RED", "inkColor": "RED" }` to `{ "word": "BLUE", "inkColor": "BLUE" }`. A `zip` of `color` with itself gives the congruent Stroop pairs, where the word and ink color always match:
+ *
+ * ```json
+ * "congruentPairs": {
+ *   "action": "zip",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "RED" },
+ *   { "word": "GREEN", "inkColor": "GREEN" },
+ *   { "word": "BLUE", "inkColor": "BLUE" }
+ * ]
+ * ```
+ */
 export interface FactorCombinationExpression {
+  /** `cross` for every combination of levels, or `zip` to pair levels by position. */
   action: 'cross' | 'zip';
+  /** The factors to combine: names of factors or inline actions. */
   factors: FactorOption[];
   /** Optional output parameter names, one for each input factor. */
   as?: string[];
 }
 
-/** Append the conditions from each input factor in order. */
+/**
+ * Concatenates the conditions of two or more factors in order (`"action": "concat"`). See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-concat) for more context.
+ *
+ * For example, given these factors:
+ *
+ * ```json
+ * "factors": {
+ *   "f1": ["x", "y", "z"],
+ *   "f2": ["a", "b", "c"],
+ *   "joined": {
+ *     "action": "concat",
+ *     "factors": ["f1", "f2"]
+ *   }
+ * }
+ * ```
+ *
+ * `joined` results in these conditions:
+ *
+ * ```json
+ * [
+ *   { "f1": "x" },
+ *   { "f1": "y" },
+ *   { "f1": "z" },
+ *   { "f2": "a" },
+ *   { "f2": "b" },
+ *   { "f2": "c" }
+ * ]
+ * ```
+ *
+ * Each condition keeps its original parameter names; `concat` does not rename them to the new factor's name. To join trials that were built separately, such as congruent and incongruent Stroop trials, see the example in {@link FactorExpression}.
+ */
 export interface FactorConcatExpression {
   action: 'concat';
+  /** The factors to concatenate, in order: names of factors or inline actions. */
   factors: FactorOption[];
 }
 
-/** Select random conditions from the input factors for each participant. */
+/**
+ * Randomly selects `numSamples` conditions from its factors for each participant (`"action": "sample"`). If there is more than one factor, their conditions are concatenated first, as with `concat`. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-sample) for more context.
+ *
+ * `samplingStrategy` sets whether a condition can be selected more than once:
+ *
+ * - `withoutReplacement`: each condition is selected at most once.
+ * - `withReplacement`: a condition can be selected more than once.
+ *
+ * For example, this selects three of the six incongruent Stroop pairs (see {@link FactorRemoveExpression}) for each participant:
+ *
+ * ```json
+ * "sampledIncongruent": {
+ *   "action": "sample",
+ *   "factors": ["incongruentPairs"],
+ *   "numSamples": 3,
+ *   "samplingStrategy": "withoutReplacement"
+ * }
+ * ```
+ *
+ * One participant might get:
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "BLUE", "inkColor": "RED" }
+ * ]
+ * ```
+ *
+ * Each participant gets their own selection. Within one participant's sequence, every use of the same named factor gets the same selection. Because the selection is made for each participant, a `sample` factor must be used in a {@link FactorBlock}.
+ */
 export interface FactorSampleExpression {
   action: 'sample';
+  /** The factors to sample from: names of factors or inline actions. */
   factors: FactorOption[];
   /** Whether selected conditions may repeat. */
   samplingStrategy: 'withoutReplacement' | 'withReplacement';
@@ -2251,9 +2438,37 @@ export interface FactorSampleExpression {
   numSamples: number;
 }
 
-/** Repeat the concatenated input conditions a fixed number of times. */
+/**
+ * Repeats the conditions of its factors `numRepeats` times (`"action": "repeat"`). If there is more than one factor, their conditions are concatenated first, as with `concat`, and then the whole list is repeated. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-repeat) for more context.
+ *
+ * For example, with `"color": ["RED", "GREEN", "BLUE"]`:
+ *
+ * ```json
+ * "colorTwice": {
+ *   "action": "repeat",
+ *   "factors": ["color"],
+ *   "numRepeats": 2
+ * }
+ * ```
+ *
+ * results in 3 × 2 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "color": "RED" },
+ *   { "color": "GREEN" },
+ *   { "color": "BLUE" },
+ *   { "color": "RED" },
+ *   { "color": "GREEN" },
+ *   { "color": "BLUE" }
+ * ]
+ * ```
+ *
+ * The repeats stay in this order. To shuffle the trials, set `order` on the {@link FactorBlock}.
+ */
 export interface FactorRepeatExpression {
   action: 'repeat';
+  /** The factors to repeat: names of factors or inline actions. */
   factors: FactorOption[];
   /**
    * Number of times the concatenated condition sequence is repeated.
@@ -2263,27 +2478,171 @@ export interface FactorRepeatExpression {
   numRepeats: number;
 }
 
-/** Select conditions either by matching parameter values or by matching complete items. */
+/** The fields shared by {@link FactorKeepExpression} and {@link FactorRemoveExpression}. Give exactly one of `condition` or `items`. */
 export interface FactorKeepRemoveExpressionBase {
-  /** Named factor or expression whose conditions are selected. */
+  /** The factor to filter: the name of a factor or an inline action. */
   factor: FactorOption;
-  /** Parameter values used to select matching conditions. */
+  /** Parameter values to match. A condition matches if it has every listed parameter with the same value; parameters that are not listed can have any value. */
   condition?: FactorObject;
-  /** Complete factor conditions, or a factor expression that resolves to them, used to select matching conditions. */
+  /** Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. */
   items?: FactorObject[] | FactorOption;
 }
 
-/** Retain the selected conditions from a factor. */
+/**
+ * Retains only the matching conditions of an existing factor (`"action": "keep"`). {@link FactorRemoveExpression} does the opposite. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#actions-keep-and-remove) for more context.
+ *
+ * The factor to filter is given in `factor`. Select the conditions to keep with exactly one of:
+ *
+ * - `condition`: an object of parameter values. A condition matches if it has every listed parameter with the same value. Parameters that are not listed can have any value.
+ * - `items`: a list of complete conditions, or another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items.
+ *
+ * These examples filter the nine Stroop pairs from `allPairs` (see {@link FactorCombinationExpression}):
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * Keep every pair where the word is RED:
+ *
+ * ```json
+ * "redWord": {
+ *   "action": "keep",
+ *   "factor": "allPairs",
+ *   "condition": { "word": "RED" }
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "RED" },
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "RED", "inkColor": "BLUE" }
+ * ]
+ * ```
+ *
+ * Keep two specific pairs:
+ *
+ * ```json
+ * "swappedPairs": {
+ *   "action": "keep",
+ *   "factor": "allPairs",
+ *   "items": [
+ *     { "word": "RED", "inkColor": "BLUE" },
+ *     { "word": "BLUE", "inkColor": "RED" }
+ *   ]
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "BLUE", "inkColor": "RED" }
+ * ]
+ * ```
+ */
 export interface FactorKeepExpression extends FactorKeepRemoveExpressionBase {
   action: 'keep';
 }
 
-/** Exclude the selected conditions from a factor. */
+/**
+ * Filters the matching conditions out of an existing factor (`"action": "remove"`). Conditions are selected the same way as for {@link FactorKeepExpression}, with either `condition` or `items`. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#actions-keep-and-remove) for more context.
+ *
+ * For example, the incongruent Stroop pairs are every pair of colors except those where the word and ink color match. Take every pair with `cross`, then remove the matching pairs, which a `zip` builds:
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * },
+ * "incongruentPairs": {
+ *   "action": "remove",
+ *   "factor": "allPairs",
+ *   "items": {
+ *     "action": "zip",
+ *     "factors": ["color", "color"],
+ *     "as": ["word", "inkColor"]
+ *   }
+ * }
+ * ```
+ *
+ * With `"color": ["RED", "GREEN", "BLUE"]`, `incongruentPairs` results in 9 − 3 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "GREEN", "inkColor": "RED" },
+ *   { "word": "GREEN", "inkColor": "BLUE" },
+ *   { "word": "BLUE", "inkColor": "RED" },
+ *   { "word": "BLUE", "inkColor": "GREEN" }
+ * ]
+ * ```
+ */
 export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
   action: 'remove';
 }
 
-/** A recursively composable expression over named factors or nested expressions. */
+/**
+ * A factor created by an action on other factors. The `action` field chooses the operation; see {@link FactorAction} for the list of actions, and the factors guide on [nesting](https://revisit.dev/docs/designing-studies/factors/#nesting) and [binding factors to components](https://revisit.dev/docs/designing-studies/factors/#binding-factors-to-components).
+ *
+ * The factors given to an action can be names of other factors or inline actions, so actions can be nested. For example, this Stroop test shows every congruent pair and three sampled incongruent pairs, and shows each of them twice:
+ *
+ * ```json
+ * "factors": {
+ *   "color": ["RED", "GREEN", "BLUE"],
+ *   "allPairs": {
+ *     "action": "cross",
+ *     "factors": ["color", "color"],
+ *     "as": ["word", "inkColor"]
+ *   },
+ *   "congruentPairs": {
+ *     "action": "zip",
+ *     "factors": ["color", "color"],
+ *     "as": ["word", "inkColor"]
+ *   },
+ *   "incongruentPairs": {
+ *     "action": "remove",
+ *     "factor": "allPairs",
+ *     "items": "congruentPairs"
+ *   },
+ *   "stroopTrials": {
+ *     "action": "repeat",
+ *     "numRepeats": 2,
+ *     "factors": [{
+ *       "action": "concat",
+ *       "factors": [
+ *         "congruentPairs",
+ *         {
+ *           "action": "sample",
+ *           "factors": ["incongruentPairs"],
+ *           "numSamples": 3,
+ *           "samplingStrategy": "withoutReplacement"
+ *         }
+ *       ]
+ *     }]
+ *   }
+ * },
+ * "sequence": {
+ *   "order": "fixed",
+ *   "components": [
+ *     {
+ *       "type": "factor",
+ *       "id": "stroop",
+ *       "factor": "stroopTrials",
+ *       "components": "stroopTrial",
+ *       "order": "random"
+ *     }
+ *   ]
+ * }
+ * ```
+ *
+ * Each participant sees 12 trials in random order: the 3 congruent pairs and the same 3 sampled incongruent pairs, twice each. The `stroopTrial` component reads each trial's values as `{{word}}` and `{{inkColor}}`.
+ */
 export type FactorExpression = FactorCombinationExpression
   | FactorConcatExpression
   | FactorKeepExpression
@@ -2294,7 +2653,7 @@ export type FactorExpression = FactorCombinationExpression
 /** A named factor definition: explicit levels, ordered levels, or an expression over other factors. */
 export type Factor = FactorValue[] | OrderedFactorValues | FactorExpression;
 
-/** Materialize components for each condition selected from a factor. */
+/** Materialize components for each condition selected from a factor. See [Binding Factors to Components](https://revisit.dev/docs/designing-studies/factors/#binding-factors-to-components) in the factors guide. */
 export interface FactorBlock {
   type: 'factor';
   id: string;
