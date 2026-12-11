@@ -8,13 +8,16 @@
     <script>
       let inkColor;
       let word;
-      const colors = ["RED", "YELLOW", "GREEN", "BLUE", "BLACK"];
-      const idx = Math.floor(Math.random() * (colors.length - 1));
 
       // Get data from the config file
       Revisit.onDataReceive((data) => {
+        // Full list of levels for the `color` factor, as defined in config.json
+        const colors_list = data.factor_definitions.color;
+        const idx = Math.floor(Math.random() * (colors_list.length - 1));
         word = data.color;
-        inkColor = data.congruence == "neutral" ? word : colors.filter(d => d != word)[idx];
+        inkColor = data.congruence == "neutral" ? word : colors_list.filter(d => d != word)[idx];
+
+        console.log(colors_list);
         
         const stimuli = document.querySelector("p#stimuli");
         stimuli.innerHTML = word;
