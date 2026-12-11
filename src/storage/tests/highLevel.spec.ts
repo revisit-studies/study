@@ -664,6 +664,13 @@ describe.each([
     expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
   });
 
+  test('hasCurrentParticipantId reports an in-memory ID that was never persisted', async () => {
+    expect(storageEngine.hasCurrentParticipantId()).toBe(false);
+    await storageEngine.getCurrentParticipantId('url-participant');
+    expect(storageEngine.hasCurrentParticipantId()).toBe(true);
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+  });
+
   // clearCurrentParticipantId tested in rejectParticipant test
 
   // _getSequence tested in rejectParticipant test

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useEffect } from 'react';
 import {
   Box, Button, Group, Image,
 } from '@mantine/core';
@@ -66,12 +66,7 @@ export function StaticStudyPreview({
 }) {
   const { component, name } = preview;
   const url = component.path.startsWith('http') ? component.path : `${PREFIX}${component.path}`;
-  const loadMarkdown = useCallback(async (path: string) => {
-    const text = await getStaticAssetByPath(path);
-    if (text !== undefined) rememberStartupAsset(path, text);
-    return text;
-  }, []);
-  const markdown = useAsyncResource(component.type === 'markdown' ? url : undefined, loadMarkdown);
+  const markdown = useAsyncResource(component.type === 'markdown' ? url : undefined, getStaticAssetByPath);
   const image = useAssetLoadStatus(component.type === 'image' ? url : undefined);
   // Templated text depends on the participant, so only plain text is previewed.
   const plainMarkdown = markdown.status === 'success' && !markdown.value?.includes('{{');
@@ -82,6 +77,12 @@ export function StaticStudyPreview({
     onReady(ready);
     return () => onReady(false);
   }, [onReady, ready]);
+
+  // Hand the text to the live trial. It is kept only once this preview accepts it, so a
+  // request from an abandoned startup that finishes late cannot replace it.
+  useEffect(() => {
+    if (markdown.status === 'success' && markdown.value !== undefined) rememberStartupAsset(url, markdown.value);
+  }, [markdown.status, markdown.value, url]);
 
   const containerStyle = getComponentContainerStyle(component.type, component.style);
   const alignment = component.nextButtonAlignment ?? uiConfig.nextButtonAlignment ?? 'right';

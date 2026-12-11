@@ -23,14 +23,19 @@ test('shows a new participant the static first page before startup finishes, the
 
   try {
     await page.goto('/demo-html', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Startup preview', { exact: true })).toBeVisible();
+    // Screen readers can read the preview while startup finishes.
+    await expect(page.getByRole('heading', { name: 'Startup preview' })).toBeVisible();
     await expect(page.getByText('Preparing your study…')).toBeVisible();
-    await expect(page.getByTestId('study-interface')).toHaveAttribute('inert', '');
+    await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
 
-    // A click while startup is blocked is acknowledged instead of silently ignored.
+    // Input stays blocked, and a click is acknowledged instead of silently ignored.
+    const url = page.url();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('body')).toBeFocused();
     await page.mouse.click(10, 10);
     await expect(page.getByText('Almost ready. Next will unlock in a moment.')).toBeVisible();
+    expect(page.url()).toBe(url);
 
     releaseModule();
     await expect(page.getByTestId('study-loading-barrier')).toHaveCount(0);

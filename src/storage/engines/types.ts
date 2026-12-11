@@ -1518,6 +1518,12 @@ export abstract class StorageEngine {
     return this.currentParticipantId;
   }
 
+  // Whether a participant ID is held in memory, which `getCurrentParticipantId` reuses even when
+  // it was never persisted (such as an ID that came from the URL).
+  hasCurrentParticipantId() {
+    return this.currentParticipantId !== undefined;
+  }
+
   // Clears the current participant ID from persistence and resets the currentParticipantId property.
   async clearCurrentParticipantId() {
     this.currentParticipantId = undefined;

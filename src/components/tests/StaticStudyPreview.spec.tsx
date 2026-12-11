@@ -148,6 +148,26 @@ describe('StaticStudyPreview', () => {
     expect(view.onReady).toHaveBeenLastCalledWith(false);
   });
 
+  test('keeps the shown text when an abandoned preview request finishes late', async () => {
+    let finishAbandoned!: (text: string) => void;
+    vi.mocked(getStaticAssetByPath).mockImplementation((path) => (path === '/old.md'
+      ? new Promise((resolve) => { finishAbandoned = resolve; })
+      : Promise.resolve('# Current')));
+    const oldConfig = config({ components: { intro: { type: 'markdown', path: 'old.md', response: [] } } });
+    const view = mount(getStartupPreview(oldConfig)!);
+    await waitFor(() => expect(getStaticAssetByPath).toHaveBeenCalledWith('/old.md'));
+
+    view.rerender(
+      <MantineProvider>
+        <StaticStudyPreview preview={markdown()} uiConfig={config().uiConfig} visible onReady={view.onReady} />
+      </MantineProvider>,
+    );
+    expect(await view.findByRole('heading', { name: 'Current' })).toBeDefined();
+    await act(async () => finishAbandoned('# Old'));
+    expect(peekStartupAsset('/intro.md')).toBe('# Current');
+    expect(peekStartupAsset('/old.md')).toBeUndefined();
+  });
+
   test.each([undefined, '# Hello {{participant}}'])('stays hidden for missing or participant-dependent text', async (text) => {
     vi.mocked(getStaticAssetByPath).mockResolvedValue(text);
     let view!: ReturnType<typeof mount>;

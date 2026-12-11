@@ -113,7 +113,11 @@ describe('config-first study startup', () => {
   type ParticipantSession = Awaited<ReturnType<ReturnType<typeof makeStorageEngine>['initializeParticipantSession']>>;
   const plainConfig: ParsedConfig<StudyConfig> = {
     ...config,
-    components: { intro: { type: 'markdown', path: 'intro.md', response: [] } },
+    components: {
+      intro: {
+        type: 'markdown', path: 'intro.md', stylesheetPath: 'intro.css', response: [],
+      },
+    },
   };
   // A session on the active config, so its first step can be the preview's.
   async function participantSession(overrides: Partial<ParticipantSession> = {}): Promise<ParticipantSession> {
@@ -169,7 +173,12 @@ describe('config-first study startup', () => {
     expect(await view.findByText('First stimulus')).toBeDefined();
     expect(view.getByText('Preparing your study…')).toBeDefined();
     expect(view.getByRole('button', { name: 'Next (loading)', hidden: true })).toBeDefined();
-    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
+    // The preview stays readable by screen readers, while input is still blocked.
+    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(false);
+    expect(view.getByTestId('study-interface').getAttribute('aria-hidden')).toBeNull();
+    expect(view.getByRole('heading', { name: 'First stimulus' })).toBeDefined();
+    const stylesheet = document.head.querySelector('link[data-stylesheet-path="intro.css"]');
+    expect(stylesheet).not.toBeNull();
     expect(performance.getEntriesByName('revisit:static-preview-ready', 'mark').length).toBeGreaterThan(0);
     expect(performance.getEntriesByName('revisit:ready', 'mark')).toHaveLength(0);
 
@@ -179,6 +188,9 @@ describe('config-first study startup', () => {
     await act(async () => completion.resolve(false));
     await waitFor(() => expect(view.queryByTestId('study-loading-barrier')).toBeNull());
     expect(view.getByRole('heading', { name: 'First stimulus' })).toBeDefined();
+    // The live trial keeps the preview's loaded stylesheet instead of adding it again.
+    await act(async () => {});
+    expect(document.head.querySelector('link[data-stylesheet-path="intro.css"]')).toBe(stylesheet);
   });
 
   test('shows the sidebar and the development study browser with the preview', async () => {
@@ -194,8 +206,13 @@ describe('config-first study startup', () => {
     expect(view.container.querySelector('.sidebar')).not.toBeNull();
   });
 
-  test('waits for a returning participant\'s session before showing the first step', async () => {
-    const { engine, database, participant } = startupEngine('p1');
+  test.each([
+    ['stored', true],
+    ['in memory', false],
+  ])('waits for a returning participant\'s session, identified %s, before showing the first step', async (_source, stored) => {
+    const { engine, database, participant } = startupEngine(stored ? 'p1' : undefined);
+    // An ID from an earlier URL stays in memory without being stored, and the session reuses it.
+    if (!stored) await engine.getCurrentParticipantId('p1');
     const view = mountStudy();
 
     await act(async () => database.resolve());
@@ -205,7 +222,6 @@ describe('config-first study startup', () => {
 
     await act(async () => participant.resolve(await participantSession()));
     expect(await view.findByText('First stimulus')).toBeDefined();
-    expect(view.getByTestId('study-interface').hasAttribute('inert')).toBe(true);
   });
 
   test('withdraws the preview when the participant\'s session resumes past the first step', async () => {

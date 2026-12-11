@@ -553,9 +553,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setBlockedInputCount(0);
       const storageReadyMs = markLoadPhase('storage-ready');
       // A participant this browser or URL already identifies may be resuming, or may be on
-      // an older config, so their preview waits for their session. Reading the local ID
-      // needs no network, so it runs alongside the database startup.
-      const isKnownParticipant = !startupPreview || participantId || urlParticipantId
+      // an older config, so their preview waits for their session. This matches how the
+      // session picks its ID: the URL, then one held in memory, then the stored one.
+      // Reading the stored ID needs no network, so it runs alongside the database startup.
+      const isKnownParticipant = !startupPreview || participantId || urlParticipantId || storageEngine.hasCurrentParticipantId()
         ? Promise.resolve(true)
         : storageEngine.peekCurrentParticipantId(canonicalStudyId).then(Boolean, () => true);
 
@@ -922,14 +923,18 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       || startupPhase !== 'ready' || isLoading);
   const renderedStore = isInteractionBlocked ? previewStore : store ?? previewStore;
 
+  // While blocked, the interface is hidden from assistive technology, except when it shows
+  // the startup preview: screen readers can then read it, and the window-level listeners in
+  // StartupInteractionProvider still block every click and key press.
+  const hideInterface = isInteractionBlocked && !staticPreviewReady;
   useLayoutEffect(() => {
-    if (isInteractionBlocked) {
+    if (hideInterface) {
       interfaceRef.current?.setAttribute('inert', '');
-      if (staticPreviewReady) markLoadPhase('static-preview-ready');
     } else {
       interfaceRef.current?.removeAttribute('inert');
     }
-  }, [isInteractionBlocked, staticPreviewReady]);
+    if (isInteractionBlocked && staticPreviewReady) markLoadPhase('static-preview-ready');
+  }, [hideInterface, isInteractionBlocked, staticPreviewReady]);
 
   let content: ReactNode = null;
 
@@ -1017,7 +1022,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         ref={interfaceRef}
         data-testid="study-interface"
         aria-busy={isInteractionBlocked}
-        aria-hidden={isInteractionBlocked || undefined}
+        aria-hidden={hideInterface || undefined}
         style={isInteractionBlocked ? { pointerEvents: 'none', userSelect: 'none' } : undefined}
       >
         <StartupInteractionProvider value={isInteractionBlocked} onBlockedInput={handleBlockedInput}>
