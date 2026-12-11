@@ -10,6 +10,11 @@ Tech Stack
 - React Router for routing
 - ESLint and the Airbnb style guide for code quality
 
+- Format any repository JSON file with `./autoformat.sh <path>`; omit the path to format all tracked and non-ignored JSON files. It expands arrays and objects to the repository's multiline JSON style and keeps a final newline.
+- Running `yarn serve` formats saved JSON files and applies ESLint fixes to saved JS/TS source files under `src/` from any editor or tool. Use `yarn watch:format` without a dev server. The formatter preserves JSON tokens and supports YAML in study configs.
+- The pre-commit hook formats staged JSON and applies ESLint fixes to staged JS/TS. The pre-push hook checks all JSON in each outgoing branch tip and lints changed source files. CI checks JSON formatting and source lint on the checkout. Install dependencies with Yarn to activate the Git hooks.
+- ESLint only applies safe automatic fixes. Resolve any remaining lint errors manually and run `yarn lint`.
+
 Purpose
 The ReVISit project aims to create a robust platform for conducting and analyzing user studies focused on interactive data visualization tools. By leveraging modern web technologies and state management solutions, ReVISit provides researchers with the necessary tools to design, deploy, and evaluate visualization interfaces effectively.
 
@@ -33,7 +38,7 @@ When adding a new library, place the library and its assets under `public/librar
 Note that `yarn generate-library-examples` only scaffolds example studies for libraries that don't have one yet — existing `public/library-*/` folders are left untouched — but it always regenerates the library documentation, both `docsLibraries/` (intended for the documentation repository, titled by directory name) and each example study's Markdown under `public/library-*/assets/` (which keeps any custom title). It also deletes documentation for libraries that have since been removed or skipped, so a stale file cannot reach the documentation repository. There is no need to run `yarn generate-library-docs` separately.
 
 Large Media Assets
-Large bundled-library media should not be committed directly to this repository. Put heavyweight shared library assets in the public `revisit-studies/library-assets` repository, tag the asset release, and reference files from study/library configs with tag-pinned raw GitHub URLs such as `https://raw.githubusercontent.com/revisit-studies/library-assets/v1/...`.
+Large media for bundled libraries and example studies (videos, large image sets, raw datasets) should not be committed directly to this repository: every file under `public/` is copied into each GitHub Pages deployment (main, dev and every PR preview), which share a 1 GB limit. Put heavyweight assets in the public `revisit-studies/library-assets` repository (library assets at the top level, example-study assets under `studies/<study-name>/`), tag the asset release, and reference files from study/library configs and stimuli with tag-pinned raw GitHub URLs such as `https://raw.githubusercontent.com/revisit-studies/library-assets/v2/...`.
 
 Storage Engines
 ReVISit supports multiple storage backends for storing study data, including Firebase and Supabase. This allows researchers to choose the backend that best fits their needs in terms of scalability, ease of use, and integration with other tools. The storage engines are abstracted in the codebase, allowing for easy addition of new storage solutions in the future. The storage engine implementations can be found in src/storage/ directory.
@@ -60,7 +65,10 @@ Sequence
 The sequence logic is a crucial part of the ReVISit platform, as it defines the flow of tasks and interactions for participants in a study. A participant's sequence is essentially flattened into a list and navigated through by index. The only exception to this is the dynamic blocks, which function as a nested sequence. The nested sequence has its own index and can be navigated through independently of the main sequence.
 
 DO NOT
-- DO NOT add import('...') statements inside src code and test logic. Import at the top of the file only, even for types.
+- DO NOT add import('...') statements inside src code and test logic, except for the scoped exception below. Import at the top of the file only, even for types.
+  - Why: optional libraries can be excluded from a study template. A static import of a module that isn't installed fails the build, but a dynamic `import()` of it only crashes at runtime, in front of a participant. The rule keeps optional libraries from being imported by accident.
+  - Exception: `import()` is allowed only to defer a module that is part of the core application, always installed, and not needed for a participant's first page load. Keep these calls in `src/utils/deferredModules.ts` (utility modules) and `src/components/deferredComponents.ts` (`React.lazy` components), and render lazy components inside a `DeferredBoundary`, which shows a loading state and a reload prompt if the chunk fails to download. The current boundaries are: the analysis routes (`StudyAnalysisTabs`), the replay footer and audio analysis (`AnalysisFooter`), `VegaController`, `VideoController`, PDF export (`src/utils/pdfExport.ts`), zip downloads (`jszip`) and YAML config parsing (`yaml`).
+  - Still banned: `import()` of optional or template-excluded libraries (including anything under `public/libraries/` or study code), and `import()` in tests (use `vi.mock` and `importOriginal`). Type imports always stay at the top of the file.
 - DO NOT add new libraries without approval.
 
 ## Codex PR review

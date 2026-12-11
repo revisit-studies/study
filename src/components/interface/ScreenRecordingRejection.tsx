@@ -7,7 +7,7 @@ export function ScreenRecordingRejection() {
   return (
     <Modal opened onClose={() => {}} fullScreen withCloseButton={false}>
       <Stack align="center" justify="center">
-        <IconAlertTriangle size={64} color="var(--mantine-color-orange-text)" />
+        <IconAlertTriangle size={64} color="var(--mantine-color-red-text)" />
         <Title order={3}> Recording Stopped </Title>
         <Text size="md" ta="center">
           <>

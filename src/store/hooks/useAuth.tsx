@@ -128,14 +128,19 @@ export function AuthProvider({ children } : { children: ReactNode }) {
       if (cancelled) return;
       authEvent += 1;
       const currentEvent = authEvent;
+      // Admins are matched by email, so a user without one (an anonymous
+      // participant) cannot be an admin. Skip the check: it reads the whole
+      // user-management collection, and Firestore holds back the participant's
+      // startup reads on the same connection until it returns.
+      const mayBeAdmin = !!cloudUser?.email;
       // Reset the user. This also gets called on signOut
       setUser({
         user: cloudUser,
         isAdmin: false,
-        determiningStatus: cloudUser !== null,
+        determiningStatus: mayBeAdmin,
         adminVerification: false,
       });
-      if (cloudUser) {
+      if (cloudUser && mayBeAdmin) {
         // Reach out to firebase to validate user
         const currUser: UserWrapped = {
           user: cloudUser,
@@ -152,7 +157,7 @@ export function AuthProvider({ children } : { children: ReactNode }) {
             setSupabaseAuthStatus('error');
           }
         }
-      } else if (!cancelled && currentEvent === authEvent) setUser(nonLoadingNullUser);
+      } else if (!cancelled && currentEvent === authEvent && !cloudUser) setUser(nonLoadingNullUser);
     };
 
     // Keep authentication on the configured cloud engine while study data uses local storage.

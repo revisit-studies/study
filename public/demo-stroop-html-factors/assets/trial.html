@@ -8,7 +8,7 @@
     <script>
       let inkColor;
       let word;
-      const colors = ["RED", "YELLOW", "GREEN", "BLUE", "BLACK"]
+      const colors = ["RED", "YELLOW", "GREEN", "BLUE", "BLACK"];
       const idx = Math.floor(Math.random() * (colors.length - 1));
 
       // Get data from the config file
@@ -19,6 +19,9 @@
         const stimuli = document.querySelector("p#stimuli");
         stimuli.innerHTML = word;
         stimuli.style.color = inkColor;
+
+        // Store the shown stimulus alongside the participant's button answer
+        Revisit.postAnswers({ word, inkColor, "correct": inkColor == selected });
       })
     </script>
   </head>
@@ -28,7 +31,9 @@
   </body>
 
   <style>
-    p#stimuli {      
+    body { margin: 0; }
+    p#stimuli {
+      margin: 0;
       font-size: 40px; 
       font-weight: 700;
       font-family: 'Arial', 'Helvetica', sans-serif; 

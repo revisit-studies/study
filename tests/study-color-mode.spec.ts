@@ -1,5 +1,46 @@
-import { expect, test } from '@playwright/test';
+import { expect, Locator, test } from '@playwright/test';
 import { nextClick } from './utils';
+
+/** Reads the rendered SVG pixels, since the image's own media query only sees the system theme. */
+function renderedWordmarkMode(image: Locator) {
+  return image.evaluate((element: HTMLImageElement) => {
+    if (!element.complete || !element.naturalWidth) return undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = element.naturalWidth;
+    canvas.height = element.naturalHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(element, 0, 0);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let dark = 0;
+    let light = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] >= 250) {
+        if (data[index] < 10 && data[index + 1] < 10 && data[index + 2] < 10) dark += 1;
+        if (data[index] > 220 && data[index + 1] > 220 && data[index + 2] > 210) light += 1;
+      }
+    }
+    return light > dark ? 'dark' : 'light';
+  });
+}
+
+test('the default study card wordmark follows the in-app color toggle, not the system theme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.route('**/global.json', (route) => route.fulfill({
+    json: { $schema: '', configsList: ['demo-calvi-study'], configs: { 'demo-calvi-study': { path: 'demo-calvi-study/config.json' } } },
+  }));
+  await page.goto('/');
+  // The header also shows the wordmark, so look only inside the study list.
+  const wordmark = page.getByRole('main').locator('img[src*="revisitAssets/revisitLogoSquare.svg"]');
+  await expect(wordmark).toBeVisible();
+  // Chromium already passes the page theme into SVG images; Safari does not, so the URL must pin it.
+  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#light$/);
+  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('light');
+
+  await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#dark$/);
+  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('dark');
+});
 
 for (const mode of ['light', 'dark'] as const) {
   test(`study ${mode} controls the logo and HTML, with per-stimulus overrides`, async ({ page }) => {
@@ -29,27 +70,10 @@ for (const mode of ['light', 'dark'] as const) {
     await page.goto('/demo-html');
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', mode);
 
-    // Check actual SVG pixels; a correct parent CSS value alone misses Safari's bug.
+    // Check actual SVG pixels; a correct src or parent CSS value alone misses Safari's bug.
     const logo = page.getByRole('img', { name: 'Study Logo', exact: true });
-    await expect(logo).toBeVisible();
-    await expect.poll(() => logo.evaluate((element: HTMLImageElement) => {
-      if (!element.complete || !element.naturalWidth) return undefined;
-      const canvas = document.createElement('canvas');
-      canvas.width = element.naturalWidth;
-      canvas.height = element.naturalHeight;
-      const context = canvas.getContext('2d')!;
-      context.drawImage(element, 0, 0);
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      let black = 0;
-      let white = 0;
-      for (let index = 0; index < data.length; index += 4) {
-        if (data[index + 3] >= 250) {
-          if (data[index] < 10 && data[index + 1] < 10 && data[index + 2] < 10) black += 1;
-          if (data[index] > 245 && data[index + 1] > 245 && data[index + 2] > 245) white += 1;
-        }
-      }
-      return white > black ? 'dark' : 'light';
-    })).toBe(mode);
+    await expect(logo).toHaveAttribute('src', new RegExp(`revisitLogoSquare\\.svg#${mode}$`));
+    await expect.poll(() => renderedWordmarkMode(logo)).toBe(mode);
 
     const frame = page.frameLocator('#root iframe');
     await expect(frame.locator('body')).toHaveCSS('background-color', mode === 'light' ? 'rgb(255, 255, 255)' : 'rgb(36, 36, 36)');

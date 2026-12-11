@@ -1,17 +1,18 @@
 import {
-  Box, Button, Flex, Title,
+  Box, Button, Flex, Text, Title,
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useRecordingContext } from '../../../../store/hooks/useRecording';
 import { StimulusParams } from '../../../../store/types';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 import { useStoreSelector } from '../../../../store/store';
+import { useStudyConfig } from '../../../../store/hooks/useStudyConfig';
+import { ScreenSharePreview } from '../../../../components/interface/ScreenSharePreview';
 
 function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   const {
     studyHasAudioRecording,
     studyHasWebcamRecording,
-    recordVideoRef,
     webcamVideoRef,
     startScreenCapture: startCapture,
     stopScreenCapture: stopCapture,
@@ -22,17 +23,22 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     screenRecordingError,
     audioRecordingError,
     audioMediaStream,
+    entireScreenConfirmationPending,
+    entireScreenCompatibilityMessage,
   } = useRecordingContext();
 
+  const { requireEntireScreen } = useStudyConfig().uiConfig;
   const [audioCapturingSuccess, setAudioCapturingSuccess] = useState(false);
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
   const setupComplete = useMemo(
     () => screenCapturing
+      && !entireScreenConfirmationPending
       && (!studyHasWebcamRecording || webcamCapturing)
       && (!studyHasAudioRecording || (audioCapturing && audioCapturingSuccess)),
     [
       audioCapturingSuccess,
       audioCapturing,
+      entireScreenConfirmationPending,
       screenCapturing,
       studyHasAudioRecording,
       studyHasWebcamRecording,
@@ -95,8 +101,9 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     };
   }, [audioCapturing, audioMediaStream, studyHasAudioRecording]);
 
+  const startLabel = requireEntireScreen ? 'Share entire monitor' : 'Start Recording';
   const recordingTargets = [
-    'screen',
+    requireEntireScreen ? 'entire monitor' : 'screen',
     ...(studyHasWebcamRecording ? ['webcam'] : []),
     ...(studyHasAudioRecording ? ['audio'] : []),
   ];
@@ -117,6 +124,8 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
         <strong>{recordingTargets.join(', ')}</strong>
         . If you&apos;re not comfortable, you may exit and return the study.
       </p>
+      {requireEntireScreen && <p>Choose one entire monitor in the sharing prompt and use only that monitor during the study.</p>}
+      {entireScreenCompatibilityMessage && <p>{entireScreenCompatibilityMessage}</p>}
       <p>Follow the steps below to grant the required permissions.</p>
 
       <ol>
@@ -124,12 +133,14 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <strong>Click the button below</strong>
           {' '}
           to enable the required recording streams.
-          <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
-            {mediaCapturing ? 'Stop Recording' : 'Start Recording'}
+          <Button type="button" onClick={mediaCapturing ? stopCapture : startCapture} disabled={!dataCollectionEnabled} display="block" my="sm">
+            {mediaCapturing ? 'Stop Recording' : startLabel}
           </Button>
-          {screenRecordingError && <p style={{ color: 'red' }}>{screenRecordingError}</p>}
-          {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
-          <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>
+          <div role="alert">
+            {screenRecordingError && <Text c="red" my="md">{screenRecordingError}</Text>}
+            {audioRecordingError && <Text c="red" my="md">{audioRecordingError}</Text>}
+          </div>
+          {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}
         </li>
         <li>
           <strong>Confirm your preview streams</strong>
@@ -137,14 +148,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           before continuing.
           <Flex mt="sm" gap="md" wrap="wrap">
             <Box>
-              <p><strong>Screen Preview</strong></p>
-              <video
-                ref={recordVideoRef}
-                autoPlay
-                playsInline
-                muted
-                style={{ width: '400px', border: '1px solid var(--mantine-color-default-border)' }}
-              />
+              <ScreenSharePreview />
             </Box>
             {studyHasWebcamRecording && (
               <Box>

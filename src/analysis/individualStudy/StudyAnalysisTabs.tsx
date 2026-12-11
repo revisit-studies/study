@@ -20,6 +20,7 @@ import {
   GlobalConfig, ParticipantDataWithStatus, ParsedConfig, StudyConfig,
 } from '../../parser/types';
 import { getStudyConfig, resolveConfigKey } from '../../utils/fetchConfig';
+import { ensureStudyConfigModules, StudyModuleLoadError } from '../../utils/studyModules';
 import { LiveMonitorView } from './LiveMonitor/LiveMonitorView';
 import { AutoTimeoutSettings } from './LiveMonitor/AutoTimeoutSettings';
 import { SummaryView } from './summary/SummaryView';
@@ -301,6 +302,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
         : participantConfig;
 
       const fetchedConfigs = await storageEngine.getAllConfigsFromHash(configHashesToLoad, canonicalStudyId);
+      // Scoring archived answers needs the scorers those configs name. Without
+      // them, correctness statistics would be silently wrong.
+      await ensureStudyConfigModules(Object.values(fetchedConfigs), { requireDynamicFunctions: false });
 
       const configOptions = Object.entries(fetchedConfigs)
         .map(([hash, config]) => ({
@@ -311,6 +315,10 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
       setAllConfigs(fetchedConfigs);
     } catch (error) {
       console.error('Failed to load configs:', error);
+      if (error instanceof StudyModuleLoadError) {
+        setStartupError({ error });
+        return;
+      }
       setAvailableConfigs([{ value: 'ALL', label: 'ALL' }]);
       setAllConfigs({});
     }
@@ -373,7 +381,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
       const messageListener = (event: MessageEvent) => {
         if (event.data.type === 'revisitWidget/CONFIG' && storageEngine) {
           parseStudyConfig(event.data.payload)
-            .then((cf) => {
+            .then(async (cf) => {
+              // Scoring answers needs the scorers this config names.
+              await ensureStudyConfigModules(cf, { requireDynamicFunctions: false });
               if (!cancelled) {
                 setStudyConfig(cf);
               }
@@ -396,7 +406,9 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
     }
 
     getStudyConfig(routeStudyId, globalConfig)
-      .then((cf) => {
+      .then(async (cf) => {
+        // Scoring answers needs the scorers this config names.
+        if (cf) await ensureStudyConfigModules(cf, { requireDynamicFunctions: false });
         if (!cancelled && cf) {
           setStudyConfig(cf);
         }
@@ -423,7 +435,6 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
         <AppHeader
           studyIds={globalConfig.configsList}
           selectedStudyId={displayStudyId}
-          studyConfigs={displayStudyId ? { [displayStudyId]: studyConfig } : undefined}
         />
         <AppShell.Main>
           <ErrorLoadingConfig issues={studyConfig.errors} type="error" />
@@ -458,7 +469,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
 
   return (
     <>
-      <AppHeader studyIds={globalConfig.configsList} selectedStudyId={displayStudyId} studyConfigs={studyConfig && displayStudyId ? { [displayStudyId]: studyConfig } : undefined} />
+      <AppHeader studyIds={globalConfig.configsList} selectedStudyId={displayStudyId} />
       <AppShell.Main style={{ height: '100dvh', paddingBottom: analysisTab === 'tagging' && codingEnabled ? `calc(var(--app-shell-padding) + ${footerHeight}px)` : undefined }}>
         <Stack ref={ref} style={{ height: '100%', maxHeight: '100dvh', overflow: 'hidden' }} justify="space-between">
           <Flex direction="row" align="center" justify="space-between" p="sm" gap="md" wrap="wrap" style={{ minWidth: 0 }}>

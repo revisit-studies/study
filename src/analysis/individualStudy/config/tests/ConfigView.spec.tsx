@@ -41,8 +41,8 @@ vi.mock('mantine-react-table', () => ({
 }));
 
 vi.mock('@mantine/core', () => ({
-  Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>{children}</button>
+  Button: ({ children, onClick, loading }: { children: ReactNode; onClick?: () => void; loading?: boolean }) => (
+    <button type="button" onClick={onClick} data-loading={loading || undefined}>{children}</button>
   ),
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Space: () => <div />,
@@ -440,6 +440,26 @@ describe('ConfigView', () => {
       studyId: 'test-study',
       hashes: [mockConfigInfo.hash],
     }));
+  });
+
+  test('shows the download button as loading until the zip is ready', async () => {
+    let finishDownload: () => void = () => {};
+    vi.mocked(downloadConfigFilesZip).mockImplementationOnce(() => new Promise<void>((resolve) => { finishDownload = resolve; }));
+    const participants = [makeParticipant({ participantConfigHash: mockConfigInfo.hash })];
+    await act(async () => {
+      render(<ConfigView currentConfigStatus="success" visibleParticipants={participants} studyId="test-study" />);
+    });
+    await act(async () => {
+      capturedTableOptions!.onRowSelectionChange({ [mockConfigInfo.hash]: true });
+    });
+
+    const user = userEvent.setup();
+    const { getByText } = render(capturedTableOptions!.renderTopToolbarCustomActions());
+    await user.click(getByText(/Download Config/));
+    expect(renderToStaticMarkup(capturedTableOptions!.renderTopToolbarCustomActions())).toContain('data-loading');
+
+    await act(async () => finishDownload());
+    expect(renderToStaticMarkup(capturedTableOptions!.renderTopToolbarCustomActions())).not.toContain('data-loading');
   });
 
   test('toolbar shows plural label when multiple rows are selected', async () => {

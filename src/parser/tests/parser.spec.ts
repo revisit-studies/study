@@ -2,13 +2,29 @@ import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ComponentBlock, StudyConfig } from '../types';
+import { ComponentBlock, IndividualComponent, StudyConfig } from '../types';
 import { parseGlobalConfig, parseStudyConfig } from '../parser';
 import { materializeParticipantConfig } from '../libraryParser';
 import { isDynamicBlock, isFactorBlock } from '../utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { getStudyModuleStatus } from '../../utils/studyModules';
+import { DeferredModuleLoadError } from '../../utils/deferredModules';
+import type * as DeferredModules from '../../utils/deferredModules';
+
+const yamlLoader = vi.hoisted(() => ({ calls: 0, failure: null as unknown }));
+
+vi.mock('../../utils/deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return {
+    ...actual,
+    loadYaml: () => {
+      yamlLoader.calls += 1;
+      return yamlLoader.failure ? Promise.reject(yamlLoader.failure) : actual.loadYaml();
+    },
+  };
+});
 
 global.fetch = vi.fn();
 
@@ -57,6 +73,47 @@ describe('Global config tabs', () => {
     ], 'Demo Studies');
 
     expect(parseGlobalConfig(JSON.stringify(config))).toEqual(config);
+  });
+
+  test('accepts a landing page introduction path', () => {
+    const config = { ...makeGlobalConfig(), introductionPath: 'revisitAssets/introduction.md' };
+
+    expect(parseGlobalConfig(JSON.stringify(config))).toEqual(config);
+  });
+
+  test('rejects a non-string landing page introduction path', () => {
+    expectConfigError({ ...makeGlobalConfig(), introductionPath: 5 }, '/introductionPath: must be string');
+  });
+
+  test('accepts groups within a tab and studies assigned to them', () => {
+    const config = {
+      ...makeGlobalConfig([{ label: 'Demos', groups: [{ label: 'Stimuli', description: 'Shown things.' }, { label: 'Responses' }] }], 'Demos'),
+      configs: { demo: { path: 'demo/config.json', tab: 'Demos', group: 'Stimuli' } },
+    };
+
+    expect(parseGlobalConfig(JSON.stringify(config))).toEqual(config);
+  });
+
+  test('rejects a study group that its tab does not define', () => {
+    const config = {
+      ...makeGlobalConfig([{ label: 'Demos', groups: [{ label: 'Stimuli' }] }, { label: 'Other tab', groups: [{ label: 'Responses' }] }], 'Demos'),
+      configs: { demo: { path: 'demo/config.json', tab: 'Demos', group: 'Responses' } },
+    };
+
+    expectConfigError(config, '/configs/demo/group: Config "demo" references undefined group "Responses" in tab "Demos"');
+  });
+
+  test('rejects groups on studies in the default tab when it defines none', () => {
+    const config = { ...makeGlobalConfig(), configs: { demo: { path: 'demo/config.json', group: 'Stimuli' } } };
+
+    expectConfigError(config, 'references undefined group "Stimuli" in tab "Studies"');
+  });
+
+  test.each([
+    [[{ label: ' ' }], '/tabs/0/groups/0/label: Group label must not be blank'],
+    [[{ label: 'Stimuli' }, { label: 'Stimuli' }], '/tabs/0/groups/1/label: Group label "Stimuli" is duplicated in tab "Demos"'],
+  ])('rejects invalid group labels %j', (groups, message) => {
+    expectConfigError(makeGlobalConfig([{ label: 'Demos', groups }]), message);
   });
 
   test.each([undefined, []])('accepts unassigned studies when tabs are %j', (tabs) => {
@@ -147,6 +204,87 @@ describe('Study and iframe color mode config parsing', () => {
 
     expect(result.errors).toEqual([]);
     expect(result.uiConfig).not.toHaveProperty('colorMode');
+  });
+
+  test('accepts requireEntireScreen when screen recording is enabled', async () => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.uiConfig = { ...config.uiConfig, recordScreen: true, requireEntireScreen: true };
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toEqual([]);
+    expect(result.uiConfig.requireEntireScreen).toBe(true);
+  });
+
+  test('rejects requireEntireScreen without screen recording', async () => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.uiConfig = { ...config.uiConfig, requireEntireScreen: true };
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      instancePath: '/uiConfig/requireEntireScreen',
+      message: 'requireEntireScreen requires uiConfig.recordScreen to be true',
+    }));
+  });
+
+  test('warns only when button auto-advance is enabled with multiple answerable questions', async () => {
+    const config = JSON.parse(JSON.stringify(makeStudyConfig())) as StudyConfig;
+    config.components.question.response = [
+      {
+        id: 'choice', prompt: 'Choose', type: 'buttons', options: ['A', 'B'], autoAdvanceToNextStep: true,
+      },
+      { id: 'text', prompt: 'Explain', type: 'shortText' },
+    ];
+
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      category: 'response-validation',
+      instancePath: '/components/question/response',
+      message: expect.stringContaining('multiple answerable questions'),
+    }));
+
+    config.components.question.response = config.components.question.response.slice(0, 1);
+    const singleResponseResult = await parseStudyConfig(JSON.stringify(config));
+    expect(singleResponseResult.warnings.some((warning) => warning.category === 'response-validation')).toBe(false);
+  });
+
+  test('does not warn when the only auto-advancing button is hidden', async () => {
+    const config = JSON.parse(JSON.stringify(makeStudyConfig())) as StudyConfig;
+    config.components.question.response = [
+      {
+        id: 'hidden-choice', prompt: 'Hidden choice', type: 'buttons', options: ['A', 'B'], hidden: true, autoAdvanceToNextStep: true,
+      },
+      { id: 'text-one', prompt: 'First question', type: 'shortText' },
+      { id: 'text-two', prompt: 'Second question', type: 'shortText' },
+    ];
+
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.warnings.some((warning) => warning.category === 'response-validation'
+      && warning.instancePath === '/components/question/response')).toBe(false);
+  });
+
+  test('test-keymapping includes a one-attempt auto-advancing math quiz', async () => {
+    const config = readFileSync('public/test-keymapping/config.json', 'utf8');
+    const result = await parseStudyConfig(config);
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toContainEqual(expect.objectContaining({
+      category: 'response-validation',
+      instancePath: '/components/auto-advance-required-validation/response',
+    }));
+    expect(result.components['auto-advance-math-quiz'] as IndividualComponent).toMatchObject({
+      trainingAttempts: 1,
+      allowFailedTraining: true,
+      provideFeedback: true,
+      response: [{
+        type: 'buttons',
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{
+        id: 'math-response',
+        answer: '56',
+        feedback: { incorrectText: 'you should have learned that in school' },
+      }],
+    });
   });
 
   test.each(['user', 'auto', 'userPreference ', null, true])('rejects invalid color mode %s', async (colorMode) => {
@@ -2420,6 +2558,72 @@ describe('Parser Warnings', () => {
     expect(result.warnings.filter((warning) => warning.category === 'empty-sidebar')).toEqual([]);
   });
 
+  test.each([
+    { label: 'default location', warn: true },
+    { label: 'global sidebar location', uiLocation: 'sidebar', warn: true },
+    { label: 'global visible location', uiLocation: 'aboveStimulus', warn: false },
+    {
+      label: 'component visible override', uiLocation: 'sidebar', location: 'aboveStimulus', warn: false,
+    },
+    { label: 'enabled sidebar', withSidebar: true, warn: false },
+    { label: 'empty instruction', instruction: '', warn: false },
+    { label: 'inherited default location', inherited: true, warn: true },
+    { label: 'imported default location', imported: true, warn: true },
+    {
+      label: 'instruction added to a library component', imported: true, override: { instruction: 'Read this' }, warn: true,
+    },
+    {
+      label: 'library instruction moved above the question', imported: true, override: { instructionLocation: 'aboveStimulus' }, warn: false,
+    },
+    {
+      label: 'sidebar enabled on a library component', imported: true, override: { withSidebar: true }, warn: false,
+    },
+  ] as const)('checks hidden instructions with $label', async (options) => {
+    const settings: {
+      instruction?: string; uiLocation?: 'sidebar' | 'aboveStimulus'; location?: 'aboveStimulus';
+      withSidebar?: boolean; inherited?: boolean; imported?: boolean;
+      override?: { instruction?: string; instructionLocation?: 'aboveStimulus'; withSidebar?: boolean };
+    } = options;
+    const question = {
+      type: 'questionnaire' as const,
+      instruction: settings.instruction ?? 'Read these instructions',
+      instructionLocation: settings.location,
+      response: [],
+    };
+    const studyConfig: StudyConfig = {
+      $schema: '',
+      studyMetadata: {
+        title: 'Test', version: '1.0', authors: [], date: '2024-01-01', description: 'Test', organizations: [],
+      },
+      uiConfig: {
+        contactEmail: '',
+        logoPath: '',
+        withProgressBar: true,
+        withSidebar: settings.withSidebar ?? false,
+        instructionLocation: settings.uiLocation,
+      },
+      baseComponents: settings.inherited ? { base: question } : undefined,
+      components: settings.override
+        ? { question: { baseComponent: '$testLib.components.question', ...settings.override } }
+        : settings.imported ? {} : { question: settings.inherited ? { baseComponent: 'base' } : question },
+      importedLibraries: settings.imported ? ['testLib'] : undefined,
+      sequence: { order: 'fixed', components: [settings.imported && !settings.override ? '$testLib.components.question' : 'question'] },
+    };
+    if (settings.imported) {
+      vi.mocked(fetch).mockResolvedValueOnce(mockFetchText(JSON.stringify({
+        $schema: '',
+        description: 'Test library',
+        components: { question: settings.override?.instruction ? { ...question, instruction: undefined } : question },
+        sequences: {},
+      })));
+    }
+
+    const result = await parseStudyConfig(JSON.stringify(studyConfig));
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.filter((warning) => warning.category === 'disabled-sidebar')).toHaveLength(options.warn ? 1 : 0);
+  });
+
   test('adds disabled-sidebar warning when sidebar location is used but sidebar is disabled', async () => {
     const studyConfig = {
       $schema: '',
@@ -2581,7 +2785,7 @@ describe('Parser Warnings', () => {
       (warning) => warning.category === 'disabled-sidebar',
     );
     expect(disabledSidebarWarnings).toHaveLength(1);
-    expect(disabledSidebarWarnings[0].instancePath).toBe('/importedLibraries/testLib/uiConfig/');
+    expect(disabledSidebarWarnings[0].instancePath).toBe('/uiConfig/');
   });
 
   test('adds disabled-sidebar warning when component disables sidebar inherited from imported base component', async () => {
@@ -2861,6 +3065,30 @@ describe('Parser Warnings', () => {
     );
 
     expect(contactEmailWarning).toBeUndefined();
+  });
+
+  test('warns when local storage is used outside local development', async () => {
+    vi.stubEnv('VITE_STORAGE_ENGINE', 'localStorage');
+    vi.stubGlobal('window', { location: { hostname: 'study.example.com' } });
+
+    const result = await parseStudyConfig(JSON.stringify(buildContactEmailStudyConfig('researcher@university.edu')));
+    const warning = result.warnings.find((item) => item.category === 'local-storage-deployment');
+
+    expect(warning?.instancePath).toBe('environment/VITE_STORAGE_ENGINE');
+    expect(warning?.message).toContain('local storage');
+    expect((warning?.params as { action?: string })?.action).toContain('VITE_STORAGE_ENGINE');
+  });
+
+  test.each([
+    ['localStorage', 'localhost'],
+    ['firebase', 'study.example.com'],
+  ])('does not warn about local storage for %s on %s', async (engine, hostname) => {
+    vi.stubEnv('VITE_STORAGE_ENGINE', engine);
+    vi.stubGlobal('window', { location: { hostname } });
+
+    const result = await parseStudyConfig(JSON.stringify(buildContactEmailStudyConfig('researcher@university.edu')));
+
+    expect(result.warnings.some((item) => item.category === 'local-storage-deployment')).toBe(false);
   });
 
   test('adds default-firebase-config warning for the default Firebase project on a custom host', async () => {
@@ -3374,6 +3602,25 @@ describe('conditional response config', () => {
     expect(result.errors).toEqual([]);
   });
 
+  test('parsing downloads no study code unless a response visibility rule needs a scorer', async () => {
+    const scorer = 'test-response-functions/assets/SelectionScore.response.ts';
+    const stimulus = 'tutorial/assets/replication/JNDDynamic.tsx';
+    const plain = configWithCondition({ responseId: 'attended', comparison: 'equals', value: 'yes' });
+    (plain.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(plain))).errors).toEqual([]);
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
+
+    const scored = configWithCondition(
+      { responseId: 'attended', comparison: 'isCorrect', value: true },
+      { type: 'numerical', path: scorer },
+    );
+    (scored.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(scored))).errors).toEqual([]);
+    // Only response modules load, so the scorer check can run; stimuli wait for the study shell.
+    expect(getStudyModuleStatus(scorer)).toBe('loaded');
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
+  });
+
   test('isCorrect rejects a validation-only controller without a correctAnswer', async () => {
     const config = configWithCondition(
       { responseId: 'attended', comparison: 'isCorrect', value: true },
@@ -3576,4 +3823,21 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
   expect(parsed.errors).toEqual([]);
   config.factors.visit = ['invalid'];
   expect((await parseStudyConfig(JSON.stringify(config))).errors).not.toEqual([]);
+});
+
+describe('YAML parser loading', () => {
+  afterEach(() => {
+    yamlLoader.calls = 0;
+    yamlLoader.failure = null;
+  });
+
+  test('is skipped for JSON configs', async () => {
+    await parseStudyConfig('{}');
+    expect(yamlLoader.calls).toBe(0);
+  });
+
+  test('propagates a failed download instead of reporting an invalid config', async () => {
+    yamlLoader.failure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    await expect(parseStudyConfig('title: yaml')).rejects.toBe(yamlLoader.failure);
+  });
 });

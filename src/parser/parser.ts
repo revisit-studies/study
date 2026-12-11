@@ -1,6 +1,5 @@
 import Ajv from 'ajv';
 import Handlebars from 'handlebars';
-import { parseDocument } from 'yaml';
 import { verifyGlobalStoreConfig } from './globalStore';
 import configSchema from './StudyConfigSchema.json';
 import globalSchema from './GlobalConfigSchema.json';
@@ -8,11 +7,13 @@ import {
   GlobalConfig, LibraryConfig, ParsedConfig, StudyConfig, ParserErrorWarning, IndividualComponent, ResponseVisibilityCondition,
 } from './types';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
+import { memoizeValidator } from './memoizeValidator';
+import { loadYaml } from '../utils/deferredModules';
 import {
   compileFactorBlocks, expandLibrarySequences, loadLibrariesParseNamespace, validateBetweenSubjects, verifyLibraryUsage,
 } from './libraryParser';
 import {
-  isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock, isInheritedComponent,
+  hasSidebarInstruction, isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock, isInheritedComponent,
 } from './utils';
 import {
   DEFAULT_CONTACT_EMAIL,
@@ -20,8 +21,11 @@ import {
   DEFAULT_FIREBASE_WARNING_MESSAGE,
   DEFAULT_SUPABASE_WARNING_ACTION,
   DEFAULT_SUPABASE_WARNING_MESSAGE,
+  LOCAL_STORAGE_WARNING_ACTION,
+  LOCAL_STORAGE_WARNING_MESSAGE,
   getCurrentHostname,
   shouldSuppressDefaultDeploymentWarnings,
+  shouldWarnForLocalStorage,
   shouldWarnForDefaultFirebaseConfig,
   shouldWarnForDefaultSupabaseConfig,
 } from '../utils/defaultStorageConfig';
@@ -36,22 +40,36 @@ import { responseValueKeys, visibilityControllerTypes } from '../utils/responseV
 import { getDropdownOptions } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
 import { hasResponseScorer } from '../utils/correctAnswer';
+import {
+  collectStudyModulePaths, getStudyModuleStatus, hasStudyModule, preloadStudyModules,
+} from '../utils/studyModules';
 
-const modules = import.meta.glob(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: false }, // the parser only checks if the path exists
+// Compiling the schemas takes 100-200 ms of main-thread time, several times
+// that on slow devices. Compile each on first use instead of while the app's
+// code loads, so it no longer delays the first config request.
+const getGlobalValidate = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(globalSchema);
+  return ajv.getSchema<GlobalConfig>('#/definitions/GlobalConfig')!;
+});
+
+const getStudyAjv = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(configSchema);
+  return ajv;
+});
+const getStudyValidate = memoizeValidator(() => getStudyAjv().getSchema<StudyConfig>('#/definitions/StudyConfig')!);
+const getVisibilityConditionValidate = memoizeValidator(
+  () => getStudyAjv().getSchema<ResponseVisibilityCondition>('#/definitions/ResponseVisibilityCondition')!,
 );
-const ajv1 = new Ajv({ allowUnionTypes: true });
-ajv1.addSchema(globalSchema);
-const globalValidate = ajv1.getSchema<GlobalConfig>('#/definitions/GlobalConfig')!;
 
-const ajv2 = new Ajv({ allowUnionTypes: true });
-ajv2.addSchema(configSchema);
-const studyValidate = ajv2.getSchema<StudyConfig>('#/definitions/StudyConfig')!;
-const visibilityConditionValidate = ajv2.getSchema<ResponseVisibilityCondition>('#/definitions/ResponseVisibilityCondition')!;
+/**
+ * Compiles the study config validator ahead of time. Call it while waiting on
+ * the network, so the compile does not add to the time before the first trial.
+ */
+export function warmStudyConfigValidator() {
+  getStudyValidate();
+}
 
 // This function verifies the global config file satisfies conditions that are not covered by the schema
 function verifyGlobalConfig(data: GlobalConfig) {
@@ -66,20 +84,41 @@ function verifyGlobalConfig(data: GlobalConfig) {
   });
 
   const labels = new Set<string>();
-  data.tabs?.forEach(({ label }, index) => {
+  const groupsByTab = new Map<string, Set<string>>();
+  data.tabs?.forEach(({ label, groups }, index) => {
     if (!label.trim()) {
       errors.push({ message: 'Tab label must not be blank', instancePath: `/tabs/${index}/label` });
     } else if (labels.has(label)) {
       errors.push({ message: `Tab label "${label}" is duplicated; tab labels must be unique`, instancePath: `/tabs/${index}/label` });
     }
     labels.add(label);
+
+    const groupLabels = new Set<string>();
+    groups?.forEach((group, groupIndex) => {
+      if (!group.label.trim()) {
+        errors.push({ message: 'Group label must not be blank', instancePath: `/tabs/${index}/groups/${groupIndex}/label` });
+      } else if (groupLabels.has(group.label)) {
+        errors.push({ message: `Group label "${group.label}" is duplicated in tab "${label}"; group labels must be unique within a tab`, instancePath: `/tabs/${index}/groups/${groupIndex}/label` });
+      }
+      groupLabels.add(group.label);
+    });
+    groupsByTab.set(label, groupLabels);
   });
 
   Object.entries(data.configs).forEach(([configName, config]) => {
+    const configPath = `/configs/${configName.replace(/~/g, '~0').replace(/\//g, '~1')}`;
     if (config.tab !== undefined && !labels.has(config.tab)) {
       errors.push({
         message: `Config "${configName}" references undefined tab "${config.tab}"; use a label from tabs or omit tab`,
-        instancePath: `/configs/${configName.replace(/~/g, '~0').replace(/\//g, '~1')}/tab`,
+        instancePath: `${configPath}/tab`,
+      });
+    }
+    // Studies without a tab land in the default Studies tab, which may itself define groups.
+    const tabLabel = config.tab ?? 'Studies';
+    if (config.group !== undefined && !groupsByTab.get(tabLabel)?.has(config.group)) {
+      errors.push({
+        message: `Config "${configName}" references undefined group "${config.group}" in tab "${tabLabel}"; use a label from that tab's groups or omit group`,
+        instancePath: `${configPath}/group`,
       });
     }
   });
@@ -90,6 +129,7 @@ function verifyGlobalConfig(data: GlobalConfig) {
 export function parseGlobalConfig(fileData: string) {
   const data = JSON.parse(fileData);
 
+  const globalValidate = getGlobalValidate();
   const validatedData = globalValidate(data);
   const extraValidation = validatedData ? verifyGlobalConfig(data) : [];
 
@@ -203,6 +243,26 @@ function isTemplatedPath(path: string) {
   }
 }
 
+// The module paths named by responses anywhere in a config.
+function collectResponseModulePaths(value: unknown, paths = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectResponseModulePaths(item, paths));
+  } else if (value && typeof value === 'object') {
+    Object.entries(value).forEach(([key, item]) => {
+      if (key === 'response' && Array.isArray(item)) {
+        item.forEach((response) => collectStudyModulePaths((response as { path?: unknown })?.path, paths));
+      } else {
+        collectResponseModulePaths(item, paths);
+      }
+    });
+  }
+  return paths;
+}
+
+function isScorerModulePending(path: string | undefined) {
+  return !!path && hasStudyModule(path) && getStudyModuleStatus(path) !== 'loaded';
+}
+
 function verifyReactComponent(
   instancePath: string,
   component: Partial<IndividualComponent>,
@@ -215,7 +275,7 @@ function verifyReactComponent(
       // A templated path (e.g. `{{file}}.tsx`) can't be resolved until runtime, once
       // parameters/answers are known, so it can never match a real file in this static glob.
       && !isTemplatedPath(component.path)
-      && !(`../public/${component.path}` in modules)
+      && !hasStudyModule(component.path)
   ) {
     errors.push({
       message: 'Unresolved path',
@@ -530,6 +590,19 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   });
   Object.entries(studyConfig.components).forEach(([componentName, component]) => {
     const mergedComponent = studyComponentToIndividualComponent(component, studyConfig);
+    const componentResponses = mergedComponent.response ?? [];
+    const autoAdvancingButtons = componentResponses.some((response) => (
+      response.type === 'buttons' && !response.hidden && response.autoAdvanceToNextStep
+    ));
+    const answerableResponses = componentResponses.filter((response) => response.type !== 'textOnly' && response.type !== 'divider' && !response.hidden);
+    if (autoAdvancingButtons && answerableResponses.length > 1) {
+      warnings.push({
+        message: 'Button auto-advance is enabled on a component with multiple answerable questions.',
+        instancePath: `/components/${componentName}/response`,
+        params: { action: 'Use button auto-advance only when the component has one answerable question' },
+        category: 'response-validation',
+      });
+    }
     verifyCorrectAnswers(`/components/${componentName}`, mergedComponent, errors);
     verifyTextResponseConstraints(`/components/${componentName}`, mergedComponent, errors, warnings);
     verifyDateTimeResponseConstraints(`/components/${componentName}`, mergedComponent, errors);
@@ -569,6 +642,14 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
       category: 'default-firebase-config',
     });
   }
+  if (shouldWarnForLocalStorage({ hostname })) {
+    warnings.push({
+      message: LOCAL_STORAGE_WARNING_MESSAGE,
+      instancePath: 'environment/VITE_STORAGE_ENGINE',
+      params: { action: LOCAL_STORAGE_WARNING_ACTION },
+      category: 'local-storage-deployment',
+    });
+  }
   if (shouldWarnForDefaultSupabaseConfig({ hostname })) {
     warnings.push({
       message: DEFAULT_SUPABASE_WARNING_MESSAGE,
@@ -596,11 +677,6 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
       const baseComponent = isInheritedComponent(component)
         ? studyConfig.baseComponents?.[component.baseComponent]
         : undefined;
-      const resolvedComponent: Partial<IndividualComponent> = {
-        ...(baseComponent || {}),
-        ...component,
-      };
-
       const visibilityComponent = studyComponentToIndividualComponent(component, studyConfig);
       const visibilityResponses = visibilityComponent.response ?? [];
       const responseIndices = new Map(visibilityResponses.map((response, index) => [response.id, index]));
@@ -620,7 +696,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         const controller = visibilityResponses.find((candidate) => candidate.id === response.visibleIf?.responseId);
         let message: string | undefined;
         let action = 'Reference a supported response in this component without creating a cycle';
-        if (!visibilityConditionValidate(response.visibleIf)) message = 'visibleIf must specify a valid comparison and value';
+        if (!getVisibilityConditionValidate()(response.visibleIf)) message = 'visibleIf must specify a valid comparison and value';
         else if (!controller) message = 'visibleIf must reference a response in the same component';
         else if (!visibilityControllerTypes.has(controller.type)) message = `visibleIf cannot use a ${controller.type} response as its controller`;
         else {
@@ -654,7 +730,10 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
             }
           } else if (condition.comparison === 'isCorrect'
             && !visibilityComponent.correctAnswer?.some((answer) => answer.id === condition.responseId)
-            && !hasResponseScorer(controller)) {
+            && !hasResponseScorer(controller)
+            // Study code loads on demand, so a scorer module not loaded yet
+            // cannot be checked here; the check runs once it has loaded.
+            && !isScorerModulePending(controller.path)) {
             message = `visibleIf isCorrect requires a correctAnswer for response "${condition.responseId}"`;
             action = 'Define a correctAnswer or a response scorer for the controlling response in this component';
           }
@@ -680,22 +759,13 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         }
       });
 
-      const isInheritedFromImportedLibrary = isInheritedComponent(component)
-        && component.baseComponent.startsWith('$')
-        && component.baseComponent.includes('.components.');
-
-      const isUsingSidebarInOwnComponent = component.instructionLocation === 'sidebar'
-        || component.nextButtonLocation === 'sidebar'
-        || component.response?.some((r) => 'location' in r && r.location === 'sidebar');
-      const hasOwnSidebarOverride = component.withSidebar !== undefined;
-
       // Verify sidebar is enabled if component uses sidebar locations
       // Imported library components are validated in verifyLibraryUsage to avoid duplicate warnings.
-      if (!isImportedLibraryComponent && (!isInheritedFromImportedLibrary || isUsingSidebarInOwnComponent || hasOwnSidebarOverride)) {
-        const sidebarDisabled = !(resolvedComponent.withSidebar ?? studyConfig.uiConfig.withSidebar);
-        const isUsingSidebar = resolvedComponent.instructionLocation === 'sidebar'
-          || resolvedComponent.nextButtonLocation === 'sidebar'
-          || resolvedComponent.response?.some((r) => 'location' in r && r.location === 'sidebar');
+      if (!isImportedLibraryComponent) {
+        const sidebarDisabled = !(visibilityComponent.withSidebar ?? studyConfig.uiConfig.withSidebar);
+        const isUsingSidebar = hasSidebarInstruction(visibilityComponent, studyConfig.uiConfig)
+          || visibilityComponent.nextButtonLocation === 'sidebar'
+          || visibilityComponent.response?.some((r) => 'location' in r && r.location === 'sidebar');
 
         if (sidebarDisabled && isUsingSidebar) {
           const instancePath = component.withSidebar === false
@@ -718,7 +788,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   if (studyConfig.uiConfig.withSidebar && !Object.values(studyConfig.components).some((component) => {
     const resolved = studyComponentToIndividualComponent(component, studyConfig);
     return (resolved.withSidebar ?? studyConfig.uiConfig.withSidebar)
-      && ((resolved.instruction && (resolved.instructionLocation ?? studyConfig.uiConfig.instructionLocation ?? 'sidebar') === 'sidebar')
+      && (hasSidebarInstruction(resolved, studyConfig.uiConfig)
         || (resolved.nextButtonLocation ?? studyConfig.uiConfig.nextButtonLocation) === 'sidebar'
         || resolved.response?.some((response) => 'location' in response && response.location === 'sidebar'));
   })) {
@@ -801,6 +871,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
 }
 
 export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<StudyConfig>> {
+  const studyValidate = getStudyValidate();
   let validatedData = false;
   let data: StudyConfig | undefined;
 
@@ -809,7 +880,9 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     data = JSON.parse(fileData);
     validatedData = studyValidate(data) as boolean;
   } catch {
-    // Try yaml parse
+    // Try yaml parse. The parser is only downloaded for configs that are not JSON;
+    // a failed download propagates so the caller can offer a reload.
+    const { parseDocument } = await loadYaml();
     try {
       data = parseDocument(fileData).toJSON() as StudyConfig;
       validatedData = studyValidate(data) as boolean;
@@ -829,6 +902,14 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
 
   // We can only run our custom validator if the schema validation passes
   if (validatedData && data) {
+    if (data.uiConfig.requireEntireScreen && !data.uiConfig.recordScreen) {
+      errors.push({
+        message: 'requireEntireScreen requires uiConfig.recordScreen to be true',
+        instancePath: '/uiConfig/requireEntireScreen',
+        params: {},
+        category: 'invalid-config',
+      });
+    }
     const importedLibraries = data.importedLibraries || [];
     const importedLibrariesData = await loadLibrariesParseNamespace(importedLibraries, errors, warnings);
 
@@ -851,6 +932,13 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings);
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
+
+    // `visibleIf: isCorrect` checks need to know whether a response's module
+    // exports a scorer. Study code loads on demand, so load response modules,
+    // usually small scorers, for the few configs that use the comparison.
+    if (JSON.stringify(data).includes('"isCorrect"')) {
+      await preloadStudyModules(collectResponseModulePaths(data));
+    }
 
     const { errors: parserErrors, warnings: parserWarnings } = verifyStudyConfig(data, importedLibrariesData);
     errors = [...errors, ...parserErrors];

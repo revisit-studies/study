@@ -2,16 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/revisitAssets/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/revisitAssets/favicon.svg" />
+    <link rel="apple-touch-icon" href="/revisitAssets/apple-touch-icon.png" />
+    <link rel="manifest" href="/revisitAssets/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ReVISit Studies</title>
-    <!-- Keep the description in sync with SITE_DESCRIPTION in src/utils/seoHeadTags.ts. The canonical URL, robots, and JSON-LD tags are injected at build time. -->
+    <!-- The landing route sets the same title. Link preview, canonical, and robots tags are added at build time by scripts/link-previews.mjs. -->
+    <title>Interactive Visualization User Studies | ReVISit</title>
     <meta name="description" content="Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="ReVISit" />
-    <meta property="og:title" content="ReVISit Studies" />
-    <meta property="og:description" content="Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations." />
-    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ReVISit Studies",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web browser",
+        "browserRequirements": "Requires JavaScript.",
+        "isAccessibleForFree": true,
+        "isBasedOn": "https://github.com/revisit-studies/study",
+        "softwareHelp": { "@type": "WebSite", "name": "reVISit documentation", "url": "https://revisit.dev/" }
+      }
+    </script>
 
     <!-- Required for react browser router on GitHub pages -->
     <script type="text/javascript">

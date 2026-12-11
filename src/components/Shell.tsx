@@ -35,6 +35,7 @@ import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
+import { ensureStudyConfigModules, preloadStudyConfigModules } from '../utils/studyModules';
 import type { AlertModalState, ParticipantMetadata } from '../store/types';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
@@ -60,6 +61,9 @@ import {
   StartupInteractionProvider,
   useStudyStorageReady,
 } from './StartupContext';
+import {
+  getConnectionType, getDocumentLoadedMs, markLoadPhase,
+} from '../utils/loadTiming';
 
 type StartupStorageStatus = Pick<StorageEngine, 'getEngine' | 'isConnected'>;
 type StartupPhase = 'config-loading' | 'participant-loading' | 'ready' | 'error';
@@ -246,6 +250,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
     retryParticipantStartup?: boolean;
   } | null>(null);
   const [startupPhase, setStartupPhase] = useState<StartupPhase>('config-loading');
+  // When the study config finished loading, for the participant's load timing.
+  const configLoadedAtRef = useRef<number | undefined>(undefined);
   const [stageEntryError, setStageEntryError] = useState<
     StageCapacityExceededError | StageNoAvailableConditionsError | StageOnlyDisabledConditionsHaveCapacityError | null
   >(null);
@@ -266,6 +272,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         try {
           const config = await getStudyConfig(routeStudyId, globalConfig);
           if (!cancelled) {
+            configLoadedAtRef.current = markLoadPhase('config-loaded');
             setActiveConfig(config);
             setStartupPhase('participant-loading');
           }
@@ -486,31 +493,52 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setStageEntryError(null);
       setStartupError(null);
       setStartupPhase('participant-loading');
+      const storageReadyMs = markLoadPhase('storage-ready');
 
       let modes: Record<REVISIT_MODE, boolean> | null = null;
       const initialColorMode = activeConfig.uiConfig.colorMode === 'userPreference'
         ? initialSystemColorMode : activeConfig.uiConfig.colorMode ?? 'light';
       try {
+        // Download the study's code while the storage engine starts up. It is
+        // awaited, and checked, only before the study state is built below.
+        const activeModulesReady = preloadStudyConfigModules(activeConfig);
         // Make sure that we have a study database and that the study database has a sequence array
         await storageEngine.initializeStudyDb(canonicalStudyId);
         if (!isCurrentStartup()) return;
+        const studyDatabaseReadyMs = markLoadPhase('study-database-ready');
 
-        const activeHashPromise = hash(JSON.stringify(activeConfig));
+        const activeHash = await hash(JSON.stringify(activeConfig));
 
-        await storageEngine.saveConfig(activeConfig);
-        if (!isCurrentStartup()) return;
-
-        const activeHash = await activeHashPromise;
-        const sequenceArray = await storageEngine.getOrCreateSequenceArray(
+        // These reads are independent, so start them together instead of paying
+        // one network round trip each. Each records when it finished.
+        let configSavedMs = 0;
+        let sequenceArrayLoadedMs: number | undefined;
+        // Only reserving a new participant's slot needs the sequence array, so
+        // the participant session waits for it only then. A returning participant
+        // never waits for its download, and its failure only fails a new join.
+        const sequenceArray = storageEngine.getOrCreateSequenceArray(
           activeHash,
           () => generateSequenceArray(activeConfig),
-        );
+        ).then((sequences) => {
+          sequenceArrayLoadedMs = markLoadPhase('sequence-array-loaded');
+          return sequences;
+        });
+        sequenceArray.catch(() => {});
+        const [configActivated, startupModes] = await Promise.all([
+          storageEngine.saveConfig(activeConfig).then((activated) => {
+            configSavedMs = markLoadPhase('config-saved');
+            return activated;
+          }),
+          storageEngine.getModes(canonicalStudyId),
+        ]);
         if (!isCurrentStartup()) return;
 
         // Get or generate participant session
         const searchParamsObject = Object.fromEntries(searchParams.entries());
 
-        const resolvedModes = await storageEngine.getModes(canonicalStudyId);
+        // Activating a new config can update the stage's condition keys, so the
+        // modes read alongside it may be stale.
+        const resolvedModes = configActivated ? await storageEngine.getModes(canonicalStudyId) : startupModes;
         if (!isCurrentStartup()) return;
         modes = resolvedModes;
 
@@ -528,6 +556,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         );
 
         if (!isCurrentStartup()) return;
+        const participantJoinedMs = markLoadPhase('participant-joined');
+        const newParticipant = storageEngine.isNewlyCreatedParticipant(participantSession.participantId);
 
         if (!participantSession.finalized && studyCondition.length > 0 && resolvedModes.developmentModeEnabled) {
           const updatedSearchParams = {
@@ -564,6 +594,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           participantConfig,
           filteredParticipantSequence.parameters || {},
         );
+        // Templated paths in this participant's config are only resolved now, and
+        // an older participant config may name other files. Scoring, visibility
+        // rules and the first trial read study code synchronously, so wait for it.
+        await activeModulesReady;
+        await ensureStudyConfigModules(runtimeConfig);
+        if (!isCurrentStartup()) return;
         const globalProvenance = participantSession.globalStoreHead
           ? await storageEngine.getProvenance(GLOBAL_STORE_TASK, participantSession.participantId, true) : null;
         let globalGraph = globalProvenance?.globalStore;
@@ -604,28 +640,53 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           setStore(newStore);
           setIsCompletionCheckResolved(true);
           setStartupPhase('ready');
+          const readyMs = markLoadPhase('ready');
 
           if (participantCompleted || !resolvedModes.dataCollectionEnabled || searchParams.has('participantId')) {
             return;
           }
-          fetchParticipantIp().then(async (ip) => {
-            if (!isCurrentStartup() || newStore.store.getState().completed || !ip.ip || participantSession.metadata.ip === ip.ip) {
+          const loadTiming = {
+            recordedAt: Date.now(),
+            attempt: startupAttempt,
+            documentLoadedMs: getDocumentLoadedMs(),
+            configLoadedMs: configLoadedAtRef.current,
+            storageReadyMs,
+            studyDatabaseReadyMs,
+            configSavedMs,
+            sequenceArrayLoadedMs,
+            participantJoinedMs,
+            readyMs,
+            connection: getConnectionType(),
+          };
+          // The IP and the timing of the load that created the participant share
+          // one metadata write. Each write replaces the whole participant record,
+          // which could undo answers saved from another tab meanwhile, so a
+          // returning participant's load writes only a changed IP.
+          fetchParticipantIp().catch(() => ({ ip: '' })).then(async (ip) => {
+            if (!isCurrentStartup() || newStore.store.getState().completed) {
               return;
             }
+            const newIp = !!ip.ip && participantSession.metadata.ip !== ip.ip;
+            const firstLoad = newParticipant && participantSession.metadata.loadTiming === undefined;
+            if (!newIp && !firstLoad) return;
 
-            const metadataWithIp = { ...participantSession.metadata, ip: ip.ip };
+            const metadataWithLoad = {
+              ...participantSession.metadata,
+              ...(newIp ? { ip: ip.ip } : {}),
+              ...(firstLoad ? { loadTiming } : {}),
+            };
             participantSession = {
               ...participantSession,
-              metadata: metadataWithIp,
+              metadata: metadataWithLoad,
             };
 
-            await storageEngine.updateParticipantMetadata(metadataWithIp);
+            await storageEngine.updateParticipantMetadata(metadataWithLoad);
 
             if (isCurrentStartup() && !newStore.store.getState().completed) {
-              newStore.store.dispatch(newStore.actions.setMetadata(metadataWithIp));
+              newStore.store.dispatch(newStore.actions.setMetadata(metadataWithLoad));
             }
           }).catch((error) => {
-            console.error('Error fetching participant IP:', error);
+            console.error('Error saving participant metadata:', error);
           });
         };
 

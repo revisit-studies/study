@@ -27,9 +27,18 @@ let mockedRecordingContext = {
   isSpeakingWhileMuted: false,
   showMutedWarning: false,
   screenRecordingError: null as string | null,
+  captureErrorMedium: null as 'screen' | 'webcam' | null,
   audioRecordingError: null as string | null,
+  isAudioRequestPending: false,
+  isScreenShareBlocked: false,
   currentComponentHasAudioRecording: false,
   audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
+  studyHasAudioRecording: false,
+  studyHasScreenRecording: false,
+  studyHasWebcamRecording: false,
+  isScreenCapturing: false,
+  isWebcamCapturing: false,
+  isMicrophonePermissionGranted: false,
 };
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
@@ -59,15 +68,14 @@ vi.mock('@mantine/core', () => ({
     ({ children }: { children: ReactNode }) => <div>{children}</div>,
     { Header: ({ children }: { children: ReactNode }) => <header>{children}</header> },
   ),
-  Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  Box: ({
+    children, role, 'aria-label': ariaLabel, tabIndex,
+  }: { children: ReactNode; role?: string; 'aria-label'?: string; tabIndex?: number }) => <div role={role} aria-label={ariaLabel} tabIndex={tabIndex}>{children}</div>,
+  Badge: ({ children, role }: { children: ReactNode; role?: string }) => <span role={role}>{children}</span>,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>{children}</button>
   ),
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Grid: Object.assign(
-    ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    { Col: ({ children }: { children: ReactNode }) => <div>{children}</div> },
-  ),
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
   Menu: Object.assign(
@@ -85,10 +93,15 @@ vi.mock('@mantine/core', () => ({
   ),
   Progress: ({ value }: { value: number }) => <div data-testid="progress" data-value={value} />,
   Space: () => <span />,
+  ThemeIcon: ({
+    'aria-label': ariaLabel, children, role, tabIndex,
+  }: { 'aria-label'?: string; children: ReactNode; role?: string; tabIndex?: number }) => (
+    <div role={role} aria-label={ariaLabel} tabIndex={tabIndex}>{children}</div>
+  ),
   Title: forwardRef<HTMLHeadingElement, { children: ReactNode }>(function Title({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <h1 ref={ref}>{children}</h1>;
   }),
-  Tooltip: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div data-tooltip={typeof label === 'string' ? label : undefined}>{children}</div>,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
@@ -100,7 +113,11 @@ vi.mock('@tabler/icons-react', () => ({
   IconMicrophone: () => null,
   IconMicrophoneOff: () => null,
   IconSchema: () => null,
+  IconScreenShare: () => null,
+  IconScreenShareOff: () => null,
   IconUserPlus: () => null,
+  IconVideo: () => null,
+  IconVideoOff: () => null,
 }));
 
 vi.mock('react-router', () => ({
@@ -182,6 +199,13 @@ vi.mock('../../../utils/recordingWarnings', () => ({
   getMutedInstruction: () => 'Muted warning',
 }));
 
+/** Reads the recording status icons and waveform in header order. */
+function recordingStatuses(container: HTMLElement) {
+  return [...container.querySelectorAll('[role="img"][aria-label]')]
+    .filter((element) => element.tagName !== 'IMG')
+    .map((element) => element.getAttribute('aria-label'));
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('AppHeader interactive', () => {
@@ -229,9 +253,18 @@ describe('AppHeader', () => {
       isSpeakingWhileMuted: false,
       showMutedWarning: false,
       screenRecordingError: null,
+      captureErrorMedium: null,
       audioRecordingError: null,
+      isAudioRequestPending: false,
+      isScreenShareBlocked: false,
       currentComponentHasAudioRecording: false,
       audioStatus: 'idle',
+      studyHasAudioRecording: false,
+      studyHasScreenRecording: false,
+      studyHasWebcamRecording: false,
+      isScreenCapturing: false,
+      isWebcamCapturing: false,
+      isMicrophonePermissionGranted: false,
     };
   });
 
@@ -388,15 +421,240 @@ describe('AppHeader', () => {
     expect(html).toContain('Microphone permission denied');
   });
 
-  test('shows screen recording error in the header', () => {
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      screenRecordingError: 'Recording permission denied',
-    };
+  describe('audio not recorded indicator', () => {
+    const audioOffLabel = 'Audio is not being recorded on this page';
 
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+    test('shows the waveform and no muted indicator while audio is recording', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+        currentComponentHasAudioRecording: true,
+        isAudioRecording: true,
+        audioStatus: 'recording',
+      };
 
-    expect(html).toContain('Recording permission denied');
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).toContain('data-testid="waveform"');
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('shows the muted indicator after the screen icon when permission is granted but this page does not record audio', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        studyHasScreenRecording: true,
+        isMicrophonePermissionGranted: true,
+        isScreenCapturing: true,
+        isScreenRecording: true,
+      };
+
+      const { container, getByText, queryByTestId } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByText('Recording')).toBeDefined();
+      expect(recordingStatuses(container)).toEqual([
+        'Your screen is being recorded',
+        audioOffLabel,
+      ]);
+      expect(queryByTestId('waveform')).toBeNull();
+    });
+
+    test('shows the muted indicator on a page without any recording', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+      };
+
+      const { getByRole } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByRole('img', { name: audioOffLabel })).toBeDefined();
+    });
+
+    test('shows nothing about audio for studies that never record audio', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: false,
+        studyHasScreenRecording: true,
+        isMicrophonePermissionGranted: true,
+        isScreenCapturing: true,
+        isScreenRecording: true,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).toContain('Your screen is being recorded');
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('hides the muted indicator while a dynamic block loads its next trial', () => {
+      mockedCurrentComponent = '__dynamicLoading';
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: true,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).not.toContain(audioOffLabel);
+    });
+
+    test('hides the muted indicator until microphone permission is granted', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        isMicrophonePermissionGranted: false,
+      };
+
+      const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(html).not.toContain(audioOffLabel);
+    });
+  });
+
+  describe('recording status icons', () => {
+    test('shows a recording error badge and a red screen icon with the full message in screen studies', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasWebcamRecording: true,
+        screenRecordingError: 'Recording permission denied',
+        captureErrorMedium: 'screen',
+      };
+
+      const { container, getByRole } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      const badge = getByRole('alert');
+      expect(badge.textContent).toBe('Recording error');
+      expect(badge.parentElement?.getAttribute('data-tooltip')).toBe('Recording permission denied');
+      // A shared capture error is shown once, on the screen.
+      expect(recordingStatuses(container)).toEqual(['Screen recording error: Recording permission denied']);
+    });
+
+    test('shows a failed webcam on the webcam even when the screen is shared', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasWebcamRecording: true,
+        isScreenCapturing: true,
+        screenRecordingError: 'Recording permission denied',
+        captureErrorMedium: 'webcam',
+      };
+
+      const { container } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(recordingStatuses(container)).toEqual([
+        'Your screen is not being recorded on this page',
+        'Webcam recording error: Recording permission denied',
+      ]);
+    });
+
+    test('shows a denied microphone while the screen-share blocker waits, even on a page without audio', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasAudioRecording: true,
+        isScreenShareBlocked: true,
+        audioRecordingError: 'Microphone permission denied',
+        audioStatus: 'denied',
+      };
+
+      const { container, getByRole } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByRole('alert').textContent).toBe('Recording error');
+      expect(recordingStatuses(container)).toEqual(['Microphone error: Microphone permission denied']);
+    });
+
+    test('shows that the first audio task is waiting for microphone permission', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        currentComponentHasAudioRecording: true,
+        audioStatus: 'pending',
+        isAudioRequestPending: true,
+      };
+
+      const { container, rerender } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+      expect(recordingStatuses(container)).toEqual(['Waiting for microphone permission']);
+
+      // Later tasks start almost instantly once permission is granted, so they do not flash the waiting icon.
+      mockedRecordingContext = { ...mockedRecordingContext, isMicrophonePermissionGranted: true };
+      rerender(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+      expect(recordingStatuses(container)).toEqual([]);
+    });
+
+    test('lets keyboard users reach every status icon', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasAudioRecording: true,
+        isScreenCapturing: true,
+        isScreenRecording: true,
+        isAudioRecording: true,
+        currentComponentHasAudioRecording: true,
+        audioStatus: 'recording',
+      };
+
+      const { container } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      const icons = [...container.querySelectorAll('[role="img"][aria-label]')].filter((element) => element.tagName !== 'IMG');
+      expect(icons.map((icon) => icon.getAttribute('tabindex'))).toEqual(['0', '0']);
+    });
+
+    test('shows only the microphone error when the microphone is denied on an audio page', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasAudioRecording: true,
+        currentComponentHasAudioRecording: true,
+        audioRecordingError: 'Microphone permission denied',
+        audioStatus: 'denied',
+      };
+
+      const { container, getByRole } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(getByRole('alert').parentElement?.getAttribute('data-tooltip')).toBe('Microphone permission denied');
+      expect(recordingStatuses(container)).toEqual(['Microphone error: Microphone permission denied']);
+    });
+
+    test('shows screen and webcam as off when captured but not recorded on this page', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasWebcamRecording: true,
+        isScreenCapturing: true,
+        isWebcamCapturing: true,
+      };
+
+      const { container, queryByText } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(recordingStatuses(container)).toEqual([
+        'Your screen is not being recorded on this page',
+        'Your webcam is not being recorded on this page',
+      ]);
+      expect(queryByText('Recording')).toBeNull();
+    });
+
+    test('keeps the audio waveform after the screen and webcam icons', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        studyHasWebcamRecording: true,
+        studyHasAudioRecording: true,
+        isScreenCapturing: true,
+        isWebcamCapturing: true,
+        isScreenRecording: true,
+        isWebcamRecording: true,
+        isAudioRecording: true,
+        currentComponentHasAudioRecording: true,
+        audioStatus: 'recording',
+      };
+
+      const { container } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+      expect(recordingStatuses(container)).toEqual(['Your screen is being recorded', 'Your webcam is being recorded', 'Your audio is being recorded']);
+    });
   });
 
   test('shows default Firebase warning badge on direct study pages', () => {
@@ -407,6 +665,22 @@ describe('AppHeader', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Default Firebase');
+  });
+
+  test('shows a local storage warning badge outside local development', () => {
+    vi.stubGlobal('window', { location: { hostname: 'study.example.com' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).toContain('Local Storage');
+  });
+
+  test('does not show the local storage warning badge on localhost', () => {
+    vi.stubGlobal('window', { location: { hostname: 'localhost' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).not.toContain('Local Storage');
   });
 
   test('shows default Supabase warning badge on direct study pages', () => {

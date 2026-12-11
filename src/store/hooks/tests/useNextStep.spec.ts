@@ -1,7 +1,9 @@
+import { createElement, type ContextType, type PropsWithChildren } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
-  beforeEach, describe, expect, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
+import { StudyStoreContext, type StudyStore } from '../../store';
 import type { Response, StudyConfig } from '../../../parser/types';
 import type {
   AssetStatus, CheckAnswerState, Sequence, StoredAnswer, StoreState, TrialValidation, TrrackedProvenance,
@@ -9,7 +11,19 @@ import type {
 import { makeStudyConfig } from '../../../tests/utils';
 import { areComponentAnswersCorrect, getSkipConditionCorrectAnswers } from '../useNextStep.utils';
 import { useNextStep } from '../useNextStep';
+import { RecordingContext } from '../useRecording';
 import { findBlockForStep } from '../../../utils/getSequenceFlatMap';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 // ── mutable state ────────────────────────────────────────────────────────────
 
@@ -234,6 +248,8 @@ describe('getSkipConditionCorrectAnswers', () => {
 // ── useNextStep hook tests ──────────────────────────────────────────────────
 
 describe('useNextStep', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockCurrentStep = 0;
@@ -265,6 +281,25 @@ describe('useNextStep', () => {
   test('isNextDisabled is false when step is a number, not analysis, and responses are valid', () => {
     const { result } = renderHook(() => useNextStep());
     expect(result.current.isNextDisabled).toBe(false);
+  });
+
+  test('enforces component time restrictions for normal submissions without global variables', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+    mockStudyConfig = makeStudyConfig({ uiConfig: { nextButtonEnableTime: 1000, nextButtonDisableTime: 2000 } });
+    const { result } = renderHook(() => useNextStep());
+
+    await act(async () => { await result.current.goToNextStep(true, true); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(1000));
+    await act(async () => { await result.current.goToNextStep(true, true); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+
+    mockNavigate.mockClear();
+    vi.setSystemTime(new Date(2001));
+    await act(async () => { await result.current.goToNextStep(true, true); });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   test.each<{ status: AssetStatus | undefined; disabled: boolean }>([
@@ -962,6 +997,44 @@ describe('useNextStep', () => {
     await act(async () => { await result.current.goToNextStep(); });
     expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  test.each([
+    { endTime: -1, assetIdentifier: 'current-visit', entireScreenVerification: 'participant-confirmed' },
+    { endTime: 100, assetIdentifier: 'previous-screen-recording', entireScreenVerification: 'browser-verified' },
+  ])('saves or preserves recording $assetIdentifier and its verification', async ({ endTime, assetIdentifier, entireScreenVerification }) => {
+    mockClickedPrevious = endTime > 0;
+    mockStoredAnswer = {
+      ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording', entireScreenVerification: 'browser-verified',
+    };
+    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' } } as StudyStore;
+    const recording = {
+      studyHasScreenRecording: true, getVisitEntireScreenVerification: () => 'participant-confirmed',
+    } as ContextType<typeof RecordingContext>;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(
+        StudyStoreContext.Provider,
+        { value },
+        createElement(RecordingContext.Provider, { value: recording }, children),
+      ),
+    });
+
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({ assetIdentifier, entireScreenVerification }));
+  });
+
+  test('waits for a required audio recording to start before submitting', async () => {
+    const recording = { isWaitingForAudioRecording: true } as ContextType<typeof RecordingContext>;
+    const { result } = renderHook(() => useNextStep(), {
+      wrapper: ({ children }: PropsWithChildren) => createElement(RecordingContext.Provider, { value: recording }, children),
+    });
+
+    expect(result.current.isNextDisabled).toBe(true);
+    await act(async () => { await result.current.goToNextStep(); });
+
+    expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   test('goToNextStep evaluates response skip condition and navigates to skip target', async () => {

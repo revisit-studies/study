@@ -2,11 +2,12 @@ import {
   Alert, Button, Group, Kbd,
 } from '@mantine/core';
 import {
-  ReactNode, useEffect, useMemo, useRef, useState,
+  ReactNode, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { IconInfoCircle, IconAlertTriangle } from '@tabler/icons-react';
 import { useNavigate } from 'react-router';
 import { useNextStep } from '../store/hooks/useNextStep';
+import { RecordingContext } from '../store/hooks/useRecording';
 import { shouldIgnoreEnter } from './keyboardUtils';
 import type { IndividualComponent, ResponseBlockLocation } from '../parser/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -36,6 +37,7 @@ type Props = {
   checkAnswer?: ReactNode;
   onCheckAnswer?: () => void;
   onNext: () => void;
+  hideNextButton?: boolean;
 };
 
 export function NextButton({
@@ -46,12 +48,14 @@ export function NextButton({
   checkAnswer,
   onCheckAnswer,
   onNext,
+  hideNextButton = false,
 }: Props) {
   const { isNextDisabled, goToNextStep } = useNextStep(config?.response, config?.correctAnswer);
   const studyConfig = useStudyConfig();
   const navigate = useNavigate();
   const identifier = useCurrentIdentifier();
   const startupInteractionBlocked = useStartupInteractionBlocked();
+  const { isWaitingForAudioRecording, getTaskTime = Date.now } = useContext(RecordingContext) ?? {};
 
   const nextButtonDisableTime = config?.nextButtonDisableTime ?? studyConfig.uiConfig.nextButtonDisableTime;
   const nextButtonEnableTime = config?.nextButtonEnableTime ?? studyConfig.uiConfig.nextButtonEnableTime ?? 0;
@@ -69,24 +73,24 @@ export function NextButton({
     }
 
     autoAdvanceTriggered.current = false;
-    const start = Date.now();
+    const start = getTaskTime();
     setTimer(0);
     const interval = setInterval(() => {
-      setTimer(Date.now() - start);
+      setTimer(getTaskTime() - start);
     }, 100);
     return () => {
       clearInterval(interval);
     };
-  }, [identifier, startupInteractionBlocked]);
+  }, [getTaskTime, identifier, startupInteractionBlocked]);
 
   useEffect(() => {
-    if (startupInteractionBlocked || timer === undefined) {
+    if (startupInteractionBlocked || isWaitingForAudioRecording || timer === undefined) {
       return;
     }
     if (nextButtonDisableTime && timer >= nextButtonDisableTime && studyConfig.uiConfig.timeoutReject) {
       navigate(`./../__timedOut${window.location.search}`);
     }
-  }, [nextButtonDisableTime, timer, navigate, startupInteractionBlocked, studyConfig.uiConfig.timeoutReject]);
+  }, [isWaitingForAudioRecording, nextButtonDisableTime, timer, navigate, startupInteractionBlocked, studyConfig.uiConfig.timeoutReject]);
 
   useEffect(() => {
     if (startupInteractionBlocked || isNextDisabled || timer === undefined || nextButtonAutoAdvanceTime === undefined || timer < nextButtonAutoAdvanceTime || autoAdvanceTriggered.current) {
@@ -167,46 +171,48 @@ export function NextButton({
           />
         )}
         {checkAnswer}
-        <Button
-          type="submit"
-          className={classes.nextButton}
-          disabled={nextButtonDisabled}
-          onClick={() => (checkAnswer ? onNext : (onCheckAnswer ?? onNext))()}
-          fw={700}
-          px={location === 'sidebar' && checkAnswer ? 8 : undefined}
-          aria-label={label}
-          rightSection={nextOnEnter && (!checkAnswer || !onCheckAnswer) ? (
-            <Kbd
-              size="xs"
-              aria-hidden="true"
-              style={{
-                backgroundColor: 'transparent',
-                color: 'inherit',
-                boxShadow: 'none',
-                border: 'none',
-                marginTop: -4,
-                fontSize: '16px',
-                fontWeight: 600,
-              }}
-            >
-              ↵
-            </Kbd>
-          ) : undefined}
-          styles={{
-            inner: { alignItems: 'stretch' },
-            section: nextOnEnter && (!checkAnswer || !onCheckAnswer) ? {
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0 8px',
-              marginRight: -16,
-              marginBlock: -1,
-              borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
-              backgroundColor: 'rgba(0, 0, 0, 0.08)',
-            } : undefined,
-          }}
-        >
-          {label}
-        </Button>
+        {!hideNextButton && (
+          <Button
+            type="submit"
+            className={classes.nextButton}
+            disabled={nextButtonDisabled}
+            onClick={() => (checkAnswer ? onNext : (onCheckAnswer ?? onNext))()}
+            fw={700}
+            px={location === 'sidebar' && checkAnswer ? 8 : undefined}
+            aria-label={label}
+            rightSection={nextOnEnter && (!checkAnswer || !onCheckAnswer) ? (
+              <Kbd
+                size="xs"
+                aria-hidden="true"
+                style={{
+                  backgroundColor: 'transparent',
+                  color: 'inherit',
+                  boxShadow: 'none',
+                  border: 'none',
+                  marginTop: -4,
+                  fontSize: '16px',
+                  fontWeight: 600,
+                }}
+              >
+                ↵
+              </Kbd>
+            ) : undefined}
+            styles={{
+              inner: { alignItems: 'stretch' },
+              section: nextOnEnter && (!checkAnswer || !onCheckAnswer) ? {
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 8px',
+                marginRight: -16,
+                marginBlock: -1,
+                borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
+                backgroundColor: 'rgba(0, 0, 0, 0.08)',
+              } : undefined,
+            }}
+          >
+            {label}
+          </Button>
+        )}
       </Group>
       {timer !== undefined && (
         <>
@@ -222,7 +228,7 @@ export function NextButton({
           {nextButtonDisableTime && (nextButtonDisableTime - timer) < 10000 && (
             (nextButtonDisableTime - timer) > 0
               ? (
-                <Alert mt="md" title="Next button disables soon" color="yellow" icon={<IconAlertTriangle />}>
+                <Alert mt="md" title="Next button disables soon" color="orange" icon={<IconAlertTriangle />}>
                   The next button disables in
                   {' '}
                   {Math.ceil((nextButtonDisableTime - timer) / 1000)}
@@ -238,7 +244,7 @@ export function NextButton({
                 </Alert>
               ))}
           {autoAdvanceWarning && (
-            <Alert mt="md" title="Automatically advancing soon" color="yellow" icon={<IconAlertTriangle />}>
+            <Alert mt="md" title="Automatically advancing soon" color="orange" icon={<IconAlertTriangle />}>
               {autoAdvanceWarning.message}
             </Alert>
           )}

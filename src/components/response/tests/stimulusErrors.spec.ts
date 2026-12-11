@@ -12,7 +12,7 @@ describe('getInitialStimulusValidation', () => {
   it('marks forced-completion videos as invalid initially', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };
@@ -79,7 +79,7 @@ describe('evaluateStimulusIssue', () => {
   it('returns none when the validation status is valid', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };
@@ -90,7 +90,7 @@ describe('evaluateStimulusIssue', () => {
   it('returns an unanswered issue with the reason when invalid', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };
@@ -107,7 +107,7 @@ describe('getStimulusIssueType', () => {
   it('returns null when there is no issue', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };
@@ -130,7 +130,7 @@ describe('generateStimulusErrorMessage', () => {
   it('returns null when showStimulusErrors is not set', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };
@@ -145,7 +145,7 @@ describe('generateStimulusErrorMessage', () => {
   it('returns the forced video message', () => {
     const component: IndividualComponent = {
       type: 'video',
-      path: 'demo-video/assets/venice.mp4',
+      path: 'demo-video/assets/upset-clip.mp4',
       forceCompletion: true,
       response: [],
     };

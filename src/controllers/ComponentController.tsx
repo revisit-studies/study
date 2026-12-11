@@ -20,7 +20,7 @@ import {
 import { useStoredAnswer } from '../store/hooks/useStoredAnswer';
 import { ReactMarkdownWrapper } from '../components/ReactMarkdownWrapper';
 import { IndividualComponent } from '../parser/types';
-import { useDisableBrowserBack } from '../utils/useDisableBrowserBack';
+import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import {
   useFlatSequence, useStoreActions, useStoreDispatch, useStoreSelector,
@@ -30,9 +30,8 @@ import { TrainingFailed } from '../components/TrainingFailed';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { TimedOut } from '../components/TimedOut';
 import { findBlockForStep } from '../utils/getSequenceFlatMap';
-import { VegaController, VegaProvState } from './VegaController';
+import type { VegaProvState } from './VegaController';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
-import { VideoController } from './VideoController';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { ScreenRecordingReplay } from '../components/screenRecording/ScreenRecordingReplay';
@@ -43,6 +42,15 @@ import { compileTemplate } from '../utils/handlebars';
 import { generateStimulusErrorMessage } from '../components/response/stimulusErrors';
 import { getStimulusProvenanceState, getStimulusShowErrorsFromState } from '../components/response/stimulusProvenance';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
+import { DeferredBoundary } from '../components/DeferredBoundary';
+import { LazyVegaController, LazyVideoController, preloadStimulusControllers } from '../components/deferredComponents';
+import { useAssetStatus } from '../store/hooks/useAssetStatus';
+
+// Keeps Next disabled while a stimulus's code downloads.
+function StimulusCodeLoader() {
+  useAssetStatus('loading');
+  return <Center p="md"><Loader aria-label="Loading" /></Center>;
+}
 
 // current active stimuli presented to the user
 export function ComponentController() {
@@ -58,6 +66,10 @@ export function ComponentController() {
   const studyId = useStudyId();
 
   const stepConfig = studyConfig.components[currentComponent];
+
+  useEffect(() => {
+    preloadStimulusControllers(new Set([...Object.values(studyConfig.components), ...Object.values(studyConfig.baseComponents ?? {})].map((component) => component.type)));
+  }, [studyConfig]);
   const { storageEngine, configuredStorageEngine } = useStorageEngine();
 
   const answers = useStoreSelector((store) => store.answers);
@@ -87,18 +99,8 @@ export function ComponentController() {
   const storePartId = useStoreSelector((state) => state.participantId);
   const participantId = useMemo(() => searchParams.get('participantId'), [searchParams]);
 
-  // Disable browser back button from all stimuli
-  useDisableBrowserBack();
-
-  useEffect(() => {
-    if (startupInteractionBlocked || !storageEngine) {
-      return undefined;
-    }
-
-    return storageEngine.subscribeToCurrentParticipantRejection(() => {
-      navigate(`./../__timedOut${window.location.search}`);
-    });
-  }, [navigate, startupInteractionBlocked, storageEngine]);
+  // Disable browser back button from all stimuli, and leave when an administrator rejects the participant.
+  useParticipantSessionGuards();
 
   // Check if we have issues connecting to the database, if so show alert modal
   const storeDispatch = useStoreDispatch();
@@ -226,9 +228,11 @@ export function ComponentController() {
 
   const { funcIndex } = useParams();
 
+  const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
+
   // Automatically forward a user to their last completed trial if they are returning to the study
   useEffect(() => {
-    if (!startupInteractionBlocked && !studyConfig.globalVariables && status && status.endTime > 0 && !isAnalysis && !modes.developmentModeEnabled && currentComponent !== 'end' && !currentComponent.startsWith('__') && typeof currentStep === 'number') {
+    if (!startupInteractionBlocked && !studyConfig.globalVariables && status && status.endTime > 0 && !isAnalysis && !modes.developmentModeEnabled && !(studyHasScreenRecording && clickedPrevious) && currentComponent !== 'end' && !currentComponent.startsWith('__') && typeof currentStep === 'number') {
       let lastAnsweredTrialOrder = '0';
       Object.values(answers).forEach((a) => {
         if (a.endTime > 0) {
@@ -243,7 +247,7 @@ export function ComponentController() {
         navigate(`/${studyId}/${encryptIndex(indexNumber)}${funcIndexNumber !== undefined ? `/${encryptIndex(funcIndexNumber)}` : ''}${window.location.search}`);
       }
     }
-  }, [startupInteractionBlocked, studyConfig.globalVariables, answers, currentComponent, currentStep, funcIndex, isAnalysis, modes.developmentModeEnabled, navigate, status, studyId]);
+  }, [startupInteractionBlocked, studyConfig.globalVariables, answers, currentComponent, currentStep, funcIndex, isAnalysis, modes.developmentModeEnabled, navigate, status, studyId, studyHasScreenRecording, clickedPrevious]);
 
   const templateData = useMemo(
     () => ({
@@ -284,7 +288,7 @@ export function ComponentController() {
   if (!startupInteractionBlocked && !storageEngine?.isConnected()) {
     return (
       <Center style={{ height: '80vh', flexDirection: 'column', textAlign: 'center' }}>
-        <IconPlugConnectedX size={48} stroke={1.5} color="var(--mantine-color-orange-text)" />
+        <IconPlugConnectedX size={48} stroke={1.5} color="var(--mantine-color-red-text)" />
         <Title mt="md" order={4}>Database Disconnected</Title>
         <Text mt="md">Please check your network connection or disable your adblocker for this site, then refresh the page.</Text>
       </Center>
@@ -323,6 +327,7 @@ export function ComponentController() {
       <Box
         inert={!!globalStoreSubmitting && !isAnalysis}
         id={currentComponent}
+        data-trial-identifier={currentIdentifier}
         className={`stimulus ${currentConfig.type}`}
         style={stimulusContainerStyle}
       >
@@ -332,8 +337,16 @@ export function ComponentController() {
             {currentConfig.type === 'website' && <IframeController currentConfig={currentConfig} provState={stimulusProvState} answers={answers} />}
             {currentConfig.type === 'image' && <ImageController currentConfig={currentConfig} />}
             {currentConfig.type === 'react-component' && <ReactComponentController currentConfig={currentConfig} provState={stimulusProvState} answers={answers} />}
-            {currentConfig.type === 'vega' && <VegaController currentConfig={currentConfig} provState={stimulusProvState as VegaProvState} />}
-            {currentConfig.type === 'video' && <VideoController currentConfig={currentConfig} />}
+            {currentConfig.type === 'vega' && (
+              <DeferredBoundary fallback={<StimulusCodeLoader />}>
+                <LazyVegaController currentConfig={currentConfig} provState={stimulusProvState as VegaProvState} />
+              </DeferredBoundary>
+            )}
+            {currentConfig.type === 'video' && (
+              <DeferredBoundary fallback={<StimulusCodeLoader />}>
+                <LazyVideoController currentConfig={currentConfig} />
+              </DeferredBoundary>
+            )}
           </>
         </Suspense>
         {hasStimulusIssue && (

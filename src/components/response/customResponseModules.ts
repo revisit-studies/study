@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { getStudyModule } from '../../utils/studyModules';
 import { CustomResponse, JsonValue } from '../../parser/types';
 import {
   CustomResponseParams, CustomResponseScore, CustomResponseValidate,
@@ -10,28 +11,14 @@ export type CustomResponseModule = {
   score?: CustomResponseScore;
 };
 
-let modules: Record<string, CustomResponseModule> | null = null;
-
-function getModules() {
-  if (modules === null) {
-    modules = import.meta.glob(
-      [
-        '../../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-        '!../../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-      ],
-      { eager: true },
-    ) as Record<string, CustomResponseModule>;
-  }
-
-  return modules;
-}
-
 export function getCustomResponseModuleLoadError(response: CustomResponse) {
   return `Unable to load custom response module at ${response.path}`;
 }
 
+// The parser loads the modules a config references before startup finishes,
+// so these lookups can stay synchronous.
 export function getResponseCodeModule(path: string): CustomResponseModule | null {
-  return getModules()[`../../public/${path}`] ?? null;
+  return (getStudyModule(path) as CustomResponseModule | undefined) ?? null;
 }
 
 export function getCustomResponseModule(response: CustomResponse): CustomResponseModule | null {

@@ -6,10 +6,12 @@ import {
 } from 'react';
 import { StimulusParams } from '../../../../store/types';
 import { useStoreSelector } from '../../../../store/store';
+import { useRecordingContext } from '../../../../store/hooks/useRecording';
 import { RecordingAudioWaveform } from '../../../../components/interface/RecordingAudioWaveform';
 
 export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
   const { dataCollectionEnabled } = useStoreSelector((state) => state.modes);
+  const { isWaitingForAudioRecording } = useRecordingContext();
   useEffect(() => {
     if (!dataCollectionEnabled) {
       setAnswer({
@@ -18,21 +20,28 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
           audioTest: true,
         },
       });
-      return;
+      return undefined;
     }
 
     setAnswer({ status: false, answers: {} });
+    if (isWaitingForAudioRecording) return undefined;
 
-    const _stream = navigator.mediaDevices.getUserMedia({
+    // Release the microphone when the participant leaves this page, even if the browser answers late.
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let audioContext: AudioContext | null = null;
+    let frameId = 0;
+
+    navigator.mediaDevices.getUserMedia({
       audio: true,
-    });
-
-    _stream.then((stream) => {
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorder.start();
-
-      const audioContext = new AudioContext();
-      const audioStreamSource = audioContext.createMediaStreamSource(stream);
+    }).then((microphoneStream) => {
+      if (cancelled) {
+        microphoneStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream = microphoneStream;
+      audioContext = new AudioContext();
+      const audioStreamSource = audioContext.createMediaStreamSource(microphoneStream);
       const analyser = audioContext.createAnalyser();
 
       analyser.minDecibels = -45;
@@ -41,34 +50,34 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
       const bufferLength = analyser.frequencyBinCount;
       const domainData = new Uint8Array(bufferLength);
 
-      let soundDetected = false;
-
       const detectSound = () => {
-        if (soundDetected) {
+        analyser.getByteFrequencyData(domainData);
+
+        if (domainData.some((value) => value > 0)) {
+          setAnswer({
+            status: true,
+            answers: {
+              audioTest: true,
+            },
+          });
           return;
         }
 
-        analyser.getByteFrequencyData(domainData);
-
-        for (let i = 0; i < bufferLength; i += 1) {
-          if (domainData[i] > 0) {
-            soundDetected = true;
-            setAnswer({
-              status: true,
-              answers: {
-                audioTest: true,
-              },
-            });
-            break;
-          }
-        }
-
-        window.requestAnimationFrame(detectSound);
+        frameId = window.requestAnimationFrame(detectSound);
       };
 
-      window.requestAnimationFrame(detectSound);
+      frameId = window.requestAnimationFrame(detectSound);
+    }).catch((error) => {
+      if (!cancelled) console.error('Error checking microphone:', error);
     });
-  }, [setAnswer]);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frameId);
+      stream?.getTracks().forEach((track) => track.stop());
+      if (audioContext && audioContext.state !== 'closed') audioContext.close();
+    };
+  }, [dataCollectionEnabled, isWaitingForAudioRecording, setAnswer]);
 
   return (
     <Box p="md">
@@ -95,7 +104,7 @@ export function AudioTest({ setAnswer }: StimulusParams<undefined>) {
           {' '}
           into your microphone to check if audio is working.
           <Box h={200} w={400} bd="1px solid var(--mantine-color-default-border)" mt="sm">
-            <RecordingAudioWaveform height={200} width={400} />
+            {!isWaitingForAudioRecording && <RecordingAudioWaveform height={200} width={400} />}
           </Box>
         </li>
       </ol>

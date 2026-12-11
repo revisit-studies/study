@@ -3,6 +3,7 @@ import isEqual from 'lodash.isequal';
 import { useCallback, useContext, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
+import { RecordingContext } from './useRecording';
 import { summarizeResponseIssues } from '../../components/response/responseErrors';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from '../../components/response/customResponseModules';
 import { useGlobalStore } from './useGlobalStore';
@@ -44,7 +45,11 @@ import { useStartupInteractionBlocked } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
-  const assetIdentifier = useTrialAssetIdentifier();
+  const {
+    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording, getVisitEntireScreenVerification,
+    isWaitingForAudioRecording, getTaskTime = Date.now,
+  } = useContext(RecordingContext) ?? {};
+  const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
   const submitting = useStoreSelector((state) => state.globalStoreSubmitting);
   const completed = useStoreSelector((state) => state.completed);
@@ -73,6 +78,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const startupInteractionBlocked = useStartupInteractionBlocked();
 
   const { dataCollectionEnabled } = modes;
+  const isScreenShareBlocked = useCallback(
+    () => !!requiresScreenCapture && !hasActiveScreenCapture?.(),
+    [requiresScreenCapture, hasActiveScreenCapture],
+  );
 
   // Status of the next button. If false, the next button should be disabled
   const isAnalysis = useIsAnalysis();
@@ -96,9 +105,21 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const startTime = useMemo(() => Date.now(), [funcIndex, currentStep]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const taskStartTime = useMemo(() => getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
   const windowEvents = useWindowEvents();
-  const goToNextStep = useCallback(async (collectData = true) => {
+  const getNextStepTiming = useCallback(() => {
+    const elapsed = getTaskTime() - taskStartTime;
+    const enableAfter = resolvedComponentConfig?.nextButtonEnableTime ?? studyConfig.uiConfig?.nextButtonEnableTime ?? 0;
+    const disableAfter = resolvedComponentConfig?.nextButtonDisableTime ?? studyConfig.uiConfig?.nextButtonDisableTime;
+    return {
+      eligible: elapsed >= enableAfter && (disableAfter === undefined || elapsed <= disableAfter),
+      retryAfterMs: elapsed < enableAfter ? enableAfter - elapsed : undefined,
+    };
+  }, [getTaskTime, resolvedComponentConfig, studyConfig, taskStartTime]);
+
+  const goToNextStep = useCallback(async (collectData = true, enforceTimeRestrictions = studyConfig.globalVariables !== undefined) => {
     const usesGlobalStore = studyConfig.globalVariables !== undefined;
     let locked = false;
     let navigated = false;
@@ -106,8 +127,11 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     const route = window.location.href;
     if (startupInteractionBlocked) return;
     try {
-      if (isNextDisabled) {
+      if (isNextDisabled || isScreenShareBlocked() || isWaitingForAudioRecording) {
         return;
+      }
+      if (collectData && enforceTimeRestrictions) {
+        if (!getNextStepTiming().eligible) return;
       }
       const live = usesGlobalStore ? context.store.getState() : undefined;
       if (usesGlobalStore) {
@@ -128,10 +152,6 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
           const allowFailed = resolvedComponentConfig?.allowFailedTraining ?? studyConfig.uiConfig.allowFailedTraining ?? true;
           bypassResponseValidation = !!training && allowFailed && limit >= 0 && attempts >= limit;
           if (training && !(attempts > 0 && (live!.checkAnswer[identifier]?.correct || (allowFailed && limit >= 0 && attempts >= limit)))) return;
-          const elapsed = Date.now() - startTime;
-          const enableAfter = resolvedComponentConfig?.nextButtonEnableTime ?? studyConfig.uiConfig.nextButtonEnableTime ?? 0;
-          const disableAfter = resolvedComponentConfig?.nextButtonDisableTime ?? studyConfig.uiConfig.nextButtonDisableTime;
-          if (elapsed < enableAfter || (disableAfter !== undefined && elapsed > disableAfter)) return;
         }
         storeDispatch(setGlobalStoreSubmitting(identifier));
         locked = true;
@@ -264,14 +284,18 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
+      const isRecordedEdit = clickedPrevious && storedAnswer.endTime > 0 && !!hasVisitRecording?.();
+      const savesNewVisit = usesGlobalStore || isRecordedEdit;
+      const saveVisitAssetIdentifier = savesNewVisit || (studyHasScreenRecording && storedAnswer.endTime === -1);
       const toSave = {
         ...storedAnswer,
         identifier,
-        ...(usesGlobalStore ? { assetIdentifier, globalStoreEntry: { ...entryStore } } : {}),
+        ...(saveVisitAssetIdentifier ? { assetIdentifier, entireScreenVerification: getVisitEntireScreenVerification?.() } : {}),
+        ...(usesGlobalStore ? { globalStoreEntry: { ...entryStore } } : {}),
         answer: answerToPersist,
-        startTime: usesGlobalStore ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
+        startTime: savesNewVisit ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
         endTime: Math.max(storedAnswer.endTime, endTime),
-        windowEvents: [...(usesGlobalStore ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
+        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
         timedOut: !collectData,
         responseSubmitAttempted,
         checkAnswer: submissionCheckAnswer,
@@ -292,14 +316,23 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         const preparationIsCurrent = () => {
           const current = context.store.getState();
           const currentValidation = current.trialValidation[identifier];
-          return route === window.location.href && !current.completed && current.participantId === live!.participantId
+          return !isScreenShareBlocked() && route === window.location.href && !current.completed && current.participantId === live!.participantId
             && current.globalStoreRevision === live!.globalStoreRevision
             && (!collectData || (updater === context.globalStoreUpdaters.get(identifier)
               && currentValidation && (currentValidation.assetStatus === undefined || currentValidation.assetStatus === 'ready' || currentValidation.assetStatus === 'missing')
               && (['aboveStimulus', 'belowStimulus', 'sidebar', 'stimulus'] as const).every((location) => currentValidation[location].valid)))
             && isEqual(answer, getPersistedAnswersFromAllLocations(currentValidation, responseConfig, correctAnswerConfig, checkAnswerState, entryStore));
         };
-        if (!preparationIsCurrent()) return;
+        const reportStalePreparation = () => {
+          const current = context.store.getState();
+          if (route === window.location.href && !current.completed && current.participantId === live!.participantId) {
+            storeDispatch(setGlobalStoreError('The response changed while it was being submitted. Please try again.'));
+          }
+        };
+        if (!preparationIsCurrent()) {
+          reportStalePreparation();
+          return;
+        }
         const update = collectData
           ? evaluateGlobalStoreUpdates(studyConfig.globalVariables!, entryStore, responseConfig, answer, patch)
           : { values: { ...entryStore }, operations: [] };
@@ -315,7 +348,14 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
               onClose: () => resolve(false),
             });
           });
-          if (!confirmed || !preparationIsCurrent()) return;
+          if (!confirmed) {
+            storeDispatch(setGlobalStoreError('Submission canceled. You can retry when ready.'));
+            return;
+          }
+          if (!preparationIsCurrent()) {
+            reportStalePreparation();
+            return;
+          }
         }
         const replacing = !!getGlobalStoreNodeState(next.graph, next.nodeId).submission?.replaces && !next.unchanged;
         activeAnswers = projectGlobalStoreAnswers(answers, toSave, replacing);
@@ -328,8 +368,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         storeDispatch(acceptGlobalStoreSubmission({
           graph: next.graph, answers: activeAnswers, revision, invalidateAfter: replacing ? toSave.trialOrder : undefined,
         }));
-        // Local acceptance belongs to this participant even if browser navigation moved on.
-        if (route !== window.location.href) return;
+        // Keep the answer sent while sharing was active, but stay on the stopped screen if capture ended during the write.
+        if (route !== window.location.href || isScreenShareBlocked()) return;
         committedValues = next.unchanged ? update.values : getGlobalStoreNodeState(next.graph).values;
       } else if (dataCollectionEnabled && (storedAnswer.endTime === -1 || clickedPrevious)) {
         const answersToPersist = { ...answers, [identifier]: toSave };
@@ -424,10 +464,11 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, resolvedComponentConfig, isNextDisabled, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
-    isNextDisabled: isNextDisabled || startupInteractionBlocked,
+    isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked() || !!isWaitingForAudioRecording,
     goToNextStep,
+    getNextStepTiming,
   };
 }

@@ -187,6 +187,29 @@ describe('AuthProvider — non-null storage engine paths', () => {
     expect(result.current.user.user).toBeNull();
   });
 
+  test('an anonymous participant is not checked for administrator access', async () => {
+    let authChanged: ((cloudUser: { email: string | null; uid: string } | null) => Promise<void>) | undefined;
+    const validateUser = vi.fn().mockResolvedValue(false);
+    mockStorageEngineVal = {
+      getEngine: vi.fn(() => 'firebase'),
+      getUserManagementData: vi.fn().mockResolvedValue({ isEnabled: true }),
+      unsubscribe: vi.fn((callback) => { authChanged = callback; return vi.fn(); }),
+      validateUser,
+    };
+    mockIsCloudStorage = true;
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>,
+    });
+    await waitFor(() => expect(authChanged).toBeDefined());
+    await act(async () => { await authChanged?.({ email: null, uid: 'anonymous-uid' }); });
+    // The check reads the whole user-management collection, which delays the
+    // participant's own reads, and an account without an email is never an admin.
+    expect(validateUser).not.toHaveBeenCalled();
+    expect(result.current.user).toMatchObject({
+      user: { email: null, uid: 'anonymous-uid' }, isAdmin: false, determiningStatus: false,
+    });
+  });
+
   test('switching accounts clears administrator status before checking the new account', async () => {
     let authChanged: ((cloudUser: { email: string; uid: string } | null) => Promise<void>) | undefined;
     let resolveValidation: ((value: boolean) => void) | undefined;
