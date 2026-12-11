@@ -61,6 +61,22 @@ describe('Firebase cleanup planning', () => {
     expect(dryRun.stdout).not.toContain('[run]');
   });
 
+  it('excludes discovered snapshots with --no-snapshots', () => {
+    const result = run('--no-snapshots');
+    expect(result.status, result.stderr).toBe(0);
+    expect(targets(result.stdout)).toEqual([
+      '[start] firestore _revisit',
+      '[start] firestore dev-demo',
+      '[start] firestore dev-retired',
+      '[start] firestore prod-demo',
+      '[start] firestore prod-retired',
+      '[start] storage dev-demo',
+      '[start] storage dev-retired',
+      '[start] storage prod-demo',
+      '[start] storage prod-retired',
+    ]);
+  });
+
   it('accepts an empty storage listing', () => {
     const result = run('', 'gcloud() { :; }');
     expect(result.status, result.stderr).toBe(0);

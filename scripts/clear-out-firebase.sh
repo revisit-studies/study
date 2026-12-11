@@ -56,7 +56,7 @@ Options:
   --no-discover-firestore   Only delete derived and explicitly supplied Firestore collection names.
   --discover-storage        Discover matching top-level storage prefixes in both modes. Default.
   --no-discover-storage     Only delete derived storage prefixes.
-  --no-snapshots             Skip snapshot storage prefix cleanup.
+  --no-snapshots             Skip snapshot Firestore collection and storage prefix cleanup.
   --storage-backend BACKEND  gcloud, aws, or none. Default: gcloud
   --s3-endpoint-url URL      Endpoint URL for --storage-backend aws.
   --jobs N                   Maximum parallel deletes per phase. Default: 4.
@@ -452,6 +452,10 @@ should_delete_discovered_collection() {
     return 1
   fi
 
+  if [[ "$INCLUDE_SNAPSHOTS" -eq 0 && "$collection_name" == *-snapshot-* ]]; then
+    return 1
+  fi
+
   for prefix in "${PREFIXES[@]}"; do
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
       for study_id in "${STUDIES[@]}"; do
@@ -551,6 +555,7 @@ should_delete_storage_prefix() {
 
   [[ -n "$storage_prefix" ]] || return 1
   [[ "$storage_prefix" != "user-management" ]] || return 1
+  [[ "$INCLUDE_SNAPSHOTS" -eq 1 || "$storage_prefix" != *-snapshot-* ]] || return 1
 
   for prefix in "${PREFIXES[@]}"; do
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
