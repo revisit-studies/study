@@ -102,10 +102,10 @@ const OPTIONAL_PROPERTY_DESCRIPTIONS: Record<OptionalProperty, string> = {
   responseMin: 'Adds the lowest number a participant was allowed to enter for each numerical question, when a minimum was set.',
   responseMax: 'Adds the highest number a participant was allowed to enter for each numerical question, when a maximum was set.',
   configHash: 'Adds an identifier for the version of the study configuration assigned to each participant. Matching identifiers mean the participants were assigned the same version.',
-  metaData: 'Adds a separate row for each participant containing recorded browser and device details, such as browser type, screen size, and language. These details appear in the answer column.',
-  participantTags: 'Adds a separate row for each participant containing the analysis labels assigned to that participant. These labels appear in the answer column.',
+  metaData: 'Adds a separate row for each participant containing recorded browser and device details, such as browser type, screen size, and language. These details appear only when the answer column is selected.',
+  participantTags: 'Adds a separate row for each participant containing the analysis labels assigned to that participant. These labels appear only when the answer column is selected.',
   taskTags: 'Adds the analysis labels assigned to each participant’s individual task, such as labels used to categorize their response.',
-  windowEvents: 'Adds a separate row for each task containing counts of recorded activity, such as mouse movements, key presses, and times the page became hidden or visible. These counts appear in the answer column.',
+  windowEvents: 'Adds a separate row for each task containing counts of recorded activity, such as mouse movements, key presses, and times the page became hidden or visible. These counts appear only when the answer column is selected.',
 };
 
 type RequiredProperty = (typeof REQUIRED_PROPS)[number];
