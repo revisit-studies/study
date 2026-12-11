@@ -22,7 +22,7 @@ import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityErro
 import { useStudyColorMode } from '../AppThemeProvider';
 import type { ParticipantMetadata } from '../../store/types';
 import { StudyModuleLoadError } from '../../utils/studyModules';
-import { getNewParticipant } from '../../utils/nextParticipant';
+import { clearStoredParticipantIds } from '../../storage/initialize';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -123,8 +123,8 @@ vi.mock('../StartupErrorScreen', () => ({
   },
 }));
 
-vi.mock('../../utils/nextParticipant', () => ({
-  getNewParticipant: vi.fn(),
+vi.mock('../../storage/initialize', () => ({
+  clearStoredParticipantIds: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../ResourceNotFound', () => ({
@@ -1210,6 +1210,7 @@ describe('Shell', () => {
       expect.any(Error),
     );
   });
+
   describe('stale participant session config', () => {
     function makeStaleSessionEngine() {
       return {
@@ -1237,35 +1238,39 @@ describe('Shell', () => {
         'Error initializing user store routing:',
         expect.objectContaining({ message: expect.stringContaining('missingHash') }),
       );
+      // makeStartupEngine's study is not in development mode.
       expect(queryByRole('button', { name: 'Start a new session' })).toBeNull();
     });
 
-    test('offers a session reset for studies that allow it', async () => {
+    test('offers a session reset in development mode that clears both stores and reloads the study', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => { });
+      const locationMock = { href: '' };
+      vi.stubGlobal('location', locationMock);
       vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
-      mockStorageEngine = makeStaleSessionEngine();
-      const resettableGlobalConfig = makeGlobalConfig({
-        configsList: ['test-study'],
-        configs: { 'test-study': { path: 'test-study.json', allowSessionReset: true } },
-      });
+      const engine = makeStaleSessionEngine();
+      engine.getModes.mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: false, dataCollectionEnabled: true });
+      mockStorageEngine = engine;
 
-      const { findByRole } = render(<Shell globalConfig={resettableGlobalConfig} />);
+      try {
+        const { findByRole } = render(<Shell globalConfig={globalConfig} />);
 
-      (await findByRole('button', { name: 'Start a new session' })).click();
-      expect(vi.mocked(getNewParticipant)).toHaveBeenCalledWith(mockStorageEngine, '/base/test-study');
+        (await findByRole('button', { name: 'Start a new session' })).click();
+        expect(vi.mocked(clearStoredParticipantIds)).toHaveBeenCalledWith(engine, 'test-study');
+        await waitFor(() => expect(locationMock.href).toBe('/base/test-study'));
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     test('does not offer a session reset while viewing a specific participant', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => { });
       vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
       mockSearchParams = new URLSearchParams('participantId=p1');
-      mockStorageEngine = makeStaleSessionEngine();
-      const resettableGlobalConfig = makeGlobalConfig({
-        configsList: ['test-study'],
-        configs: { 'test-study': { path: 'test-study.json', allowSessionReset: true } },
-      });
+      const engine = makeStaleSessionEngine();
+      engine.getModes.mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: false, dataCollectionEnabled: true });
+      mockStorageEngine = engine;
 
-      const { getByRole, queryByRole } = render(<Shell globalConfig={resettableGlobalConfig} />);
+      const { getByRole, queryByRole } = render(<Shell globalConfig={globalConfig} />);
 
       await waitFor(() => expect(getByRole('alert').textContent).toBe('startup fallback'));
       expect(queryByRole('button', { name: 'Start a new session' })).toBeNull();
@@ -1289,16 +1294,17 @@ describe('getStoredParticipantConfig', () => {
 });
 
 describe('canResetParticipantSession', () => {
-  test('requires the study opt-in and a participant startup error', () => {
-    expect(canResetParticipantSession({ allowSessionReset: true, isParticipantStartupError: true })).toBe(true);
-    expect(canResetParticipantSession({ allowSessionReset: false, isParticipantStartupError: true })).toBe(false);
+  test('requires development mode and a participant startup error', () => {
+    expect(canResetParticipantSession({ developmentModeEnabled: true, isParticipantStartupError: true })).toBe(true);
+    expect(canResetParticipantSession({ developmentModeEnabled: false, isParticipantStartupError: true })).toBe(false);
+    // Modes that could not be read count as production.
     expect(canResetParticipantSession({ isParticipantStartupError: true })).toBe(false);
-    expect(canResetParticipantSession({ allowSessionReset: true, isParticipantStartupError: false })).toBe(false);
+    expect(canResetParticipantSession({ developmentModeEnabled: true, isParticipantStartupError: false })).toBe(false);
   });
 
   test('is never offered while viewing a specific participant', () => {
     expect(canResetParticipantSession({
-      allowSessionReset: true, isParticipantStartupError: true, viewingParticipantId: 'p1',
+      developmentModeEnabled: true, isParticipantStartupError: true, viewingParticipantId: 'p1',
     })).toBe(false);
   });
 });

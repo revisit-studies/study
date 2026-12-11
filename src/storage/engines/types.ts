@@ -1527,13 +1527,15 @@ export abstract class StorageEngine {
   }
 
   // Clears the current participant ID from persistence and resets the currentParticipantId property.
-  async clearCurrentParticipantId() {
+  // Pass studyId to clear a study this engine has not been initialized for.
+  async clearCurrentParticipantId(studyId?: string) {
     this.currentParticipantId = undefined;
-    if (!this.studyId) {
+    const studyIdToUse = studyId || this.studyId;
+    if (!studyIdToUse) {
       throw new Error('Study ID is not set');
     }
 
-    const storageKey = `${this.collectionPrefix}${this.studyId}/currentParticipantId`;
+    const storageKey = `${this.collectionPrefix}${studyIdToUse}/currentParticipantId`;
     await this.participantStore.removeItem(storageKey);
   }
 

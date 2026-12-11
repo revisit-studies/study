@@ -676,6 +676,17 @@ describe.each([
 
   // clearCurrentParticipantId tested in rejectParticipant test
 
+  test('clearCurrentParticipantId forgets a study this engine was not initialized for', async () => {
+    const participantSession = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
+
+    const freshEngine = new TestEngine(true);
+    await freshEngine.connect();
+    await freshEngine.clearCurrentParticipantId(studyId);
+
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+  });
+
   // _getSequence tested in rejectParticipant test
 
   // initializeParticipantSession test
