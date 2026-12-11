@@ -23,15 +23,23 @@ function escapeAttribute(value) {
     .replace(/>/g, '&gt;');
 }
 
-/** Returns `html` with summary-card preview tags; `siteUrl` is the deployment root ending in `/`. */
-export function withPreviewTags(html, { title, description, image }, siteUrl) {
+/**
+ * Returns `html` with summary-card preview tags; `siteUrl` is the deployment root ending in `/`.
+ * An indexable page with an absolute `pageUrl` declares it as its canonical URL; a noindex page asks
+ * search engines to skip it.
+ */
+export function withPreviewTags(html, { title, description, image }, siteUrl, { pageUrl = siteUrl, noindex = false } = {}) {
+  const canonicalUrl = !noindex && /^https?:\/\//.test(pageUrl) ? pageUrl : undefined;
   const tags = [
+    ...(noindex ? [['name', 'robots', 'noindex']] : []),
+    ...(canonicalUrl ? [['property', 'og:url', canonicalUrl]] : []),
     ['property', 'og:type', 'website'],
     ['property', 'og:title', title],
     ...(description ? [['property', 'og:description', description]] : []),
     ['property', 'og:image', `${siteUrl}${image}`],
     ['name', 'twitter:card', 'summary'],
   ].map(([key, name, content]) => `    <meta ${key}="${name}" content="${escapeAttribute(content)}" />`);
+  if (canonicalUrl) tags.unshift(`    <link rel="canonical" href="${escapeAttribute(canonicalUrl)}" />`);
   return html.replace('</head>', `${tags.join('\n')}\n  </head>`);
 }
 
@@ -50,7 +58,7 @@ function readStudyConfig(path) {
 }
 
 /** Adds preview tags to the built `index.html` and writes a tagged copy into each study folder. */
-export function writeLinkPreviews(outDir, siteUrl) {
+export function writeLinkPreviews(outDir, siteUrl, { noindex = false } = {}) {
   const template = readFileSync(join(outDir, 'index.html'), 'utf8');
   const { configsList, configs } = JSON.parse(readFileSync(join(outDir, 'global.json'), 'utf8'));
 
@@ -63,8 +71,9 @@ export function writeLinkPreviews(outDir, siteUrl) {
       console.warn(`Link preview for ${studyId} uses the site default: ${error.message}`);
     }
     mkdirSync(join(outDir, studyId), { recursive: true });
-    writeFileSync(join(outDir, studyId, 'index.html'), withPreviewTags(template, preview, siteUrl));
+    const pageUrl = `${siteUrl}${encodeURIComponent(studyId)}/`;
+    writeFileSync(join(outDir, studyId, 'index.html'), withPreviewTags(template, preview, siteUrl, { pageUrl, noindex }));
   });
 
-  writeFileSync(join(outDir, 'index.html'), withPreviewTags(template, SITE_PREVIEW, siteUrl));
+  writeFileSync(join(outDir, 'index.html'), withPreviewTags(template, SITE_PREVIEW, siteUrl, { noindex }));
 }

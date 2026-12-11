@@ -75,6 +75,7 @@ jobs:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/supabase/"
           VITE_REPO_URL: "https://github.com/revisit-studies/study/tree/main/public/"
           VITE_STORAGE_ENGINE: supabase
+          REVISIT_NOINDEX: "true"
 
       - name: Deploy current-only main Supabase snapshot
         if: ${{ github.repository == 'revisit-studies/study' }}
@@ -116,6 +117,7 @@ jobs:
         env:
           VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/dev/"
+          REVISIT_NOINDEX: "true"
 
       - uses: actions/checkout@v7
         with:
@@ -138,6 +140,7 @@ jobs:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/dev-supabase/"
           VITE_REPO_URL: "https://github.com/revisit-studies/study/tree/dev/public/"
           VITE_STORAGE_ENGINE: supabase
+          REVISIT_NOINDEX: "true"
 
       - name: Deploy current-only dev Supabase snapshot
         if: ${{ github.repository == 'revisit-studies/study' }}
@@ -189,6 +192,7 @@ jobs:
         env:
           VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/PR${{ github.event.number }}/"
+          REVISIT_NOINDEX: "true"
 
       - name: Build with github environment variables
         if: ${{ github.repository == 'revisit-studies/study' && vars.VITE_STORAGE_ENGINE != '' }}
@@ -197,6 +201,7 @@ jobs:
           VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: "6LeksfUtAAAAADwbkOg-HyN8ZkMD04uIbJvrSWeX"
           VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/PR${{ github.event.number }}/"
+          REVISIT_NOINDEX: "true"
 
       - uses: actions/checkout@v7
         with:

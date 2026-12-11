@@ -19,15 +19,19 @@ const write = (file: string, content: string) => {
 const read = (file: string) => readFileSync(path.join(outDir, file), 'utf8');
 const meta = (html: string, name: string) => html.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`))?.[1];
 
-function build(configs: Record<string, [string, string]>) {
+const canonical = (html: string) => html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
+
+function build(configs: Record<string, [string, string]>, { siteUrl = SITE_URL, noindex = false } = {}) {
   write('index.html', '<html><head><title>ReVISit</title></head><body></body></html>');
   write('global.json', JSON.stringify({
     configsList: Object.keys(configs),
     configs: Object.fromEntries(Object.entries(configs).map(([id, [file]]) => [id, { path: file }])),
   }));
   Object.values(configs).forEach(([file, content]) => write(file, content));
-  writeLinkPreviews(outDir, SITE_URL);
+  writeLinkPreviews(outDir, siteUrl, { noindex });
 }
+
+const study: Record<string, [string, string]> = { 'my study': ['my-study/config.json', JSON.stringify({ studyMetadata: { title: 'Study' } })] };
 
 beforeEach(() => {
   outDir = mkdtempSync(path.join(tmpdir(), 'link-previews-'));
@@ -61,6 +65,31 @@ describe('writeLinkPreviews', () => {
   it('uses the site logo when the study logo is an SVG', () => {
     build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: 'revisitAssets/revisitLogoSquare.svg' } })] });
     expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}${SITE_PREVIEW.image}`);
+  });
+
+  it('gives each page its own canonical URL so shared study links keep their address', () => {
+    build(study);
+    expect(canonical(read('index.html'))).toBe(SITE_URL);
+    expect(meta(read('index.html'), 'og:url')).toBe(SITE_URL);
+    expect(canonical(read('my study/index.html'))).toBe(`${SITE_URL}my%20study/`);
+    expect(meta(read('my study/index.html'), 'og:url')).toBe(`${SITE_URL}my%20study/`);
+    expect(meta(read('index.html'), 'robots')).toBeUndefined();
+  });
+
+  it('omits the canonical URL when the deployment URL is not absolute', () => {
+    build(study, { siteUrl: '/study/' });
+    expect(canonical(read('index.html'))).toBeUndefined();
+    expect(meta(read('my study/index.html'), 'og:url')).toBeUndefined();
+  });
+
+  it('marks every page of a noindex deployment without a conflicting canonical URL', () => {
+    build(study, { noindex: true });
+    ['index.html', 'my study/index.html'].forEach((file) => {
+      const html = read(file);
+      expect(meta(html, 'robots')).toBe('noindex');
+      expect(canonical(html)).toBeUndefined();
+      expect(meta(html, 'og:url')).toBeUndefined();
+    });
   });
 
   it('falls back to the site preview and warns when a config cannot be read', () => {

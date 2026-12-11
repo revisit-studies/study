@@ -89,7 +89,7 @@ export default defineConfig(({ command, mode }) => {
           outDir = resolvePath(config.root, config.build.outDir);
         },
         closeBundle() {
-          writeLinkPreviews(outDir, `${process.env.REVISIT_SITE_ORIGIN ?? ''}${base}`);
+          writeLinkPreviews(outDir, `${process.env.REVISIT_SITE_ORIGIN ?? ''}${base}`, { noindex: process.env.REVISIT_NOINDEX === 'true' });
         },
       },
       {

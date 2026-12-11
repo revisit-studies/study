@@ -12,7 +12,7 @@ const blockedMessage = 'Your browser blocked the microphone. Click the icon next
 async function stubMicrophone(page: Page, mode: 'blocked' | 'held' | 'allowed', studyId = 'test-audio') {
   await page.addInitScript((initialMode) => {
     if (!sessionStorage.getItem('test-mic-mode')) sessionStorage.setItem('test-mic-mode', initialMode);
-    const start = MediaRecorder.prototype.start;
+    const { start } = MediaRecorder.prototype;
     MediaRecorder.prototype.start = function startRecording(timeslice?: number) {
       (window as MicrophoneWindow).recordingTrack = this.stream.getAudioTracks()[0];
       start.call(this, timeslice);

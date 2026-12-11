@@ -196,3 +196,46 @@ esac
   expect(calls).toContain('pr view 1 --repo owner/study');
   expect(calls).not.toContain('pr view 5 ');
 });
+
+test.each([
+  // Only revisit.dev/study/ is indexed. Its Supabase, dev, and preview copies are duplicates.
+  ['revisit-studies/study', {
+    'Build main deployment': '',
+    'Build main Supabase deployment': 'true',
+    'Build dev deployment': 'true',
+    'Build dev Supabase deployment': 'true',
+    'Build with github environment variables': 'true',
+  }],
+  // A downstream main deployment stays indexable.
+  ['researcher/research-study', {
+    'Build main deployment': '',
+    'Build dev deployment': 'true',
+    'Build PR deployment': 'true',
+  }],
+])('%s builds receive the intended noindex setting', (repository, expected) => {
+  const directory = temporaryDirectory();
+  const yarn = resolve(directory, 'yarn');
+  writeFileSync(yarn, '#!/bin/sh\nprintf "%s" "$REVISIT_NOINDEX" > "$TEST_BUILD_NOINDEX"\n');
+  chmodSync(yarn, 0o755);
+  const skippedCondition = `github.repository ${repository === 'revisit-studies/study' ? '!=' : '=='} 'revisit-studies/study'`;
+  const builds = Object.values(workflow.jobs).flatMap(({ steps }) => steps)
+    .filter((step) => step.run?.includes('yarn build') && !step.if?.includes(skippedCondition));
+  const environment = { ...process.env };
+  delete environment.REVISIT_NOINDEX;
+
+  const received = Object.fromEntries(builds.map((step) => {
+    const output = resolve(directory, 'noindex');
+    execFileSync('bash', ['-e', '-c', expand(step.run!, 'firebase')], {
+      cwd: root,
+      env: {
+        ...environment,
+        ...Object.fromEntries(Object.entries(step.env ?? {}).map(([key, value]) => [key, expand(value, 'firebase')])),
+        PATH: `${directory}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: repository,
+        TEST_BUILD_NOINDEX: output,
+      },
+    });
+    return [step.name, readFileSync(output, 'utf8')];
+  }));
+  expect(received).toEqual(expected);
+});
