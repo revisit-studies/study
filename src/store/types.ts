@@ -259,6 +259,10 @@ export type RegisterGlobalStoreUpdater = (updater: GlobalStoreUpdater) => () => 
 export interface StimulusParams<T, S = never> {
   globalVariables: Readonly<GlobalStoreValues>;
   registerGlobalStoreUpdater: RegisterGlobalStoreUpdater;
+  /**
+   * Component parameters. At runtime this also carries the study's raw `factors` definitions under the
+   * reserved `factor_definitions` key; declare `factor_definitions?: Record<string, Factor>` in `T` to use it.
+   */
   parameters: T;
   provenanceState?: S;
   answers: ParticipantData['answers'];

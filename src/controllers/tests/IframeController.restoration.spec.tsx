@@ -188,5 +188,5 @@ test('delivers configured parameters to a handler registered after asynchronous 
     api.onRestore(() => {});
     api.completeRegistration();
   });
-  expect(receive).toHaveBeenCalledWith({ taskId: 'configured-task' });
+  expect(receive).toHaveBeenCalledWith({ taskId: 'configured-task', factor_definitions: {} });
 });

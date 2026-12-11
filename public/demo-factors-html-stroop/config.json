@@ -42,45 +42,6 @@
         "color",
         "congruence"
       ]
-    },
-    "stroopCombinationCongruent": {
-      "action": "zip",
-      "factors": [
-        "color",
-        "color"
-      ],
-      "as": [
-        "word",
-        "inkColor"
-      ]
-    },
-    "stroopCombinationIncongruent": {
-      "action": "remove",
-      "factor": {
-        "action": "cross",
-        "factors": [
-          "color",
-          "color"
-        ],
-        "as": [
-          "word",
-          "inkColor"
-        ]
-      },
-      "items": {
-        "action": "zip",
-        "factors": [
-          "color",
-          "color"
-        ]
-      }
-    },
-    "stroopConditionsAlt": {
-      "action": "concat",
-      "factors": [
-        "stroopCombinationCongruent",
-        "stroopCombinationIncongruent"
-      ]
     }
   },
   "baseComponents": {
