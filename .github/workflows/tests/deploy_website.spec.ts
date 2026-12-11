@@ -129,3 +129,70 @@ test('release regression: a downstream repository can publish without an existin
   expect(git(directory, ['--git-dir', remote, 'show', 'gh-pages:index.html'])).toBe('<h1>Study</h1>');
   expect(git(directory, ['--git-dir', remote, 'ls-tree', '--name-only', 'gh-pages'])).not.toContain('README.md');
 });
+
+test('publish steps prune previews of closed pull requests', () => {
+  const workflows = {
+    deploy: workflow,
+    close: parse(readFileSync(resolve(root, '.github/workflows/pr_close.yaml'), 'utf8')) as typeof workflow,
+  };
+  const publishSteps = Object.values(workflows).flatMap(({ jobs }) => Object.values(jobs))
+    .flatMap(({ steps }) => steps)
+    .filter(({ run }) => run?.includes('publish-pages-snapshot.sh'));
+  expect(publishSteps).toHaveLength(6);
+  publishSteps.forEach((step) => {
+    expect(step.env).toMatchObject({ PAGES_PRUNE_CLOSED_PREVIEWS: '1', GH_TOKEN: expect.stringContaining('github.token') });
+  });
+});
+
+test('publishing removes previews whose pull request is confirmed closed', () => {
+  const directory = temporaryDirectory();
+  const remote = resolve(directory, 'remote.git');
+  const checkout = resolve(directory, 'pages');
+  const dist = resolve(directory, 'dist');
+  const git = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git(directory, ['init', '--bare', '--initial-branch=gh-pages', remote]);
+  git(directory, ['clone', remote, checkout]);
+  git(checkout, ['config', 'user.email', 'test@example.com']);
+  git(checkout, ['config', 'user.name', 'Test']);
+  writeFileSync(resolve(checkout, 'index.html'), '<h1>Main</h1>');
+  ['PR1', 'PR2', 'PR3', 'PR4', 'PR5'].forEach((preview) => {
+    mkdirSync(resolve(checkout, preview));
+    writeFileSync(resolve(checkout, preview, 'index.html'), preview);
+  });
+  git(checkout, ['add', '.']);
+  git(checkout, ['commit', '-m', 'Existing previews']);
+  git(checkout, ['push', 'origin', 'HEAD:gh-pages']);
+  mkdirSync(dist);
+  writeFileSync(resolve(dist, 'index.html'), '<h1>PR5</h1>');
+
+  // PR1 is open, PR2 merged, PR3 closed, and PR4's state cannot be read.
+  const gh = resolve(directory, 'gh');
+  writeFileSync(gh, `#!/bin/sh
+echo "$*" >> "${resolve(directory, 'gh-calls')}"
+case "$3" in
+  1) echo OPEN ;;
+  2) echo MERGED ;;
+  3) echo CLOSED ;;
+  *) echo "HTTP 502" >&2; exit 1 ;;
+esac
+`);
+  chmodSync(gh, 0o755);
+  const publish = spawnSync('bash', [resolve(root, '.github/scripts/publish-pages-snapshot.sh'), dist, 'PR5', checkout], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env, PATH: `${directory}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/study', PAGES_PRUNE_CLOSED_PREVIEWS: '1',
+    },
+  });
+  expect(publish.status, publish.stderr).toBe(0);
+
+  const published = git(directory, ['--git-dir', remote, 'ls-tree', '--name-only', 'gh-pages']).trim().split('\n');
+  expect(published).toEqual(expect.arrayContaining(['index.html', 'PR1', 'PR4', 'PR5']));
+  expect(published).not.toContain('PR2');
+  expect(published).not.toContain('PR3');
+  expect(git(directory, ['--git-dir', remote, 'show', 'gh-pages:PR5/index.html'])).toBe('<h1>PR5</h1>');
+  // The preview being published is never looked up.
+  const calls = readFileSync(resolve(directory, 'gh-calls'), 'utf8');
+  expect(calls).toContain('pr view 1 --repo owner/study');
+  expect(calls).not.toContain('pr view 5 ');
+});

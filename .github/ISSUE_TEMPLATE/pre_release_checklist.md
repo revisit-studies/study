@@ -49,7 +49,6 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `example-brush-interactions`
 - [ ] `example-cleveland`
 - [ ] `example-llm-chatbot`
-- [ ] `example-mvnv`
 
 #### Tutorials
 

@@ -373,74 +373,59 @@ test('captures same-origin iframe contents in the PDF', async ({ page }, testInf
 test('captures iframe content beyond reported document bounds', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await resetClientStudyState(page);
-  const exampleStudies = page.getByLabel('Example Studies');
-  const studyCard = exampleStudies.locator('.mantine-Card-root').filter({ hasText: 'MVNV Study Replication' }).first();
-  await studyCard.getByText('Go to Study').click();
-  await page.getByRole('tab', { name: 'Browse Components' }).click();
-  await page.getByLabel('Browse Components').getByText('task3', { exact: true }).click();
+  await page.goto('/test-pdf-export');
 
+  // The fixture's SVG overflows an inner scroller, so the iframe document's
+  // own scroll size stops at the viewport while the magenta attribute column
+  // sits past it. Clipping the capture to the document bounds drops that column.
   const frame = page.frameLocator('#root iframe');
-  await expect.poll(() => frame.locator('#topology svg rect').count(), {
-    timeout: 20000,
-  }).toBeGreaterThan(5000);
-  await expect(frame.locator('#searchButton')).toHaveCSS(
-    'background-color',
-    /rgb\((?!239, 239, 239)/,
-  );
+  await expect(frame.locator('#matrix rect.cell')).toHaveCount(1600);
+  await expect(frame.locator('#matrix rect.attribute').first()).toHaveCSS('fill', 'rgb(255, 0, 255)');
+  await expect.poll(() => frame.locator('#scroller').evaluate((scroller) => (
+    scroller.scrollWidth - document.documentElement.scrollWidth
+  ))).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
   const download = await downloadPromise;
-  const downloadPath = testInfo.outputPath('mvnv-multi-edge-adjacency-matrix.pdf');
+  const downloadPath = testInfo.outputPath('wide-matrix.pdf');
   await download.saveAs(downloadPath);
   const pdf = await readFile(downloadPath);
   const jpegImages = extractJpegImages(pdf);
   const largestJpeg = jpegImages.sort((left, right) => right.byteLength - left.byteLength)[0];
 
-  const matrixPixelSummary = await page.evaluate(async (base64) => {
+  const colorSummary = await page.evaluate(async (base64) => {
     const image = new Image();
     image.src = `data:image/jpeg;base64,${base64}`;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 280;
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Canvas rendering is unavailable');
     }
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let attributeColorPixels = 0;
-    let nonWhitePixels = 0;
-    let rightEdgeMatrixPixels = 0;
-    for (let y = 0; y < canvas.height; y += 1) {
-      for (let x = 0; x < canvas.width; x += 1) {
-        const index = (y * canvas.width + x) * 4;
-        const red = pixels[index];
-        const green = pixels[index + 1];
-        const blue = pixels[index + 2];
-        const isNonWhite = red < 245 || green < 245 || blue < 245;
-        if (x >= 150 && x < 270 && y >= 55 && y < 165 && isNonWhite) {
-          nonWhitePixels += 1;
-        }
-        if (x >= 255 && x < 285 && y >= 95 && y < 115 && isNonWhite) {
-          rightEdgeMatrixPixels += 1;
-        }
-        if (
-          x >= 285 && x < 325 && y >= 95 && y < 245
-          && Math.max(red, green, blue) - Math.min(red, green, blue) > 35
-        ) {
-          attributeColorPixels += 1;
-        }
+    let attributePixels = 0;
+    let matrixPixels = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const blue = pixels[index + 2];
+      if (red > 200 && green < 80 && blue > 200) {
+        attributePixels += 1;
+      }
+      if (red < 80 && green > 140 && blue < 130) {
+        matrixPixels += 1;
       }
     }
-    return { attributeColorPixels, nonWhitePixels, rightEdgeMatrixPixels };
+    return { attributePixels, matrixPixels };
   }, Buffer.from(largestJpeg).toString('base64'));
 
-  expect(matrixPixelSummary.nonWhitePixels).toBeGreaterThan(1000);
-  expect(matrixPixelSummary.rightEdgeMatrixPixels).toBeGreaterThan(100);
-  expect(matrixPixelSummary.attributeColorPixels).toBeGreaterThan(100);
+  expect(colorSummary.matrixPixels).toBeGreaterThan(10000);
+  expect(colorSummary.attributePixels).toBeGreaterThan(1000);
 });
 
 test('captures the current frame of same-origin video components', async ({ page }, testInfo) => {
@@ -489,7 +474,9 @@ test('captures the current frame of same-origin video components', async ({ page
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let variedPixels = 0;
+    // A missing frame exports as a flat black or white box, so count pixels
+    // that are neither, independent of how colorful the clip is.
+    let detailPixels = 0;
     const brightnessBuckets = new Set<number>();
     for (let y = 35; y < 160; y += 1) {
       for (let x = 80; x < 230; x += 1) {
@@ -498,17 +485,17 @@ test('captures the current frame of same-origin video components', async ({ page
         const green = pixels[index + 1];
         const blue = pixels[index + 2];
         const brightness = (red + green + blue) / 3;
-        if (brightness > 20 && brightness < 240 && Math.max(red, green, blue) - Math.min(red, green, blue) > 12) {
-          variedPixels += 1;
+        if (brightness > 20 && brightness < 235) {
+          detailPixels += 1;
         }
         brightnessBuckets.add(Math.round(brightness / 8));
       }
     }
 
-    return { brightnessBuckets: brightnessBuckets.size, variedPixels };
+    return { brightnessBuckets: brightnessBuckets.size, detailPixels };
   }, Buffer.from(largestJpeg).toString('base64'));
 
-  expect(framePixelSummary.variedPixels).toBeGreaterThan(500);
+  expect(framePixelSummary.detailPixels).toBeGreaterThan(500);
   expect(framePixelSummary.brightnessBuckets).toBeGreaterThan(12);
 });
 
