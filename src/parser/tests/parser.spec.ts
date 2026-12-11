@@ -3800,7 +3800,7 @@ describe('standalone correct-answer acceptance rules', () => {
 });
 
 test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates materialized %s defaults', async (type, value) => {
-  const config = JSON.parse(readFileSync('public/demo-stroop-factors/config.json', 'utf8'));
+  const config = JSON.parse(readFileSync('public/demo-factors-markdown-stroop/config.json', 'utf8'));
   config.factors = { visit: [value] };
   config.betweenSubjects = [];
   config.baseComponents = {

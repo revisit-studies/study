@@ -12,7 +12,7 @@
         },
         {
           "label": "Interaction and Exploration",
-          "description": "Studies of interactive selection, network exploration, and chat-based analysis."
+          "description": "Studies of interactive selection and chat-based analysis."
         }
       ]
     },
@@ -120,13 +120,12 @@
     "tutorial-replication",
     "demo-html",
     "test-factors",
-    "test-markdown-factors",
-    "demo-stroop-factors",
-    "demo-stroop-html-factors",
+    "demo-factors-markdown",
+    "demo-factors-markdown-stroop",
+    "demo-factors-html-stroop",
     "test-max-study2",
     "demo-ffl-study",
     "demo-dsf-study",
-    "demo-calvi-study",
     "demo-html-input",
     "demo-templating",
     "demo-form-elements",
@@ -154,7 +153,6 @@
     "example-brush-interactions",
     "example-cleveland",
     "example-llm-chatbot",
-    "example-mvnv",
     "example-VLAT-adaptive",
     "library-adaptive-vlat",
     "library-beauvis",
@@ -187,6 +185,7 @@
     "test-library",
     "test-likert-matrix",
     "test-parser-errors",
+    "test-pdf-export",
     "test-randomization",
     "test-component-timeout",
     "test-skip-logic",
@@ -211,26 +210,25 @@
       "path": "demo-html/config.json"
     },
     "test-factors": {
-      "tab": "Snippets",
-      "group": "Factors",
+      "tab": "Tests",
+      "group": "Study Flow and Logic",
       "path": "test-factors/config.json",
       "test": true
     },
-    "test-markdown-factors": {
+    "demo-factors-markdown": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "test-markdown-factors/config.json",
-      "test": true
+      "path": "demo-factors-markdown/config.json"
     },
-    "demo-stroop-factors": {
+    "demo-factors-markdown-stroop": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-factors/config.json"
+      "path": "demo-factors-markdown-stroop/config.json"
     },
-    "demo-stroop-html-factors": {
+    "demo-factors-html-stroop": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-html-factors/config.json"
+      "path": "demo-factors-html-stroop/config.json"
     },
     "demo-ffl-study": {
       "tab": "Snippets",
@@ -241,11 +239,6 @@
       "tab": "Snippets",
       "group": "Factors",
       "path": "demo-dsf-study/config.json"
-    },
-    "demo-calvi-study": {
-      "tab": "Snippets",
-      "group": "Factors",
-      "path": "demo-calvi-study/config.json"
     },
     "demo-screen-recording": {
       "tab": "Snippets",
@@ -378,11 +371,6 @@
       "tab": "Example Studies",
       "group": "Perception and Literacy",
       "path": "example-cleveland/config.json"
-    },
-    "example-mvnv": {
-      "tab": "Example Studies",
-      "group": "Interaction and Exploration",
-      "path": "example-mvnv/config.json"
     },
     "library-adaptive-vlat": {
       "tab": "Libraries",
@@ -554,6 +542,12 @@
       "tab": "Tests",
       "group": "Platform and Configuration",
       "path": "test-parser-errors/config.json",
+      "test": true
+    },
+    "test-pdf-export": {
+      "tab": "Tests",
+      "group": "Platform and Configuration",
+      "path": "test-pdf-export/config.json",
       "test": true
     },
     "test-randomization": {

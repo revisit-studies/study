@@ -10,17 +10,27 @@ const INPUT_EVENTS = [
   'touchstart', 'touchmove', 'touchend', 'wheel',
 ] as const;
 
-export function StartupInteractionProvider({ value, children }: { value: boolean; children: ReactNode }) {
+export function StartupInteractionProvider({
+  value, onBlockedInput, children,
+}: {
+  value: boolean;
+  /** Called when a click or key press is blocked, so the loading state can respond to it. */
+  onBlockedInput?: () => void;
+  children: ReactNode;
+}) {
   const blocked = useRef(value);
+  const onBlockedInputRef = useRef(onBlockedInput);
   useLayoutEffect(() => {
     blocked.current = value;
-  }, [value]);
+    onBlockedInputRef.current = onBlockedInput;
+  }, [onBlockedInput, value]);
 
   useLayoutEffect(() => {
     const blockInput = (event: Event) => {
       if (blocked.current) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (event.type === 'pointerdown' || event.type === 'keydown') onBlockedInputRef.current?.();
       }
     };
     // Install before provisional stimuli mount, including their window-level shortcuts.
@@ -33,6 +43,21 @@ export function StartupInteractionProvider({ value, children }: { value: boolean
 
 export function useStartupInteractionBlocked() {
   return useContext(StartupInteractionContext);
+}
+
+type StartupPreviewState = {
+  /** The preview's first step is known to apply to this participant, so it may be shown. */
+  allowed: boolean;
+  /** When the preview appeared, so that step's timing starts then. */
+  shownAt?: number;
+};
+
+const StartupPreviewContext = createContext<StartupPreviewState>({ allowed: false });
+
+export const StartupPreviewProvider = StartupPreviewContext.Provider;
+
+export function useStartupPreview() {
+  return useContext(StartupPreviewContext);
 }
 
 const StudyStorageReadyContext = createContext(true);

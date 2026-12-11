@@ -7,7 +7,22 @@
     <link rel="apple-touch-icon" href="/revisitAssets/apple-touch-icon.png" />
     <link rel="manifest" href="/revisitAssets/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ReVISit</title>
+    <!-- The landing route sets the same title. Link preview, canonical, and robots tags are added at build time by scripts/link-previews.mjs. -->
+    <title>Interactive Visualization User Studies | ReVISit</title>
+    <meta name="description" content="Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ReVISit Studies",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web browser",
+        "browserRequirements": "Requires JavaScript.",
+        "isAccessibleForFree": true,
+        "isBasedOn": "https://github.com/revisit-studies/study",
+        "softwareHelp": { "@type": "WebSite", "name": "reVISit documentation", "url": "https://revisit.dev/" }
+      }
+    </script>
 
     <!-- Required for react browser router on GitHub pages -->
     <script type="text/javascript">
@@ -50,7 +65,21 @@
       }
     </style>
 
-    <div id="root"></div>
+    <!-- Fallback for crawlers and visitors without JavaScript; React replaces it on mount. -->
+    <div id="root">
+      <main style="max-width: 640px; margin: 48px auto; padding: 0 16px; font-family: system-ui, sans-serif; line-height: 1.5;">
+        <h1>ReVISit Studies</h1>
+        <p>
+          Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations.
+          Study designers write a JSON study configuration, and reVISit handles the participant flow, data collection, and analysis.
+        </p>
+        <p>
+          Learn more on the <a href="https://revisit.dev/">reVISit website</a>, follow the <a href="https://revisit.dev/docs/getting-started/">getting started guide</a>,
+          or view the source on <a href="https://github.com/revisit-studies/study">GitHub</a>.
+        </p>
+        <noscript><p>These studies run in your browser and need JavaScript.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
