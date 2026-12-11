@@ -474,7 +474,9 @@ test('captures the current frame of same-origin video components', async ({ page
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let variedPixels = 0;
+    // A missing frame exports as a flat black or white box, so count pixels
+    // that are neither, independent of how colorful the clip is.
+    let detailPixels = 0;
     const brightnessBuckets = new Set<number>();
     for (let y = 35; y < 160; y += 1) {
       for (let x = 80; x < 230; x += 1) {
@@ -483,17 +485,17 @@ test('captures the current frame of same-origin video components', async ({ page
         const green = pixels[index + 1];
         const blue = pixels[index + 2];
         const brightness = (red + green + blue) / 3;
-        if (brightness > 20 && brightness < 240 && Math.max(red, green, blue) - Math.min(red, green, blue) > 12) {
-          variedPixels += 1;
+        if (brightness > 20 && brightness < 235) {
+          detailPixels += 1;
         }
         brightnessBuckets.add(Math.round(brightness / 8));
       }
     }
 
-    return { brightnessBuckets: brightnessBuckets.size, variedPixels };
+    return { brightnessBuckets: brightnessBuckets.size, detailPixels };
   }, Buffer.from(largestJpeg).toString('base64'));
 
-  expect(framePixelSummary.variedPixels).toBeGreaterThan(500);
+  expect(framePixelSummary.detailPixels).toBeGreaterThan(500);
   expect(framePixelSummary.brightnessBuckets).toBeGreaterThan(12);
 });
 

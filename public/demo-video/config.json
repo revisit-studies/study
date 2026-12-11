@@ -31,7 +31,7 @@
     },
     "internal": {
       "type": "video",
-      "path": "demo-video/assets/venice.mp4",
+      "path": "demo-video/assets/upset-clip.mp4",
       "forceCompletion": true,
       "response": []
     },
