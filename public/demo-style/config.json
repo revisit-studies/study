@@ -17,7 +17,7 @@
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
     "helpTextPath": "demo-style/assets/introduction.md",
-    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "logoPath": "demo-style/assets/tugraz-logo.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
