@@ -34,7 +34,7 @@
     },
     "recorded_task": {
       "type": "website",
-      "path": "demo-screen-recording/assets/bar-chart.html",
+      "path": "demo-recording/assets/bar-chart.html",
       "instruction": "How many bars have a value greater than 1?",
       "nextButtonLocation": "sidebar",
       "response": [

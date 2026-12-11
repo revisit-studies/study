@@ -135,7 +135,7 @@
     "demo-svelte-trrack",
     "demo-react-trrack",
     "demo-codemirror",
-    "demo-screen-recording",
+    "demo-recording",
     "demo-entire-screen-recording",
     "demo-gamepad",
     "demo-image",
@@ -240,10 +240,10 @@
       "group": "Factors",
       "path": "demo-dsf-study/config.json"
     },
-    "demo-screen-recording": {
+    "demo-recording": {
       "tab": "Snippets",
       "group": "Recording and Input Devices",
-      "path": "demo-screen-recording/config.json"
+      "path": "demo-recording/config.json"
     },
     "demo-entire-screen-recording": {
       "tab": "Snippets",
