@@ -460,10 +460,22 @@
           "prompt": "Which measure is least affected by extreme values?",
           "optionOrder": "random",
           "options": [
-            { "label": "Mean", "value": "mean" },
-            { "label": "Median", "value": "median" },
-            { "label": "Maximum", "value": "maximum" },
-            { "label": "Range", "value": "range" }
+            {
+              "label": "Mean",
+              "value": "mean"
+            },
+            {
+              "label": "Median",
+              "value": "median"
+            },
+            {
+              "label": "Maximum",
+              "value": "maximum"
+            },
+            {
+              "label": "Range",
+              "value": "range"
+            }
           ]
         }
       ],

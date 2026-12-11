@@ -1071,48 +1071,16 @@
           "min": 0,
           "max": 10,
           "path": "test-response-functions/assets/PartialScore.response.ts"
-        },
-        {
-          "id": "divider3",
-          "type": "divider"
-        },
-        {
-          "id": "option-feedback-title",
-          "type": "textOnly",
-          "prompt": "Try **Mean** and **Range** to see different explanations for incorrect choices. **Median** is correct."
-        },
-        {
-          "id": "typical-value",
-          "type": "radio",
-          "prompt": "Which measure is least affected by extreme values?",
-          "optionOrder": "fixed",
-          "options": [
-            { "label": "Mean", "value": "mean" },
-            { "label": "Median", "value": "median" },
-            { "label": "Maximum", "value": "maximum" },
-            { "label": "Range", "value": "range" }
-          ]
         }
       ],
       "correctAnswer": [
         {
           "id": "score-number-demo",
           "answer": 10
-        },
-        {
-          "id": "typical-value",
-          "answer": "median",
-          "feedback": {
-            "correctText": "Correct—the median is less affected by extreme values.",
-            "incorrectText": "Try again and consider what happens when one value is unusually large.",
-            "incorrectTextByValue": {
-              "mean": "The mean changes when an extreme value is added.",
-              "range": "The range measures spread, not a typical value."
-            }
-          }
         }
       ],
-      "trainingAttempts": 4,
+      "provideFeedback": true,
+      "trainingAttempts": 2,
       "allowFailedTraining": true
     },
     "Randomizing Options": {
@@ -1603,6 +1571,39 @@
             "D"
           ],
           "numItems": 2
+        },
+        {
+          "id": "option-feedback-divider",
+          "type": "divider"
+        },
+        {
+          "id": "option-feedback-title",
+          "type": "textOnly",
+          "prompt": "# Option-Specific Feedback\n\nEach incorrect option can explain its own mistake. Try **Mean** or **Range** for a specific explanation, or **Maximum** for the general message. **Median** is correct.",
+          "restartEnumeration": true
+        },
+        {
+          "id": "typical-value",
+          "type": "radio",
+          "prompt": "Which measure is least affected by extreme values?",
+          "options": [
+            {
+              "label": "Mean",
+              "value": "mean"
+            },
+            {
+              "label": "Median",
+              "value": "median"
+            },
+            {
+              "label": "Maximum",
+              "value": "maximum"
+            },
+            {
+              "label": "Range",
+              "value": "range"
+            }
+          ]
         }
       ],
       "correctAnswer": [
@@ -1725,6 +1726,19 @@
               "Try two letters from the same pair in alphabetical order.",
               "Hint: rank A then B, or C then D."
             ]
+          }
+        },
+        {
+          "id": "typical-value",
+          "answer": "median",
+          "feedback": {
+            "correctText": "Correct—the median is less affected by extreme values.",
+            "incorrectText": "Try again and consider what happens when one value is unusually large.",
+            "incorrectTextByValue": {
+              "mean": "The mean changes when an extreme value is added.",
+              "range": "The range measures spread, not a typical value."
+            },
+            "exhaustedText": "You used all {attemptsUsed} attempts. Review the accepted answers, then continue."
           }
         }
       ],
