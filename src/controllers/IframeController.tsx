@@ -7,7 +7,8 @@ import type { GlobalStoreValues } from '../parser/types';
 import { useGlobalStore, useGlobalStoreUpdaterRegistration } from '../store/hooks/useGlobalStore';
 import { useCurrentComponent, useCurrentIdentifier } from '../routes/utils';
 import { useStoreDispatch, useStoreActions, useStoreSelector } from '../store/store';
-import { ParticipantData, WebsiteComponent } from '../parser/types';
+import { Factor, ParticipantData, WebsiteComponent } from '../parser/types';
+import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { ReplayContext } from '../store/hooks/useReplay';
 import { compileTemplate } from '../utils/handlebars';
@@ -23,6 +24,7 @@ import { useTrialProvenance } from '../store/hooks/useTrialProvenance';
 import { responseValueKeys } from '../utils/responseVisibility';
 
 const PREFIX = '@REVISIT_COMMS';
+const EMPTY_FACTORS: Record<string, Factor> = {};
 
 export function IframeController({ currentConfig, provState, answers }: { currentConfig: WebsiteComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
   const store = useGlobalStore();
@@ -47,6 +49,7 @@ export function IframeController({ currentConfig, provState, answers }: { curren
   const dispatch = useDispatch();
   const identifier = useCurrentIdentifier();
   const isAnalysis = useIsAnalysis();
+  const factorDefinitions = useStudyConfig().factors ?? EMPTY_FACTORS;
   const provenance = useTrialProvenance('stimulus');
   const [resumeStatus, setResumeStatus] = useState<'unknown' | 'pending' | 'ready' | 'unsupported' | 'error'>('unknown');
   const resumeStatusRef = useRef(resumeStatus);
@@ -239,7 +242,7 @@ export function IframeController({ currentConfig, provState, answers }: { curren
             }
             sendMessage('GLOBAL_STORE', store);
             if (currentConfig.parameters) {
-              sendMessage('STUDY_DATA', currentConfig.parameters);
+              sendMessage('STUDY_DATA', { ...currentConfig.parameters, factor_definitions: factorDefinitions });
             }
             if (provState && shouldSendProvenance) {
               sendMessage('PROVENANCE', provState);
@@ -320,7 +323,7 @@ export function IframeController({ currentConfig, provState, answers }: { curren
     window.addEventListener('message', handler);
 
     return () => window.removeEventListener('message', handler);
-  }, [store, registerGlobalStoreUpdater, disposeUpdater, storeDispatch, dispatch, iframeId, currentConfig, hostResponseKeys, sendMessage, setReactiveAnswers, updateProvenance, updateResponseBlockValidation, identifier, isAnalysis, provState, answers, shouldSendProvenance, provenance, restoredAnswers]);
+  }, [store, registerGlobalStoreUpdater, disposeUpdater, storeDispatch, dispatch, iframeId, currentConfig, hostResponseKeys, sendMessage, setReactiveAnswers, updateProvenance, updateResponseBlockValidation, identifier, isAnalysis, provState, answers, shouldSendProvenance, provenance, restoredAnswers, factorDefinitions]);
 
   // While the path is templated inside a dynamic block, templatedPath is undefined until the
   // block's current iteration resolves — don't load an iframe built from the wrong iteration.

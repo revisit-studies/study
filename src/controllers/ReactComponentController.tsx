@@ -25,6 +25,10 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
   const registerGlobalStoreUpdater = useGlobalStoreUpdaterRegistration();
   const studyConfig = useStudyConfig();
   const templateData = useTemplateAnswerContext();
+  const parameters = useMemo(
+    () => ({ ...currentConfig.parameters, factor_definitions: studyConfig.factors ?? {} }),
+    [currentConfig.parameters, studyConfig.factors],
+  );
   const templatedPath = templateData ? compileTemplate(currentConfig.path, currentConfig.parameters ?? {}, { noEscape: true, data: templateData }) : undefined;
   const reactPath = templatedPath ? `../public/${templatedPath}` : undefined;
   // Re-render once this stimulus's code arrives. The parser preloads paths named
@@ -107,7 +111,7 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
                   <StimulusComponent
                     globalVariables={globalVariables}
                     registerGlobalStoreUpdater={registerGlobalStoreUpdater}
-                    parameters={currentConfig.parameters}
+                    parameters={parameters}
                     setAnswer={setAnswer}
                     answers={answers}
                     provenanceState={provState}
