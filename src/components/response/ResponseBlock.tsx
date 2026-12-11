@@ -46,7 +46,7 @@ import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
   getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
-  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
+  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses, isResponseDontKnowSelected,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
 import { isMultiselectDropdown } from '../../utils/dropdownOptions';
@@ -910,7 +910,10 @@ export function ResponseBlock({
       return [response.id, hiddenAlert];
     }
     const responseFeedback = config.correctAnswer?.find((answer) => answer.id === response.id)?.feedback;
-    const checkedValue = checkedAnswerValues?.[response.id];
+    // Grading ignores a value retained behind "I don't know", so its option feedback must too.
+    const checkedValue = checkedAnswerValues && !isResponseDontKnowSelected(response, checkedAnswerValues)
+      ? checkedAnswerValues[response.id]
+      : undefined;
     const valueFeedback = (response.type === 'radio' || response.type === 'buttons' || response.type === 'likert' || (response.type === 'dropdown' && !isMultiselectDropdown(response)))
       && (typeof checkedValue === 'string' || typeof checkedValue === 'number')
       && responseFeedback?.incorrectTextByValue

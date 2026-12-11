@@ -9,6 +9,7 @@ import {
 } from '../../parser/types';
 import { CustomResponseValidate, StoredAnswer } from '../../store/types';
 import { parseStringOptionValue } from '../../utils/stringOptions';
+import { isMultiselectDropdown } from '../../utils/dropdownOptions';
 import {
   generateInvalidResponseErrorMessage,
   usesStandaloneDontKnowField,
@@ -85,12 +86,7 @@ export const getDefaultFieldValue = (response: Response) => {
 
   if (response.type === 'dropdown') {
     const dropdownDefault = responseDefault as string | string[];
-    const isMultiselect = (
-      (response.minSelections && response.minSelections >= 1)
-      || (response.maxSelections && response.maxSelections > 1)
-    );
-
-    if (isMultiselect) {
+    if (isMultiselectDropdown(response)) {
       return Array.isArray(dropdownDefault) ? dropdownDefault : [dropdownDefault];
     }
 

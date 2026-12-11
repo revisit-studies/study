@@ -3099,6 +3099,37 @@ describe('custom training feedback', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
   });
 
+  test('ignores option-specific feedback for a value retained behind "I don\'t know"', async () => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'radio', prompt: 'Choose one', options: ['mean', 'median'], default: 'mean', withDontKnow: true,
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: { mean: 'The mean changes with extreme values.' },
+        },
+      }],
+    };
+    const status = makeStoredAnswer({
+      answer: { q1: 'mean', 'q1-dontKnow': true },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'mean', 'q1-dontKnow': true },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    const alertText = container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+    expect(alertText).toContain('Try another option.');
+    expect(alertText).not.toContain('The mean changes with extreme values.');
+  });
+
   test.each([
     ['shows exhaustedText instead of the option-specific message', 'No more attempts.', 'No more attempts.', 'That choice is wrong.'],
     ['shows the option-specific message when exhaustedText is absent', undefined, 'That choice is wrong.', 'Try again.'],
