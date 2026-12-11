@@ -39,11 +39,7 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
   const retainedValues = useStoreSelector((state) => state.trialValidation[identifier]?.stimulus.values);
   const [restoredAnswers] = useState(() => ({ ...answers[identifier]?.answer, ...retainedValues }));
   const [restoreAttempt, setRestoreAttempt] = useState(0);
-  // Registration is part of the study-state hook contract but no longer drives any UI.
-  const stateContext = useMemo(() => ({
-    answers: restoredAnswers,
-    register: () => () => {},
-  }), [restoredAnswers]);
+  const stateContext = useMemo(() => ({ answers: restoredAnswers }), [restoredAnswers]);
   const hostResponseKeys = new Set((currentConfig.response ?? [])
     .filter((response) => response.type !== 'reactive').flatMap(responseValueKeys));
   const hasSavedData = !!provenance || Object.keys(stateContext.answers).some((key) => !hostResponseKeys.has(key));
