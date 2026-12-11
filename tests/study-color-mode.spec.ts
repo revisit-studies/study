@@ -26,7 +26,7 @@ function renderedWordmarkMode(image: Locator) {
 test('the default study card wordmark follows the in-app color toggle, not the system theme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.route('**/global.json', (route) => route.fulfill({
-    json: { $schema: '', configsList: ['demo-calvi-study'], configs: { 'demo-calvi-study': { path: 'demo-calvi-study/config.json' } } },
+    json: { $schema: '', configsList: ['demo-factors-markdown'], configs: { 'demo-factors-markdown': { path: 'demo-factors-markdown/config.json' } } },
   }));
   await page.goto('/');
   // The header also shows the wordmark, so look only inside the study list.

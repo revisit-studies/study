@@ -2917,26 +2917,27 @@ describe('factor sequence actions', () => {
 
   test('parses the Markdown templating factors demo', async () => {
     const config = readFileSync(
-      'public/test-markdown-factors/config.json',
+      'public/demo-factors-markdown/config.json',
       'utf8',
     );
 
     const result = await parseStudyConfig(config);
     const rootSequence = result.sequence as ComponentBlock;
-    const trialSequence = rootSequence.components[0] as ComponentBlock;
+    const trialSequence = rootSequence.components[1] as ComponentBlock;
 
     expect(result.errors).toEqual([]);
+    expect(rootSequence.components[0]).toBe('introduction');
     expect(trialSequence.components).toHaveLength(4);
     expect(result.components['markdownFactorTrials__animal=%22cat%22__color=%22blue%22__factorTemplate'])
       .toMatchObject({
-        path: 'test-markdown-factors/assets/factor-template.md',
+        path: 'demo-factors-markdown/assets/factor-template.md',
         parameters: { animal: 'cat', color: 'blue' },
       });
   });
 
   test('crosses five Stroop colors and assigns font size between participants', async () => {
     const config = readFileSync(
-      'public/demo-stroop-factors/config.json',
+      'public/demo-factors-markdown-stroop/config.json',
       'utf8',
     );
 

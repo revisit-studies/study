@@ -1,7 +1,7 @@
 {
   "$schema": "../../src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Stroop Test with Factors",
+    "title": "Factors Demo: Stroop Test with Markdown",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
@@ -16,11 +16,12 @@
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
-    "helpTextPath": "demo-stroop-factors/assets/introduction.md",
+    "helpTextPath": "demo-factors-markdown-stroop/assets/introduction.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "nextOnEnter": true,
     "windowEventDebounceTime": 200
   },
   "factors": {
@@ -50,7 +51,7 @@
   "baseComponents": {
     "stroopTrial": {
       "type": "markdown",
-      "path": "demo-stroop-factors/assets/trial.md",
+      "path": "demo-factors-markdown-stroop/assets/trial.md",
       "nextButtonLocation": "belowStimulus",
       "response": [
         {
@@ -100,7 +101,7 @@
   "components": {
     "introduction": {
       "type": "markdown",
-      "path": "demo-stroop-factors/assets/introduction.md",
+      "path": "demo-factors-markdown-stroop/assets/introduction.md",
       "response": []
     }
   },

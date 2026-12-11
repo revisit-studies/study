@@ -120,13 +120,12 @@
     "tutorial-replication",
     "demo-html",
     "test-factors",
-    "test-markdown-factors",
-    "demo-stroop-factors",
-    "demo-stroop-html-factors",
+    "demo-factors-markdown",
+    "demo-factors-markdown-stroop",
+    "demo-factors-html-stroop",
     "test-max-study2",
     "demo-ffl-study",
     "demo-dsf-study",
-    "demo-calvi-study",
     "demo-html-input",
     "demo-templating",
     "demo-form-elements",
@@ -211,26 +210,25 @@
       "path": "demo-html/config.json"
     },
     "test-factors": {
-      "tab": "Snippets",
-      "group": "Factors",
+      "tab": "Tests",
+      "group": "Study Flow and Logic",
       "path": "test-factors/config.json",
       "test": true
     },
-    "test-markdown-factors": {
+    "demo-factors-markdown": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "test-markdown-factors/config.json",
-      "test": true
+      "path": "demo-factors-markdown/config.json"
     },
-    "demo-stroop-factors": {
+    "demo-factors-markdown-stroop": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-factors/config.json"
+      "path": "demo-factors-markdown-stroop/config.json"
     },
-    "demo-stroop-html-factors": {
+    "demo-factors-html-stroop": {
       "tab": "Snippets",
       "group": "Factors",
-      "path": "demo-stroop-html-factors/config.json"
+      "path": "demo-factors-html-stroop/config.json"
     },
     "demo-ffl-study": {
       "tab": "Snippets",
@@ -241,11 +239,6 @@
       "tab": "Snippets",
       "group": "Factors",
       "path": "demo-dsf-study/config.json"
-    },
-    "demo-calvi-study": {
-      "tab": "Snippets",
-      "group": "Factors",
-      "path": "demo-calvi-study/config.json"
     },
     "demo-screen-recording": {
       "tab": "Snippets",
