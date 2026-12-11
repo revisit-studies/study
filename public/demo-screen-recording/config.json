@@ -1,13 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Screen Recording",
+    "title": "Audio, Screen, and Webcam Recording",
     "version": "pilot",
     "authors": [
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A simple demo of using screen and webcam recording on stimuli that render an external website, where provenance tracking is difficult to implement. Learn more about [screen recording](https://revisit.dev/docs/designing-studies/record-screen/) in the docs.",
+    "description": "A simple demo of using audio, screen, and webcam recording on stimuli that render an external website, where provenance tracking is difficult to implement. Learn more about [screen recording](https://revisit.dev/docs/designing-studies/record-screen/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
