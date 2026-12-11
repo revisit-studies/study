@@ -61,8 +61,7 @@ import { materializeParticipantConfig } from '../parser/libraryParser';
 import { useStudyColorMode } from './AppThemeProvider';
 import {
   StartupInteractionProvider,
-  StartupPreviewAllowedProvider,
-  StartupPreviewShownAtProvider,
+  StartupPreviewProvider,
   useStudyStorageReady,
 } from './StartupContext';
 import {
@@ -440,7 +439,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         {
           element: (
             <StudyRouteGuard>
-              <StepRenderer startupPreview={startupPreview ?? undefined} onStartupPreviewReady={setStaticPreviewReady} />
+              <StepRenderer startupPreview={startupPreview ? { preview: startupPreview, onReady: setStaticPreviewReady } : undefined} />
             </StudyRouteGuard>
           ),
           children: [
@@ -555,13 +554,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setStartupPreviewShownAt(undefined);
       setBlockedInputCount(0);
       const storageReadyMs = markLoadPhase('storage-ready');
-      // A participant this browser or URL already identifies may be resuming, or may be on
-      // an older config, so their preview waits for their session. This matches how the
-      // session picks its ID: the URL, then one held in memory, then the stored one.
-      // Reading the stored ID needs no network, so it runs alongside the database startup.
-      const isKnownParticipant = !startupPreview || participantId || urlParticipantId || storageEngine.hasCurrentParticipantId()
+      // A participant who already exists may be resuming, or may be on an older config, so
+      // their preview waits for their session. The check needs no network, so it runs
+      // alongside the database startup.
+      const isKnownParticipant = !startupPreview || participantId
         ? Promise.resolve(true)
-        : storageEngine.peekCurrentParticipantId(canonicalStudyId).then(Boolean, () => true);
+        : storageEngine.hasExistingParticipant(canonicalStudyId, urlParticipantId).catch(() => true);
 
       let modes: Record<REVISIT_MODE, boolean> | null = null;
       const initialColorMode = activeConfig.uiConfig.colorMode === 'userPreference'
@@ -930,6 +928,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   // the startup preview: screen readers can then read it, and the window-level listeners in
   // StartupInteractionProvider still block every click and key press.
   const hideInterface = isInteractionBlocked && !staticPreviewReady;
+  const startupPreviewState = useMemo(
+    () => ({ allowed: startupPreviewAllowed, shownAt: startupPreviewShownAt }),
+    [startupPreviewAllowed, startupPreviewShownAt],
+  );
   useLayoutEffect(() => {
     if (hideInterface) {
       interfaceRef.current?.setAttribute('inert', '');
@@ -1035,11 +1037,9 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         style={isInteractionBlocked ? { pointerEvents: 'none', userSelect: 'none' } : undefined}
       >
         <StartupInteractionProvider value={isInteractionBlocked} onBlockedInput={handleBlockedInput}>
-          <StartupPreviewAllowedProvider value={startupPreviewAllowed}>
-            <StartupPreviewShownAtProvider value={startupPreviewShownAt}>
-              {content}
-            </StartupPreviewShownAtProvider>
-          </StartupPreviewAllowedProvider>
+          <StartupPreviewProvider value={startupPreviewState}>
+            {content}
+          </StartupPreviewProvider>
         </StartupInteractionProvider>
       </div>
     </>

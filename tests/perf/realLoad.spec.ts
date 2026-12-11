@@ -31,14 +31,15 @@ import {
 const STUDY = 'test-load-performance';
 const RUNS = Number(process.env.PERF_RUNS) || 5;
 
-// The phases the app marks, in order, as stored in ParticipantLoadTiming.
+// The phases the app marks, in order, as stored in ParticipantLoadTiming. A new participant's
+// static preview appears once modes load, before they join; a returning participant's after.
 const PHASES = [
   'config-loaded',
-  'static-preview-ready',
   'storage-ready',
   'study-database-ready',
   'config-saved',
   'sequence-array-loaded',
+  'static-preview-ready',
   'participant-joined',
   'ready',
 ] as const;

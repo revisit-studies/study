@@ -14,10 +14,9 @@ import { useAsyncResource } from '../store/hooks/useAsyncResource';
 import { useAssetLoadStatus } from '../store/hooks/useAssetStatus';
 import { ReactMarkdownWrapper } from './ReactMarkdownWrapper';
 import classes from './response/css/ButtonsInput.module.css';
+import { getNextButtonAlignment, getNextButtonText, nextButtonJustify } from './nextButtonLayout';
 
 export type StartupPreview = { name: string; component: MarkdownComponent | ImageComponent };
-
-const nextButtonJustify = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
 
 function getFirstFixedStep(sequence: StudyConfig['sequence']): string | undefined {
   if (isDynamicBlock(sequence) || isFactorBlock(sequence) || sequence.order !== 'fixed'
@@ -88,13 +87,13 @@ export function StaticStudyPreview({
   }, [markdown.status, markdown.value, url]);
 
   const containerStyle = getComponentContainerStyle(component.type, component.style);
-  const alignment = component.nextButtonAlignment ?? uiConfig.nextButtonAlignment ?? 'right';
-  const label = component.nextButtonText ?? uiConfig.nextButtonText ?? 'Next';
+  const alignment = getNextButtonAlignment(component, uiConfig);
+  const label = getNextButtonText(component, uiConfig);
 
   // Only an image renders while hidden, since it must be in the page to load.
   if (!ready && component.type !== 'image') return null;
   return (
-    <div hidden={!ready} style={{ display: ready ? 'contents' : 'none' }}>
+    <div style={{ display: ready ? 'contents' : 'none' }}>
       <Box id={name} className={`stimulus ${component.type}`} style={containerStyle}>
         {component.type === 'image'
           ? <Image key={url} mx="auto" src={url} onLoad={image.onReady} onError={image.onError} />

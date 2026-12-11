@@ -21,6 +21,7 @@ import {
 } from '../../store/store';
 
 import { NextButton } from '../NextButton';
+import { getNextButtonText } from '../nextButtonLayout';
 import {
   generateInitFields, mergeReactiveAnswers, useAnswerField,
 } from './utils';
@@ -1091,7 +1092,7 @@ export function ResponseBlock({
     if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
   }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, buttonAutoAdvancePending, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, identifier, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, storeDispatch, usedAllAttempts]);
 
-  const nextButtonText = useMemo(() => config?.nextButtonText ?? studyConfig.uiConfig.nextButtonText ?? 'Next', [config, studyConfig]);
+  const nextButtonText = useMemo(() => getNextButtonText(config, studyConfig.uiConfig), [config, studyConfig]);
 
   useEffect(() => {
     if (isAnalysis || currentSubmitAttempt !== undefined) {

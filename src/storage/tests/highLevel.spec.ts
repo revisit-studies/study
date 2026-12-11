@@ -664,11 +664,14 @@ describe.each([
     expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
   });
 
-  test('hasCurrentParticipantId reports an in-memory ID that was never persisted', async () => {
-    expect(storageEngine.hasCurrentParticipantId()).toBe(false);
+  test('hasExistingParticipant finds the participants getCurrentParticipantId would reuse', async () => {
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(false);
+    expect(await storageEngine.hasExistingParticipant(studyId, 'url-participant')).toBe(true);
+
+    // A URL ID stays in memory without being stored, and is reused.
     await storageEngine.getCurrentParticipantId('url-participant');
-    expect(storageEngine.hasCurrentParticipantId()).toBe(true);
     expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(true);
   });
 
   // clearCurrentParticipantId tested in rejectParticipant test

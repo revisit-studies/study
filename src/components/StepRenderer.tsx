@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Box, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -9,12 +9,12 @@ import {
 import type { CSSProperties } from 'react';
 import debounce from 'lodash.debounce';
 import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-react';
-import { useStartupInteractionBlocked, useStartupPreviewAllowed } from './StartupContext';
+import { useStartupInteractionBlocked, useStartupPreview } from './StartupContext';
 import { StaticStudyPreview, type StartupPreview } from './StaticStudyPreview';
 import { GlobalStoreHistory } from './interface/GlobalStoreHistory';
 import { AppAside } from './interface/AppAside';
 import { AppHeader } from './interface/AppHeader';
-import { AppNavBar } from './interface/AppNavBar';
+import { AppNavBar, SidebarFrame } from './interface/AppNavBar';
 import { TrialProvenanceBoundary } from '../store/hooks/useTrialProvenance';
 import { HelpModal } from './interface/HelpModal';
 import { AlertModal } from './interface/AlertModal';
@@ -53,11 +53,9 @@ function RecordingBlockGuards() {
 
 export function StepRenderer({
   startupPreview,
-  onStartupPreviewReady,
 }: {
-  /** The static first step to show while startup finishes. */
-  startupPreview?: StartupPreview;
-  onStartupPreviewReady?: (ready: boolean) => void;
+  /** The static first step to show while startup finishes, and where to report that it is on screen. */
+  startupPreview?: { preview: StartupPreview; onReady: (ready: boolean) => void };
 } = {}) {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
   const dispatch = useStoreDispatch();
@@ -69,11 +67,11 @@ export function StepRenderer({
   const studyConfig = useStudyConfig();
   const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
-  const startupPreviewAllowed = useStartupPreviewAllowed();
+  const { allowed: startupPreviewAllowed } = useStartupPreview();
   const currentStep = useCurrentStep();
   // The preview stands in for the first step only, and only once it is known to be this participant's.
   const startupPreviewStep = startupInteractionBlocked && currentStep === 0 ? startupPreview : undefined;
-  const shownStartupPreview = startupPreviewAllowed ? startupPreviewStep : undefined;
+  const shownStartupPreview = startupPreviewAllowed ? startupPreviewStep?.preview : undefined;
 
   const componentConfig = useMemo(
     () => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || shownStartupPreview?.component || {}, studyConfig),
@@ -363,6 +361,13 @@ export function StepRenderer({
     };
   }, [shouldConfirmClose]);
 
+  const sidebarLayout = {
+    width: sidebarWidth,
+    top: showTitleBar ? 70 : 0,
+    bottom: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0,
+    sidebarOpen: sidebarOpen && !isMicrophoneBlocked,
+  };
+
   return (
     <WindowEventsContext.Provider value={windowEvents}>
       <RecordingContext.Provider value={screenRecording}>
@@ -451,24 +456,9 @@ export function StepRenderer({
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {startupInteractionBlocked && sidebarOpen && (
-                  // Hold the sidebar's place until the live sidebar renders.
-                  <Box
-                    className="sidebar"
-                    bg="light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))"
-                    style={{ marginTop: showTitleBar ? 70 : 0, position: 'relative', zIndex: 0 }}
-                    w={sidebarWidth}
-                    miw={sidebarWidth}
-                  />
-                )}
-                {!startupInteractionBlocked && !isScreenShareBlocked && (
-                <AppNavBar
-                  width={sidebarWidth}
-                  top={showTitleBar ? 70 : 0}
-                  bottom={isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0}
-                  sidebarOpen={sidebarOpen && !isMicrophoneBlocked}
-                />
-                )}
+                {/* Hold the sidebar's place during startup, until the live sidebar renders. */}
+                {startupInteractionBlocked && <SidebarFrame {...sidebarLayout} />}
+                {!startupInteractionBlocked && !isScreenShareBlocked && <AppNavBar {...sidebarLayout} />}
                 {/* 10px is the gap between the sidebar and the main content */}
                 <AppShell.Main
                   className="main"
@@ -499,12 +489,12 @@ export function StepRenderer({
                       minWidth: 0,
                     }}
                   >
-                    {startupPreviewStep && onStartupPreviewReady && (
+                    {startupPreviewStep && (
                       <StaticStudyPreview
-                        preview={startupPreviewStep}
+                        preview={startupPreviewStep.preview}
                         uiConfig={studyConfig.uiConfig}
                         visible={!!shownStartupPreview}
-                        onReady={onStartupPreviewReady}
+                        onReady={startupPreviewStep.onReady}
                       />
                     )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}

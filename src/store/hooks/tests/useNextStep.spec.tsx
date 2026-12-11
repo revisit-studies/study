@@ -8,7 +8,7 @@ import {
   vi,
 } from 'vitest';
 import { useNextStep } from '../useNextStep';
-import { StartupPreviewShownAtProvider } from '../../../components/StartupContext';
+import { StartupPreviewProvider } from '../../../components/StartupContext';
 import type { Answer } from '../../../parser/types';
 
 const mockNavigate = vi.fn();
@@ -308,9 +308,9 @@ describe('useNextStep', () => {
 
   test('starts the first visit of a step shown as the startup preview when the preview appeared', async () => {
     renderToStaticMarkup(
-      <StartupPreviewShownAtProvider value={1234}>
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
         <HookHarness />
-      </StartupPreviewShownAtProvider>,
+      </StartupPreviewProvider>,
     );
     expect(capturedVisitStartedAt).toBe(1234);
     capturedGoToNextStep?.();
@@ -320,9 +320,9 @@ describe('useNextStep', () => {
   test('starts a later visit of that step when it mounts', () => {
     mockStoredAnswer.endTime = 10;
     renderToStaticMarkup(
-      <StartupPreviewShownAtProvider value={1234}>
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
         <HookHarness />
-      </StartupPreviewShownAtProvider>,
+      </StartupPreviewProvider>,
     );
     expect(capturedVisitStartedAt).toBeUndefined();
   });

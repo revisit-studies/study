@@ -22,12 +22,7 @@ import {
   getAutoAdvanceWarning,
 } from './nextButtonTimeout';
 import { useStartupInteractionBlocked } from './StartupContext';
-
-const nextButtonJustify = {
-  left: 'flex-start',
-  center: 'center',
-  right: 'flex-end',
-} as const;
+import { getNextButtonAlignment, nextButtonJustify } from './nextButtonLayout';
 
 type Props = {
   label?: string;
@@ -150,7 +145,7 @@ export function NextButton({
   const nextButtonDisabled = startupInteractionBlocked
     || disabled || isNextDisabled || !buttonTimerSatisfied;
   const previousButtonText = config?.previousButtonText ?? studyConfig.uiConfig.previousButtonText ?? 'Previous';
-  const nextButtonAlignment = config?.nextButtonAlignment ?? studyConfig.uiConfig.nextButtonAlignment ?? 'right';
+  const nextButtonAlignment = getNextButtonAlignment(config, studyConfig.uiConfig);
   const componentWidth = config && getComponentContainerStyle(config.type, config.style);
 
   return (

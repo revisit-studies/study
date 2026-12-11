@@ -1,5 +1,5 @@
 import { Box, Text } from '@mantine/core';
-import { useMemo } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { useGlobalStore } from '../../store/hooks/useGlobalStore';
 import { resolveGlobalStoreResponses } from '../../utils/globalStore';
 import { ReactMarkdownWrapper } from '../ReactMarkdownWrapper';
@@ -11,14 +11,37 @@ import { studyComponentToIndividualComponent } from '../../utils/handleComponent
 import { compileTemplate } from '../../utils/handlebars';
 import { useTemplateAnswerContext } from '../../store/hooks/useTemplateAnswerContext';
 
-export function AppNavBar({
-  width, top, bottom, sidebarOpen,
-}: {
+type SidebarLayout = {
   width: number,
   top: number,
   bottom: number,
   sidebarOpen: boolean,
-}) {
+};
+
+// The sidebar's column. Startup renders it empty, so the layout does not shift when the live sidebar arrives.
+export function SidebarFrame({
+  width, top, bottom, sidebarOpen, children,
+}: SidebarLayout & { children?: ReactNode }) {
+  return (
+    <Box
+      className="sidebar"
+      bg="light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))"
+      display={sidebarOpen ? 'block' : 'none'}
+      style={{
+        marginBottom: bottom,
+        marginTop: top,
+        position: 'relative',
+        zIndex: 0,
+      }}
+      w={width}
+      miw={width}
+    >
+      {children}
+    </Box>
+  );
+}
+
+export function AppNavBar(layout: SidebarLayout) {
   // Get the config for the current step
   const globalStore = useGlobalStore();
   const studyConfig = useStudyConfig();
@@ -54,19 +77,7 @@ export function AppNavBar({
   const instructionInSideBar = instructionLocation === 'sidebar';
 
   return runtimeConfig ? (
-    <Box
-      className="sidebar"
-      bg="light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))"
-      display={sidebarOpen ? 'block' : 'none'}
-      style={{
-        marginBottom: bottom,
-        marginTop: top,
-        position: 'relative',
-        zIndex: 0,
-      }}
-      w={width}
-      miw={width}
-    >
+    <SidebarFrame {...layout}>
       {instructionInSideBar && instruction !== '' && (
         <Box
           bg="light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-5))"
@@ -87,6 +98,6 @@ export function AppNavBar({
           location="sidebar"
         />
       </Box>
-    </Box>
+    </SidebarFrame>
   ) : null;
 }

@@ -45,22 +45,19 @@ export function useStartupInteractionBlocked() {
   return useContext(StartupInteractionContext);
 }
 
-// Whether the startup preview may be shown: its first step is known to apply to this participant.
-const StartupPreviewAllowedContext = createContext(false);
+type StartupPreviewState = {
+  /** The preview's first step is known to apply to this participant, so it may be shown. */
+  allowed: boolean;
+  /** When the preview appeared, so that step's timing starts then. */
+  shownAt?: number;
+};
 
-export const StartupPreviewAllowedProvider = StartupPreviewAllowedContext.Provider;
+const StartupPreviewContext = createContext<StartupPreviewState>({ allowed: false });
 
-export function useStartupPreviewAllowed() {
-  return useContext(StartupPreviewAllowedContext);
-}
+export const StartupPreviewProvider = StartupPreviewContext.Provider;
 
-// When the startup preview of the first step appeared, so that step's timing starts then.
-const StartupPreviewShownAtContext = createContext<number | undefined>(undefined);
-
-export const StartupPreviewShownAtProvider = StartupPreviewShownAtContext.Provider;
-
-export function useStartupPreviewShownAt() {
-  return useContext(StartupPreviewShownAtContext);
+export function useStartupPreview() {
+  return useContext(StartupPreviewContext);
 }
 
 const StudyStorageReadyContext = createContext(true);

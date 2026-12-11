@@ -41,7 +41,7 @@ import {
   getConditionTargetIndex,
   getStoredAnswersForSkipEvaluation,
 } from '../../utils/skipConditions';
-import { useStartupInteractionBlocked, useStartupPreviewShownAt } from '../../components/StartupContext';
+import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
@@ -105,7 +105,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   // A first step shown as the startup preview was visible from then, so its first visit
   // starts when the preview appeared. Later visits start when they mount.
-  const previewShownAt = useStartupPreviewShownAt();
+  const { shownAt: previewShownAt } = useStartupPreview();
   const visitStartedAt = useMemo(
     () => (currentStep === 0 && funcIndex === undefined && (storedAnswer?.endTime ?? 0) <= 0 ? previewShownAt : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
