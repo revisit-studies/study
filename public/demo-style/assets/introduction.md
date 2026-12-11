@@ -6,6 +6,10 @@ To learn more about styling, please visit our [documentation](https://revisit.de
 
 ## Styling Capabilities
 
+### Basic Styling
+
+The logo here has been customized. The logo is set in the `config.json` file, and the image is stored in the `assets` folder. There are similar styling options for the progress bar, the sidebar, etc.
+
 ### 1. External Stylesheets (`stylesheetPath`)
 Load custom CSS files for comprehensive styling:
 

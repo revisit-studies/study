@@ -3211,6 +3211,19 @@ describe('Parser Warnings', () => {
     expect(result.errors).toEqual([]);
   });
 
+  test('keeps the correlation demo independent of participant recruitment', async () => {
+    const config = readFileSync('public/incentives-corr/config.json', 'utf8');
+    const result = await parseStudyConfig(config);
+
+    expect(result.uiConfig.studyEndAutoRedirectURL).toBeUndefined();
+    expect(result.uiConfig.studyEndMsg).toMatch(/demo/i);
+    expect(result.uiConfig.studyEndMsg).not.toMatch(/prolific/i);
+    expect(result.uiConfig.contactEmail).toBe('contact@revisit.dev');
+    expect(result.uiConfig.urlParticipantIdParam).toBeUndefined();
+    expect(result.uiConfig.participantNameField).toBeUndefined();
+    expect(result.components.introduction).toMatchObject({ response: [] });
+  });
+
   test('parses the factorized correlation study', async () => {
     const config = readFileSync('public/incentives-corr/config.json', 'utf8');
     const result = await parseStudyConfig(config);
@@ -3800,7 +3813,7 @@ describe('standalone correct-answer acceptance rules', () => {
 });
 
 test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates materialized %s defaults', async (type, value) => {
-  const config = JSON.parse(readFileSync('public/demo-stroop-factors/config.json', 'utf8'));
+  const config = JSON.parse(readFileSync('public/demo-factors-markdown-stroop/config.json', 'utf8'));
   config.factors = { visit: [value] };
   config.betweenSubjects = [];
   config.baseComponents = {

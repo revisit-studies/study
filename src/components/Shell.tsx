@@ -1,5 +1,6 @@
 import {
   ReactNode,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useState,
@@ -7,10 +8,13 @@ import {
   useRef,
 } from 'react';
 import { Provider } from 'react-redux';
-import { RouteObject, useRoutes, useSearchParams } from 'react-router';
 import {
-  Anchor, Center, Code, Loader, LoadingOverlay, Paper, Stack, Text, Title,
+  RouteObject, useHref, useRoutes, useSearchParams,
+} from 'react-router';
+import {
+  Anchor, Center, Code, Loader, LoadingOverlay, Notification, Paper, Stack, Text, Title,
 } from '@mantine/core';
+import { useReducedMotion } from '@mantine/hooks';
 import { GLOBAL_STORE_TASK } from '../store/globalStoreProvenance';
 import { projectHistoricalGlobalStore } from '../store/globalStoreHistory';
 import {
@@ -29,10 +33,11 @@ import {
 import { ComponentController } from '../controllers/ComponentController';
 import { NavigateWithParams } from '../utils/NavigateWithParams';
 import { StepRenderer } from './StepRenderer';
-import { getComponent } from '../utils/handleComponentInheritance';
-import { PREFIX } from '../utils/Prefix';
+import { getStartupPreview } from './StaticStudyPreview';
+import { getSequenceFlatMap } from '../utils/getSequenceFlatMap';
 import { StudyRouteGuard } from '../routes/StudyRouteGuard';
 import { useStorageEngine } from '../storage/storageEngineHooks';
+import { clearStoredParticipantIds } from '../storage/initialize';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
 import { ensureStudyConfigModules, preloadStudyConfigModules } from '../utils/studyModules';
@@ -59,6 +64,7 @@ import { materializeParticipantConfig } from '../parser/libraryParser';
 import { useStudyColorMode } from './AppThemeProvider';
 import {
   StartupInteractionProvider,
+  StartupPreviewProvider,
   useStudyStorageReady,
 } from './StartupContext';
 import {
@@ -72,14 +78,26 @@ const GENERIC_STARTUP_ERROR = 'There was a problem loading the study.';
 const RESUME_STARTUP_ERROR = 'This study session could not be resumed.';
 const STUDY_LOADING_MESSAGE = 'Loading your study. This may take a moment.';
 const STUDY_LOADING_MESSAGE_DELAY_MS = 1500;
+const STARTUP_PREVIEW_MESSAGE = 'Preparing your study…';
+const STARTUP_PREVIEW_DELAYED_MESSAGE = 'Still preparing your study. This can take a few seconds.';
+const STARTUP_PREVIEW_NUDGE_MESSAGE = 'Almost ready. Next will unlock in a moment.';
+const STARTUP_PREVIEW_NUDGE_MS = 600;
 export function StudyLoadingOverlay({
   visible,
   showMessage = true,
+  previewReady = false,
+  blockedInputCount = 0,
 }: {
   visible: boolean;
   showMessage?: boolean;
+  /** The startup preview is on screen, so only a status pill covers it. */
+  previewReady?: boolean;
+  /** How many clicks or key presses startup has blocked; each one pulses the status pill. */
+  blockedInputCount?: number;
 }) {
   const [showDelayedMessage, setShowDelayedMessage] = useState(false);
+  const [pulsing, setPulsing] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (!visible || !showMessage) {
@@ -94,7 +112,48 @@ export function StudyLoadingOverlay({
     return () => window.clearTimeout(timeoutId);
   }, [showMessage, visible]);
 
-  return visible ? (
+  useEffect(() => {
+    if (blockedInputCount === 0) return undefined;
+    setPulsing(true);
+    const timeoutId = window.setTimeout(() => setPulsing(false), STARTUP_PREVIEW_NUDGE_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [blockedInputCount]);
+
+  if (!visible) return null;
+
+  const barrierStyle = {
+    position: 'fixed', inset: 0, zIndex: 1000, pointerEvents: 'all',
+  } as const;
+
+  if (previewReady) {
+    const message = blockedInputCount > 0 ? STARTUP_PREVIEW_NUDGE_MESSAGE
+      : showDelayedMessage ? STARTUP_PREVIEW_DELAYED_MESSAGE : STARTUP_PREVIEW_MESSAGE;
+    return (
+      // The preview stays readable, so this barrier is busy rather than modal.
+      <div data-testid="study-loading-barrier" aria-busy="true" style={barrierStyle}>
+        <Notification
+          loading={!reduceMotion}
+          withCloseButton={false}
+          withBorder
+          radius="xl"
+          style={{
+            position: 'absolute',
+            bottom: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'min(360px, calc(100vw - 32px))',
+            boxShadow: pulsing ? 'var(--mantine-shadow-md)' : 'var(--mantine-shadow-sm)',
+            borderColor: pulsing ? 'var(--mantine-color-blue-filled)' : undefined,
+            transition: reduceMotion ? undefined : 'box-shadow 150ms, border-color 150ms',
+          }}
+        >
+          <Text size="sm" role="status" aria-live="polite" aria-atomic="true">{message}</Text>
+        </Notification>
+      </div>
+    );
+  }
+
+  return (
     <div
       data-testid="study-loading-barrier"
       role="dialog"
@@ -102,12 +161,7 @@ export function StudyLoadingOverlay({
       aria-busy="true"
       aria-live="polite"
       aria-label={STUDY_LOADING_MESSAGE}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        pointerEvents: 'all',
-      }}
+      style={barrierStyle}
     >
       <LoadingOverlay
         visible
@@ -128,17 +182,7 @@ export function StudyLoadingOverlay({
         }}
       />
     </div>
-  ) : null;
-}
-
-function StudyAssetPrefetch({ config }: { config: StudyConfig }) {
-  const first = config.sequence.order === 'fixed' ? config.sequence.components[0] : undefined;
-  const component = typeof first === 'string' ? getComponent(first, config) : null;
-  if (!component || (component.type !== 'markdown' && component.type !== 'image') || component.path.includes('{{')) {
-    return null;
-  }
-  const href = component.path.startsWith('http') ? component.path : `${PREFIX}${component.path}`;
-  return <link rel="prefetch" as={component.type === 'image' ? 'image' : 'fetch'} href={href} crossOrigin={component.type === 'markdown' ? 'anonymous' : undefined} />;
+  );
 }
 
 export function getScreenOrientationType(screen: Screen) {
@@ -183,6 +227,39 @@ export function getInitialStartupAlert(
       ? message
       : (resumeParticipantId ? RESUME_STARTUP_ERROR : GENERIC_STARTUP_ERROR),
   };
+}
+
+/**
+ * Returns the stored config a participant session was created with. Cloud storage engines
+ * resolve a missing object to `{}`, so check its shape rather than trusting the cast.
+ */
+export function getStoredParticipantConfig(
+  configs: Record<string, unknown>,
+  configHash: string,
+): ParsedConfig<StudyConfig> {
+  const config = configs[configHash] as Partial<ParsedConfig<StudyConfig>> | null | undefined;
+  if (!config || typeof config !== 'object' || !config.components || !config.sequence) {
+    throw new Error(`The study configuration for this participant session (${configHash}) could not be loaded.`);
+  }
+  return config as ParsedConfig<StudyConfig>;
+}
+
+/**
+ * Whether the startup error screen should offer to discard the stored participant session.
+ * Only studies in development mode offer it, so participants of a study collecting data in
+ * production never see it.
+ */
+export function canResetParticipantSession({
+  developmentModeEnabled,
+  isParticipantStartupError,
+  viewingParticipantId,
+}: {
+  developmentModeEnabled?: boolean;
+  isParticipantStartupError: boolean;
+  viewingParticipantId?: string | null;
+}) {
+  // An analyst viewing a specific participant must not have this browser's session discarded.
+  return developmentModeEnabled === true && isParticipantStartupError && !viewingParticipantId;
 }
 
 export function getShellUiState({
@@ -248,6 +325,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   const [startupError, setStartupError] = useState<{
     error: unknown;
     retryParticipantStartup?: boolean;
+    // The study's development mode when startup failed, if it was read.
+    developmentModeEnabled?: boolean;
   } | null>(null);
   const [startupPhase, setStartupPhase] = useState<StartupPhase>('config-loading');
   // When the study config finished loading, for the participant's load timing.
@@ -334,6 +413,17 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
   const [routes, setRoutes] = useState<RouteObject[]>([]);
   const [previewStore, setPreviewStore] = useState<Nullable<StudyStore>>(null);
+  const [staticPreviewReady, setStaticPreviewReady] = useState(false);
+  const [startupPreviewShownAt, setStartupPreviewShownAt] = useState<number>();
+  // The preview shows only once its first step is known to apply to this participant.
+  const [startupPreviewAllowed, setStartupPreviewAllowed] = useState(false);
+  const [previewModes, setPreviewModes] = useState<Record<REVISIT_MODE, boolean> | null>(null);
+  const [blockedInputCount, setBlockedInputCount] = useState(0);
+  const handleBlockedInput = useCallback(() => setBlockedInputCount((count) => count + 1), []);
+  const startupPreview = useMemo(
+    () => (activeConfig && (activeConfig.errors?.length ?? 0) === 0 ? getStartupPreview(activeConfig) : null),
+    [activeConfig],
+  );
   const [store, setStore] = useState<Nullable<StudyStore>>(null);
   const [isCompletionCheckResolved, setIsCompletionCheckResolved] = useState(false);
   const [startupAttempt, setStartupAttempt] = useState(0);
@@ -382,9 +472,14 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         return;
       }
 
+      setStaticPreviewReady(false);
       setRoutes([
         {
-          element: <StudyRouteGuard><StepRenderer /></StudyRouteGuard>,
+          element: (
+            <StudyRouteGuard>
+              <StepRenderer startupPreview={startupPreview ? { preview: startupPreview, onReady: setStaticPreviewReady } : undefined} />
+            </StudyRouteGuard>
+          ),
           children: [
             {
               path: '/',
@@ -440,7 +535,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
     return () => {
       isCancelled = true;
     };
-  }, [activeConfig, canonicalStudyId, initialSystemColorMode, studyCondition]);
+  }, [activeConfig, canonicalStudyId, initialSystemColorMode, startupPreview, studyCondition]);
 
   const startupKey = storageEngine && activeConfig && canonicalStudyId
     ? [
@@ -493,7 +588,16 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setStageEntryError(null);
       setStartupError(null);
       setStartupPhase('participant-loading');
+      setStartupPreviewAllowed(false);
+      setStartupPreviewShownAt(undefined);
+      setBlockedInputCount(0);
       const storageReadyMs = markLoadPhase('storage-ready');
+      // A participant who already exists may be resuming, or may be on an older config, so
+      // their preview waits for their session. The check needs no network, so it runs
+      // alongside the database startup.
+      const isKnownParticipant = !startupPreview || participantId
+        ? Promise.resolve(true)
+        : storageEngine.hasExistingParticipant(canonicalStudyId, urlParticipantId).catch(() => true);
 
       let modes: Record<REVISIT_MODE, boolean> | null = null;
       const initialColorMode = activeConfig.uiConfig.colorMode === 'userPreference'
@@ -541,6 +645,13 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         const resolvedModes = configActivated ? await storageEngine.getModes(canonicalStudyId) : startupModes;
         if (!isCurrentStartup()) return;
         modes = resolvedModes;
+        // The preview store needs the modes too, so the study browser does not appear later.
+        setPreviewModes(resolvedModes);
+        // Every new participant of this config starts on the preview step.
+        if (!(await isKnownParticipant) && isCurrentStartup()) {
+          setStartupPreviewAllowed(true);
+        }
+        if (!isCurrentStartup()) return;
 
         const initialMetadata: ParticipantMetadata = {
           ...createParticipantMetadata(),
@@ -575,10 +686,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         }
         let participantConfig = activeConfig;
         if (participantSession.participantConfigHash !== activeHash) {
-          participantConfig = (await storageEngine.getAllConfigsFromHash(
-            [participantSession.participantConfigHash],
-            canonicalStudyId,
-          ))[participantSession.participantConfigHash] as ParsedConfig<StudyConfig>;
+          participantConfig = getStoredParticipantConfig(
+            await storageEngine.getAllConfigsFromHash([participantSession.participantConfigHash], canonicalStudyId),
+            participantSession.participantConfigHash,
+          );
         }
 
         const resolvedCondition = resolveParticipantConditions({
@@ -588,6 +699,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           allowUrlOverride: resolvedModes.developmentModeEnabled,
         });
         const filteredParticipantSequence = filterSequenceByCondition(participantSession.sequence, resolvedCondition);
+        // Keep or start the preview only when this participant's session starts on its step.
+        setStartupPreviewAllowed(!!startupPreview && !participantId
+          && !participantSession.finalized && !participantSession.rejected
+          && participantSession.participantConfigHash === activeHash
+          && getSequenceFlatMap(filteredParticipantSequence)[0] === startupPreview.name
+          && !Object.values(participantSession.answers).some((answer) => answer.endTime > 0));
         // Resolve participant-global templates only after loading the participant's persisted
         // sequence, while keeping the canonical config used for hashing unchanged.
         const runtimeConfig = materializeParticipantConfig(
@@ -700,7 +817,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           }).catch((error) => {
             console.error('Error fetching participant completion status:', error);
             if (isCurrentStartup()) {
-              setStartupError({ error, retryParticipantStartup: true });
+              setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes.developmentModeEnabled });
               setStartupPhase('error');
             }
           });
@@ -740,7 +857,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
         if (!isStorageFailure && initialAlertModal?.title !== 'Failed to connect to the storage engine') {
           if (isCurrentStartup()) {
-            setStartupError({ error, retryParticipantStartup: true });
+            setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');
           }
           return;
@@ -784,7 +901,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         } catch (fallbackError) {
           console.error('Error initializing fallback study store:', fallbackError);
           if (isCurrentStartup()) {
-            setStartupError({ error, retryParticipantStartup: true });
+            setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');
           }
         }
@@ -811,10 +928,30 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
     studyCondition,
     startupAttempt,
     startupKey,
+    startupPreview,
     studyStorageReady,
   ]);
 
+  useEffect(() => {
+    if (previewStore && previewModes) {
+      previewStore.store.dispatch(previewStore.actions.setModes(previewModes));
+    }
+  }, [previewModes, previewStore]);
+
   const routing = useRoutes(routes);
+  const studyHref = useHref(`/${routeStudyId}`);
+  const resetEngine = configuredStorageEngine ?? storageEngine;
+  const resetSession = resetEngine && canonicalStudyId && canResetParticipantSession({
+    developmentModeEnabled: startupError?.developmentModeEnabled,
+    isParticipantStartupError: !!startupError?.retryParticipantStartup,
+    viewingParticipantId: participantId || urlParticipantId,
+  })
+    ? () => {
+      clearStoredParticipantIds(resetEngine, canonicalStudyId)
+        .then(() => { window.location.href = studyHref; })
+        .catch((error) => console.error('Error starting a new session:', error));
+    }
+    : undefined;
   const participantState = store?.store.getState();
   const loadingColorMode = activeConfig?.uiConfig?.colorMode === 'userPreference'
     ? initialSystemColorMode : activeConfig?.uiConfig?.colorMode;
@@ -838,13 +975,28 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       || startupPhase !== 'ready' || isLoading);
   const renderedStore = isInteractionBlocked ? previewStore : store ?? previewStore;
 
+  // While blocked, the interface is hidden from assistive technology, except when it shows
+  // the startup preview: screen readers can then read it, and the window-level listeners in
+  // StartupInteractionProvider still block every click and key press.
+  const hideInterface = isInteractionBlocked && !staticPreviewReady;
+  const startupPreviewState = useMemo(
+    () => ({ allowed: startupPreviewAllowed, shownAt: startupPreviewShownAt }),
+    [startupPreviewAllowed, startupPreviewShownAt],
+  );
   useLayoutEffect(() => {
-    if (isInteractionBlocked) {
+    if (hideInterface) {
       interfaceRef.current?.setAttribute('inert', '');
     } else {
       interfaceRef.current?.removeAttribute('inert');
     }
-  }, [isInteractionBlocked]);
+    // The first step's timing starts when its preview appears, and resets if it is withdrawn.
+    if (isInteractionBlocked && staticPreviewReady) {
+      markLoadPhase('static-preview-ready');
+      setStartupPreviewShownAt((shownAt) => shownAt ?? Date.now());
+    } else if (isInteractionBlocked) {
+      setStartupPreviewShownAt(undefined);
+    }
+  }, [hideInterface, isInteractionBlocked, staticPreviewReady]);
 
   let content: ReactNode = null;
 
@@ -860,6 +1012,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
             setStartupAttempt((attempt) => attempt + 1);
           }
           : undefined}
+        onResetSession={resetSession}
       />
     );
   } else if (stageEntryError) {
@@ -922,17 +1075,23 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
 
   return (
     <>
-      {isInteractionBlocked && activeConfig && <StudyAssetPrefetch config={activeConfig} />}
-      <StudyLoadingOverlay visible={isInteractionBlocked} showMessage={showLoadingMessage} />
+      <StudyLoadingOverlay
+        visible={isInteractionBlocked}
+        showMessage={showLoadingMessage}
+        previewReady={staticPreviewReady}
+        blockedInputCount={blockedInputCount}
+      />
       <div
         ref={interfaceRef}
         data-testid="study-interface"
         aria-busy={isInteractionBlocked}
-        aria-hidden={isInteractionBlocked || undefined}
+        aria-hidden={hideInterface || undefined}
         style={isInteractionBlocked ? { pointerEvents: 'none', userSelect: 'none' } : undefined}
       >
-        <StartupInteractionProvider value={isInteractionBlocked}>
-          {content}
+        <StartupInteractionProvider value={isInteractionBlocked} onBlockedInput={handleBlockedInput}>
+          <StartupPreviewProvider value={startupPreviewState}>
+            {content}
+          </StartupPreviewProvider>
         </StartupInteractionProvider>
       </div>
     </>

@@ -39,3 +39,19 @@ test('blocks global stimulus input through startup and reselection, then removes
   unmount();
   expect(window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', cancelable: true }))).toBe(true);
 });
+
+test('reports blocked clicks and key presses only while startup blocks input', () => {
+  const onBlockedInput = vi.fn();
+  const { rerender } = render(<StartupInteractionProvider value onBlockedInput={onBlockedInput}>{null}</StartupInteractionProvider>);
+  act(() => {
+    window.dispatchEvent(new MouseEvent('pointerdown', { cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    window.dispatchEvent(new MouseEvent('mousemove', { cancelable: true }));
+  });
+  expect(onBlockedInput).toHaveBeenCalledTimes(2);
+  rerender(<StartupInteractionProvider value={false} onBlockedInput={onBlockedInput}>{null}</StartupInteractionProvider>);
+  act(() => {
+    window.dispatchEvent(new MouseEvent('pointerdown', { cancelable: true }));
+  });
+  expect(onBlockedInput).toHaveBeenCalledTimes(2);
+});

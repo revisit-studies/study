@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { ReactMarkdownWrapper } from '../components/ReactMarkdownWrapper';
 import { MarkdownComponent } from '../parser/types';
-import { getStaticAssetByPath } from '../utils/getStaticAsset';
+import { getStaticAssetByPath, peekStartupAsset } from '../utils/getStaticAsset';
 import { PREFIX } from '../utils/Prefix';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -21,11 +21,12 @@ export function MarkdownController({ currentConfig }: { currentConfig: MarkdownC
 
   const identifier = useCurrentIdentifier();
   const requestKey = templatedPath === undefined ? undefined : `${identifier}:${templatedPath}`;
-  const loadMarkdown = useCallback(async () => {
-    if (templatedPath === undefined) return undefined;
-    return getStaticAssetByPath(templatedPath.startsWith('http') ? templatedPath : `${PREFIX}${templatedPath}`);
-  }, [templatedPath]);
-  const { status, value: importedText = '' } = useAsyncResource(requestKey, loadMarkdown);
+  const markdownUrl = templatedPath === undefined ? undefined
+    : templatedPath.startsWith('http') ? templatedPath : `${PREFIX}${templatedPath}`;
+  const loadMarkdown = useCallback(async () => (markdownUrl === undefined ? undefined : getStaticAssetByPath(markdownUrl)), [markdownUrl]);
+  // Reuse the startup preview's text so taking over from the preview does not blank the page.
+  const peekMarkdown = useCallback(() => (markdownUrl === undefined ? undefined : peekStartupAsset(markdownUrl)), [markdownUrl]);
+  const { status, value: importedText = '' } = useAsyncResource(requestKey, loadMarkdown, peekMarkdown);
   const assetStatus = getAssetStatus(status);
   useAssetStatus(assetStatus);
 

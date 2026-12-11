@@ -9,7 +9,7 @@ import {
 } from '../types';
 import { isDynamicBlock, isFactorBlock } from '../utils';
 import calviConfig from '../../../public/libraries/calvi/config.json';
-import calviStudyConfig from '../../../public/demo-calvi-study/config.json';
+import calviStudyConfig from '../../../public/library-calvi/config.json';
 import vlatConfig from '../../../public/libraries/vlat/config.json';
 
 function isComponentBlock(value: string | ComponentBlock | DynamicBlock | FactorBlock): value is ComponentBlock {

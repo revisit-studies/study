@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2023-04-14",
-    "description": "A simple demo of using stimuli in an HTML file that renders a D3 visualization. Data is collected via a numeric response field. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
+    "description": "A test study for factors. It covers the cross, zip, concat, repeat, and sample actions, nested factor expressions, fixed, random, and Latin square block ordering, factor blocks reused in one sequence, factor parameters in component templates and file paths, and a between-subjects factor. Each trial shows the factor parameters assigned to it. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",

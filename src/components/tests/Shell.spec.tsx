@@ -9,7 +9,7 @@ import {
 } from 'vitest';
 import { useRoutes } from 'react-router';
 import {
-  getShellUiState, getStartupErrorMessage, Shell, StudyLoadingOverlay,
+  canResetParticipantSession, getShellUiState, getStartupErrorMessage, getStoredParticipantConfig, Shell, StudyLoadingOverlay,
 } from '../Shell';
 import type { ParsedConfig, StudyConfig } from '../../parser/types';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
@@ -22,6 +22,7 @@ import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityErro
 import { useStudyColorMode } from '../AppThemeProvider';
 import type { ParticipantMetadata } from '../../store/types';
 import { StudyModuleLoadError } from '../../utils/studyModules';
+import { clearStoredParticipantIds } from '../../storage/initialize';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -74,6 +75,7 @@ vi.mock('../../utils/handleRandomSequences', () => ({
   generateSequenceArray: vi.fn().mockResolvedValue([{
     id: 'root', order: 'fixed', components: [], skip: [], orderPath: 'root',
   }]),
+  isComponentInAllBetweenSubjectsAssignments: vi.fn(() => true),
 }));
 
 vi.mock('../../parser/parser', () => ({
@@ -99,6 +101,7 @@ vi.mock('../../storage/engines/utils/storageEngineHelpers', () => ({
 vi.mock('../../utils/getStaticAsset', () => ({
   getStaticAssetByPath: vi.fn(),
   getJsonAssetByPath: vi.fn(),
+  rememberStartupAsset: vi.fn(),
 }));
 
 vi.mock('../ErrorLoadingConfig', () => ({
@@ -106,13 +109,22 @@ vi.mock('../ErrorLoadingConfig', () => ({
 }));
 
 vi.mock('../StartupErrorScreen', () => ({
-  StartupErrorScreen: () => {
+  StartupErrorScreen: ({ onResetSession }: { onResetSession?: () => void }) => {
     useEffect(() => {
       // The real error screen focuses its heading in a passive effect.
       startupErrorWasBlocked = Boolean(document.querySelector('[role="alert"]')?.closest('[inert]'));
     }, []);
-    return <div role="alert">startup fallback</div>;
+    return (
+      <>
+        <div role="alert">startup fallback</div>
+        {onResetSession && <button type="button" onClick={onResetSession}>Start a new session</button>}
+      </>
+    );
   },
+}));
+
+vi.mock('../../storage/initialize', () => ({
+  clearStoredParticipantIds: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../ResourceNotFound', () => ({
@@ -133,6 +145,7 @@ vi.mock('../../utils/NavigateWithParams', () => ({
 
 vi.mock('react-router', () => ({
   useRoutes: vi.fn(() => <div data-testid="routing" />),
+  useHref: (to: string) => `/base${to}`,
   useSearchParams: () => [mockSearchParams, vi.fn()],
 }));
 
@@ -149,6 +162,7 @@ vi.mock('@mantine/core', () => ({
   LoadingOverlay: ({ visible, loaderProps }: { visible: boolean; loaderProps?: { children?: ReactNode } }) => (
     visible ? <div data-testid="loading-overlay">{loaderProps?.children}</div> : null
   ),
+  Notification: ({ children }: { children: ReactNode }) => <div data-testid="startup-preview-status">{children}</div>,
   Paper: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Text: ({ children, ...props }: HTMLAttributes<HTMLParagraphElement>) => <p {...props}>{children}</p>,
@@ -165,6 +179,7 @@ vi.mock('../../store/store', () => ({
     actions: {
       setMetadata: vi.fn((metadata) => ({ type: 'setMetadata', payload: metadata })),
       setParticipantCompleted: vi.fn((completed) => ({ type: 'setParticipantCompleted', payload: completed })),
+      setModes: vi.fn((modes) => ({ type: 'setModes', payload: modes })),
     },
   }),
   StudyStoreContext: {
@@ -247,7 +262,7 @@ describe('Shell', () => {
         dispatch: vi.fn(),
         subscribe: vi.fn(),
       },
-      actions: { setMetadata: vi.fn(), setParticipantCompleted: vi.fn() },
+      actions: { setMetadata: vi.fn(), setParticipantCompleted: vi.fn(), setModes: vi.fn() },
     }) as unknown as Awaited<ReturnType<typeof studyStoreCreator>>);
     mockStudyId = 'test-study';
     mockSystemColorMode = 'light';
@@ -547,6 +562,22 @@ describe('Shell', () => {
 
     rerender(<StudyLoadingOverlay visible={false} />);
     expect(queryByRole('status')).toBeNull();
+  });
+
+  test('shows a status pill over a ready preview that escalates with time and acknowledges blocked input', () => {
+    vi.useFakeTimers();
+
+    const {
+      getByRole, getByTestId, queryByTestId, rerender,
+    } = render(<StudyLoadingOverlay visible previewReady />);
+
+    expect(queryByTestId('loading-overlay')).toBeNull();
+    expect(getByTestId('study-loading-barrier').getAttribute('role')).toBeNull();
+    expect(getByRole('status').textContent).toBe('Preparing your study…');
+    act(() => vi.advanceTimersByTime(1500));
+    expect(getByRole('status').textContent).toBe('Still preparing your study. This can take a few seconds.');
+    rerender(<StudyLoadingOverlay visible previewReady blockedInputCount={1} />);
+    expect(getByRole('status').textContent).toBe('Almost ready. Next will unlock in a moment.');
   });
 
   test('removes loading context once study content is ready while completion verification continues', () => {
@@ -1154,6 +1185,7 @@ describe('Shell', () => {
         actions: {
           setMetadata: vi.fn(),
           setParticipantCompleted: vi.fn(),
+          setModes: vi.fn(),
         },
       } as never)
       .mockRejectedValueOnce(new Error('fallback store failed'));
@@ -1177,6 +1209,103 @@ describe('Shell', () => {
       'Error initializing fallback study store:',
       expect.any(Error),
     );
+  });
+
+  describe('stale participant session config', () => {
+    function makeStaleSessionEngine() {
+      return {
+        ...makeStartupEngine(),
+        initializeParticipantSession: vi.fn().mockResolvedValue({
+          ...baseSession,
+          participantConfigHash: 'missingHash',
+        }),
+        // Cloud engines resolve a missing config object to {}.
+        getAllConfigsFromHash: vi.fn().mockResolvedValue({ missingHash: {} }),
+        // A connected, correctly configured engine, so the failure is not treated as a storage outage.
+        getEngine: vi.fn().mockReturnValue(import.meta.env.VITE_STORAGE_ENGINE),
+      };
+    }
+
+    test('shows a retryable startup error instead of crashing on a missing config', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
+      vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+      mockStorageEngine = makeStaleSessionEngine();
+
+      const { getByRole, queryByRole } = render(<Shell globalConfig={globalConfig} />);
+
+      await waitFor(() => expect(getByRole('alert').textContent).toBe('startup fallback'));
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'Error initializing user store routing:',
+        expect.objectContaining({ message: expect.stringContaining('missingHash') }),
+      );
+      // makeStartupEngine's study is not in development mode.
+      expect(queryByRole('button', { name: 'Start a new session' })).toBeNull();
+    });
+
+    test('offers a session reset in development mode that clears both stores and reloads the study', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => { });
+      const locationMock = { href: '' };
+      vi.stubGlobal('location', locationMock);
+      vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+      const engine = makeStaleSessionEngine();
+      engine.getModes.mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: false, dataCollectionEnabled: true });
+      mockStorageEngine = engine;
+
+      try {
+        const { findByRole } = render(<Shell globalConfig={globalConfig} />);
+
+        (await findByRole('button', { name: 'Start a new session' })).click();
+        expect(vi.mocked(clearStoredParticipantIds)).toHaveBeenCalledWith(engine, 'test-study');
+        await waitFor(() => expect(locationMock.href).toBe('/base/test-study'));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    test('does not offer a session reset while viewing a specific participant', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => { });
+      vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+      mockSearchParams = new URLSearchParams('participantId=p1');
+      const engine = makeStaleSessionEngine();
+      engine.getModes.mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: false, dataCollectionEnabled: true });
+      mockStorageEngine = engine;
+
+      const { getByRole, queryByRole } = render(<Shell globalConfig={globalConfig} />);
+
+      await waitFor(() => expect(getByRole('alert').textContent).toBe('startup fallback'));
+      expect(queryByRole('button', { name: 'Start a new session' })).toBeNull();
+    });
+  });
+});
+
+describe('getStoredParticipantConfig', () => {
+  test('returns a stored config with components and a sequence', () => {
+    expect(getStoredParticipantConfig({ h: mockActiveConfig }, 'h')).toBe(mockActiveConfig);
+  });
+
+  test.each([
+    ['missing', {}],
+    ['null', { h: null }],
+    ['empty (cloud engine not-found result)', { h: {} }],
+    ['without components', { h: { ...mockActiveConfig, components: undefined } }],
+  ])('throws a descriptive error when the config is %s', (_label, configs) => {
+    expect(() => getStoredParticipantConfig(configs, 'h')).toThrow(/participant session \(h\) could not be loaded/);
+  });
+});
+
+describe('canResetParticipantSession', () => {
+  test('requires development mode and a participant startup error', () => {
+    expect(canResetParticipantSession({ developmentModeEnabled: true, isParticipantStartupError: true })).toBe(true);
+    expect(canResetParticipantSession({ developmentModeEnabled: false, isParticipantStartupError: true })).toBe(false);
+    // Modes that could not be read count as production.
+    expect(canResetParticipantSession({ isParticipantStartupError: true })).toBe(false);
+    expect(canResetParticipantSession({ developmentModeEnabled: true, isParticipantStartupError: false })).toBe(false);
+  });
+
+  test('is never offered while viewing a specific participant', () => {
+    expect(canResetParticipantSession({
+      developmentModeEnabled: true, isParticipantStartupError: true, viewingParticipantId: 'p1',
+    })).toBe(false);
   });
 });
 

@@ -17,7 +17,7 @@
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
     "helpTextPath": "demo-style/assets/introduction.md",
-    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "logoPath": "demo-style/assets/tugraz-logo.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
@@ -129,7 +129,7 @@
     },
     "video-component": {
       "type": "video",
-      "path": "demo-video/assets/venice.mp4",
+      "path": "demo-video/assets/upset-clip.mp4",
       "forceCompletion": false,
       "withTimeline": true,
       "response": [

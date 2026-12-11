@@ -1,8 +1,8 @@
 import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
-import { initializeStorageEngine, selectStudyStorageEngine } from '../initialize';
-import { CloudStorageEngine, SequenceAssignment } from '../engines/types';
+import { clearStoredParticipantIds, initializeStorageEngine, selectStudyStorageEngine } from '../initialize';
+import { CloudStorageEngine, SequenceAssignment, StorageEngine } from '../engines/types';
 
 // ── hoisted mocks ─────────────────────────────────────────────────────────────
 
@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => {
   const mockLocalAssignment = vi.fn<() => Promise<SequenceAssignment | null>>(async () => null);
   const mockInitializeModesFrom = vi.fn(async () => {});
   const mockHasStoredModes = vi.fn(async () => false);
+  const mockLocalClearParticipantId = vi.fn(async (_studyId?: string) => {});
   const MockLocal = vi.fn(class MockLocalStorageEngine {
     connect = mockLocalConnect;
 
@@ -40,6 +41,8 @@ const mocks = vi.hoisted(() => {
     initializeModesFrom = mockInitializeModesFrom;
 
     hasStoredModes = mockHasStoredModes;
+
+    clearCurrentParticipantId = mockLocalClearParticipantId;
   });
 
   return {
@@ -55,6 +58,7 @@ const mocks = vi.hoisted(() => {
     mockLocalAssignment,
     mockInitializeModesFrom,
     mockHasStoredModes,
+    mockLocalClearParticipantId,
   };
 });
 
@@ -266,6 +270,37 @@ describe('selectStudyStorageEngine', () => {
     window.sessionStorage.setItem('revisit-storage-study-a', 'localStorage');
 
     expect((await selectStudyStorageEngine(cloud, 'study-a', true)).getEngine()).toBe('localStorage');
+  });
+
+  test('a cleared browser starts a new participant even when both stores had an unfinished session', async () => {
+    const cloudIds = new Map([['study-a', 'cloud-participant']]);
+    const localIds = new Map([['study-a', 'local-participant']]);
+    vi.mocked(cloud.peekCurrentParticipantId).mockImplementation(async (id) => cloudIds.get(id!));
+    vi.mocked(cloud.getSequenceAssignment).mockImplementation(async (_id, participantId) => ({ participantId, completed: null } as SequenceAssignment));
+    mocks.mockLocalParticipantId.mockImplementation(async (id?: string) => localIds.get(id!));
+    mocks.mockLocalAssignment.mockImplementation(async (_id?: string, participantId?: string) => ({ participantId, completed: null } as SequenceAssignment));
+    mocks.mockLocalClearParticipantId.mockImplementation(async (id) => { localIds.delete(id!); });
+    const cloudWithClear = Object.assign(Object.create(cloud), {
+      clearCurrentParticipantId: vi.fn(async (id: string) => { cloudIds.delete(id); }),
+    }) as CloudStorageEngine;
+    window.sessionStorage.setItem('revisit-storage-study-a', 'firebase');
+
+    await clearStoredParticipantIds(cloudWithClear, 'study-a');
+
+    expect(cloudWithClear.clearCurrentParticipantId).toHaveBeenCalledWith('study-a');
+    expect(mocks.mockLocalClearParticipantId).toHaveBeenCalledWith('study-a');
+    const selected = await selectStudyStorageEngine(cloudWithClear, 'study-a', true);
+    expect(selected).toBe(cloudWithClear);
+    expect(await selected.peekCurrentParticipantId('study-a')).toBeUndefined();
+  });
+
+  test('clears only browser storage when it is the configured backend', async () => {
+    const local = { isCloudEngine: () => false, clearCurrentParticipantId: vi.fn(async () => {}) } as unknown as StorageEngine;
+
+    await clearStoredParticipantIds(local, 'study-a');
+
+    expect(local.clearCurrentParticipantId).toHaveBeenCalledWith('study-a');
+    expect(mocks.MockLocal).not.toHaveBeenCalled();
   });
 
   test('does not silently choose a backend when reading the setting fails', async () => {
