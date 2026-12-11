@@ -24,6 +24,7 @@
     "recordAudio": true,
     "recordScreen": true,
     "recordWebcam": true,
+    "allowPauseRecording": true,
     "recordScreenFPS": 30
   },
   "importedLibraries": [

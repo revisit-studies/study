@@ -221,6 +221,7 @@ vi.mock('../../utils/useParticipantSessionGuards', () => ({
 
 vi.mock('../../routes/utils', () => ({
   useCurrentComponent: () => 'intro',
+  useCurrentIdentifier: () => 'intro_0',
   useCurrentStep: () => 0,
 }));
 

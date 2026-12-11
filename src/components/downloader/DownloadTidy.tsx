@@ -319,6 +319,7 @@ function participantDataToRows(
           gamepadbuttondown: trialAnswer.windowEvents.filter((event) => event[1] === 'gamepadbuttondown').length,
           gamepadbuttonup: trialAnswer.windowEvents.filter((event) => event[1] === 'gamepadbuttonup').length,
           gamepadaxis: trialAnswer.windowEvents.filter((event) => event[1] === 'gamepadaxis').length,
+          recording: trialAnswer.windowEvents.filter((event) => event[1] === 'recording').length,
         };
 
         // Add a window events count row for each component

@@ -47,6 +47,12 @@ function stopMediaTracks(stream: MediaStream | null) {
   });
 }
 
+function setVideoTracksEnabled(stream: MediaStream | null, enabled: boolean) {
+  stream?.getVideoTracks().forEach((track) => {
+    track.enabled = enabled;
+  });
+}
+
 function stopRecorder(recorder: MediaRecorder | null) {
   if (recorder && recorder.state !== 'inactive') {
     recorder.stop();
@@ -89,6 +95,11 @@ export function useRecording() {
   const [isMediaCapturing, setIsMediaCapturing] = useState(false);
   const [isRejected, setIsRejected] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  // Pausing keeps every recorder running but disables the capture tracks,
+  // so video records black frames and audio records silence without breaking the timeline.
+  const [isRecordingPaused, setIsRecordingPaused] = useState(false);
+  const isRecordingPausedRef = useRef(isRecordingPaused);
+  isRecordingPausedRef.current = isRecordingPaused;
   const analysisAudioStream = useRef<MediaStream | null>(null);
   const [isSpeakingWhileMuted, setIsSpeakingWhileMuted] = useState(false);
   const [analysisStreamReady, setAnalysisStreamReady] = useState(false);
@@ -135,6 +146,7 @@ export function useRecording() {
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
     currentComponentHasClickToRecord,
+    currentComponentAllowsPauseRecording,
   } = useRecordingConfig();
 
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
@@ -202,6 +214,7 @@ export function useRecording() {
     if (webcamVideoRef.current) {
       webcamVideoRef.current.srcObject = null;
     }
+    setIsRecordingPaused(false);
     setIsScreenCapturing(false);
     setEntireScreenConfirmation(null);
     setIsAudioCapturing(false);
@@ -287,7 +300,7 @@ export function useRecording() {
 
     if (wantsAudio && audioMediaStream.current) {
       audioMediaStream.current.getAudioTracks().forEach((track) => {
-        track.enabled = !currentComponentHasClickToRecord;
+        track.enabled = !currentComponentHasClickToRecord && !isRecordingPausedRef.current;
       });
     }
 
@@ -433,7 +446,7 @@ export function useRecording() {
       analysisStream = analysisTrack ? new MediaStream([analysisTrack]) : null;
 
       s.getAudioTracks().forEach((track) => {
-        track.enabled = !currentComponentHasClickToRecord;
+        track.enabled = !currentComponentHasClickToRecord && !isRecordingPausedRef.current;
       });
 
       const recorder = new MediaRecorder(s);
@@ -688,7 +701,7 @@ export function useRecording() {
       }
       audioMediaStream.current = micStream;
       micStream?.getAudioTracks().forEach((track) => {
-        track.enabled = !currentComponentHasClickToRecord;
+        track.enabled = !currentComponentHasClickToRecord && !isRecordingPausedRef.current;
       });
 
       const analysisTrack = micStream?.getAudioTracks()[0]?.clone();
@@ -759,10 +772,10 @@ export function useRecording() {
 
   useEffect(() => {
     audioMediaStream.current?.getAudioTracks().forEach((track) => {
-      track.enabled = !isMuted;
+      track.enabled = !isMuted && !isRecordingPaused;
     });
     let t = <NodeJS.Timeout | null>null;
-    if (shouldMonitorMutedAudio(isMuted, currentComponentHasAudioRecording)) {
+    if (!isRecordingPaused && shouldMonitorMutedAudio(isMuted, currentComponentHasAudioRecording)) {
       t = setTimeout(() => {
         setShowMutedWarning(true);
       }, 5000);
@@ -772,7 +785,20 @@ export function useRecording() {
     return () => {
       t && clearTimeout(t);
     };
-  }, [currentComponentHasAudioRecording, isMuted]);
+  }, [currentComponentHasAudioRecording, isMuted, isRecordingPaused]);
+
+  // Resume automatically when the participant reaches a component that does not allow pausing.
+  useEffect(() => {
+    if (!currentComponentAllowsPauseRecording) {
+      setIsRecordingPaused(false);
+    }
+  }, [currentComponentAllowsPauseRecording]);
+
+  // Re-apply after capture starts so a fresh capture matches the current pause state.
+  useEffect(() => {
+    setVideoTracksEnabled(screenMediaStream.current, !isRecordingPaused);
+    setVideoTracksEnabled(webcamMediaStream.current, !isRecordingPaused);
+  }, [isRecordingPaused, isScreenCapturing, isWebcamCapturing]);
 
   useEffect(() => {
     isMounted.current = true;
@@ -784,7 +810,7 @@ export function useRecording() {
   }, [stopScreenCapture]);
 
   useEffect(() => {
-    if (!shouldMonitorMutedAudio(isMuted, currentComponentHasAudioRecording) || !analysisStreamReady || !analysisAudioStream.current) return undefined;
+    if (isRecordingPaused || !shouldMonitorMutedAudio(isMuted, currentComponentHasAudioRecording) || !analysisStreamReady || !analysisAudioStream.current) return undefined;
 
     const stream = analysisAudioStream.current;
     const audioContext = new AudioContext();
@@ -839,7 +865,7 @@ export function useRecording() {
       audioContext.close();
       clearSpeaking();
     };
-  }, [currentComponentHasAudioRecording, isMuted, analysisStreamReady]);
+  }, [currentComponentHasAudioRecording, isMuted, isRecordingPaused, analysisStreamReady]);
 
   return {
     recordVideoRef,
@@ -849,8 +875,12 @@ export function useRecording() {
     studyHasWebcamRecording,
     currentComponentHasAudioRecording: pageRecordsAudio,
     currentComponentHasWebcamRecording,
+    currentComponentHasScreenRecording,
     isMuted,
     setIsMuted,
+    isRecordingPaused,
+    setIsRecordingPaused,
+    allowPauseRecording: currentComponentAllowsPauseRecording,
     recordAudio,
     startScreenCapture,
     requiresScreenCapture,
@@ -886,6 +916,8 @@ export function useRecording() {
     retryAudioRecording,
     combinedMediaRecorder: currentMediaRecorder,
     audioMediaStream,
+    screenMediaStream,
+    webcamMediaStream,
     screenWithAudioRecording,
     clickToRecord: currentComponentHasClickToRecord,
     isRejected,

@@ -22,10 +22,11 @@ import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal
 import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
+import { useRecordingStateEvents } from '../store/hooks/useRecordingStateEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
-import { useCurrentComponent, useCurrentStep } from '../routes/utils';
+import { useCurrentComponent, useCurrentIdentifier, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
@@ -91,6 +92,18 @@ export function StepRenderer({
 
   const screenRecording = useRecording();
   const replay = useReplay();
+  const identifier = useCurrentIdentifier();
+
+  useRecordingStateEvents(windowEvents, identifier, {
+    hasRecording: screenRecording.currentComponentHasScreenRecording
+      || screenRecording.currentComponentHasWebcamRecording
+      || screenRecording.currentComponentHasAudioRecording,
+    hasAudioRecording: screenRecording.currentComponentHasAudioRecording,
+    isRecordingPaused: screenRecording.isRecordingPaused,
+    allowPauseRecording: screenRecording.allowPauseRecording,
+    isMuted: screenRecording.isMuted,
+    clickToRecord: screenRecording.clickToRecord,
+  }, !isAnalysis);
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
