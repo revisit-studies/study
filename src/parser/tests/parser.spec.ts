@@ -9,6 +9,22 @@ import { isDynamicBlock, isFactorBlock } from '../utils';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
+import { getStudyModuleStatus } from '../../utils/studyModules';
+import { DeferredModuleLoadError } from '../../utils/deferredModules';
+import type * as DeferredModules from '../../utils/deferredModules';
+
+const yamlLoader = vi.hoisted(() => ({ calls: 0, failure: null as unknown }));
+
+vi.mock('../../utils/deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return {
+    ...actual,
+    loadYaml: () => {
+      yamlLoader.calls += 1;
+      return yamlLoader.failure ? Promise.reject(yamlLoader.failure) : actual.loadYaml();
+    },
+  };
+});
 
 global.fetch = vi.fn();
 
@@ -3586,6 +3602,25 @@ describe('conditional response config', () => {
     expect(result.errors).toEqual([]);
   });
 
+  test('parsing downloads no study code unless a response visibility rule needs a scorer', async () => {
+    const scorer = 'test-response-functions/assets/SelectionScore.response.ts';
+    const stimulus = 'tutorial/assets/replication/JNDDynamic.tsx';
+    const plain = configWithCondition({ responseId: 'attended', comparison: 'equals', value: 'yes' });
+    (plain.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(plain))).errors).toEqual([]);
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
+
+    const scored = configWithCondition(
+      { responseId: 'attended', comparison: 'isCorrect', value: true },
+      { type: 'numerical', path: scorer },
+    );
+    (scored.components as Record<string, object>).stimulus = { type: 'react-component', path: stimulus, response: [] };
+    expect((await parseStudyConfig(JSON.stringify(scored))).errors).toEqual([]);
+    // Only response modules load, so the scorer check can run; stimuli wait for the study shell.
+    expect(getStudyModuleStatus(scorer)).toBe('loaded');
+    expect(getStudyModuleStatus(stimulus)).not.toBe('loaded');
+  });
+
   test('isCorrect rejects a validation-only controller without a correctAnswer', async () => {
     const config = configWithCondition(
       { responseId: 'attended', comparison: 'isCorrect', value: true },
@@ -3788,4 +3823,21 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
   expect(parsed.errors).toEqual([]);
   config.factors.visit = ['invalid'];
   expect((await parseStudyConfig(JSON.stringify(config))).errors).not.toEqual([]);
+});
+
+describe('YAML parser loading', () => {
+  afterEach(() => {
+    yamlLoader.calls = 0;
+    yamlLoader.failure = null;
+  });
+
+  test('is skipped for JSON configs', async () => {
+    await parseStudyConfig('{}');
+    expect(yamlLoader.calls).toBe(0);
+  });
+
+  test('propagates a failed download instead of reporting an invalid config', async () => {
+    yamlLoader.failure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    await expect(parseStudyConfig('title: yaml')).rejects.toBe(yamlLoader.failure);
+  });
 });

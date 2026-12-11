@@ -131,6 +131,8 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
 
   private assetUploadHeld = Promise.resolve();
 
+  private audioSizes = new Map<string, number>();
+
   private resolveAssetUploadHeld: (() => void) | null = null;
 
   private failRealtimeCompletionAttempts = 0;
@@ -167,6 +169,10 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
   releaseHeldAssetUpload() {
     this.releaseAssetUpload?.();
     this.releaseAssetUpload = null;
+  }
+
+  audioSize(participantId: string, task: string) {
+    return this.audioSizes.get(`audio/${participantId}/${task}`);
   }
 
   waitForHeldAssetUpload() {
@@ -217,6 +223,7 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
     }
 
     if (isAssetUpload) {
+      if (prefix.startsWith('audio/')) this.audioSizes.set(`${prefix}/${type}`, objectToUpload.size);
       return;
     }
 
@@ -489,8 +496,34 @@ describe.each([
 
     await storageEngine.saveConfig(configSimple);
 
-    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config');
+    // The background check that the active config's object still exists.
+    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config', studyId);
     expect(assignmentsSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving the active config skips the study-wide lock', async () => {
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(true);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
+
+    expect(lockSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving a changed config activates it under the lock', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple2)).resolves.toBe(true);
+
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(configSimple2)));
   });
 
   test('regression: saving an unchanged config repairs its missing active blob', async () => {
@@ -499,9 +532,12 @@ describe.each([
     // @ts-expect-error remove the archived blob while retaining the active pointer
     await storageEngine._deleteFromStorage(`configs/${configHash}`, 'config');
 
-    await storageEngine.saveConfig(configSimple);
+    // The repair runs after startup's fast path returns, off the participant's critical path.
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
 
-    expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    await vi.waitFor(async () => {
+      expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    });
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(configHash);
   });
 
@@ -1946,6 +1982,33 @@ describe.each([
     const sequenceAssignment = sequenceAssignments.find((assignment) => assignment.participantId === participantSession.participantId);
     expect(sequenceAssignment).toBeDefined();
     expect(sequenceAssignment!.completed).not.toBeNull();
+  });
+
+  test.each([false, true])('keeps the newer audio take when an earlier write is delayed (fails: %s)', async (fail) => {
+    const delayedStorageEngine = new DelayedLocalStorageEngine(true);
+    storageEngine = delayedStorageEngine;
+    await storageEngine.connect();
+    await storageEngine.initializeStudyDb(studyId);
+    sequenceArray = await generateSequenceArray(configSimple);
+    await storageEngine.setSequenceArray(sequenceArray);
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const task = 'intro_0';
+    const replacement = new Blob(['replacement audio']);
+
+    delayedStorageEngine.holdNextAssetUpload({ fail });
+    const partial = storageEngine.saveAudioRecording(new Blob(['partial']), task).catch(() => undefined);
+    await delayedStorageEngine.waitForHeldAssetUpload();
+    const retry = storageEngine.saveAudioRecording(replacement, task);
+    try {
+      await storageEngine.saveAudioRecording(new Blob(['another trial']), 'intro_1');
+      expect(delayedStorageEngine.audioSize(participantId, task)).toBeUndefined();
+    } finally {
+      delayedStorageEngine.releaseHeldAssetUpload();
+      await Promise.all([partial, retry]);
+    }
+
+    await storageEngine.retryFailedWrites();
+    expect(delayedStorageEngine.audioSize(participantId, task)).toBe(replacement.size);
   });
 
   test('finalizeParticipant waits for pending asset uploads and returns an error when an upload fails', async () => {

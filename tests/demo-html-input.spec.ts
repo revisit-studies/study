@@ -27,7 +27,7 @@ test('Test website component with reactive response', async ({ page }) => {
   await page.frameLocator('#root iframe').locator('rect:nth-child(4)').click();
 
   // Check that the bar is selected and the response is filled
-  const responseValue = await page.getByText('1.3');
+  const responseValue = await page.getByRole('main').getByText('1.3');
   await expect(responseValue).toBeVisible();
 
   // Click on the next button
@@ -45,7 +45,7 @@ test('Test website component with reactive response', async ({ page }) => {
   await page.frameLocator('#root iframe').locator('rect:nth-child(7)').click();
 
   // Check that the bar is selected and the response is filled
-  const responseValue2 = await page.getByText('-0.3');
+  const responseValue2 = await page.getByRole('main').getByText('-0.3');
   await expect(responseValue2).toBeVisible();
 
   // Click on the next button

@@ -12,13 +12,19 @@ import {
 import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { PREFIX } from '../utils/Prefix';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
+import { memoizeValidator } from './memoizeValidator';
 
-const ajv = new Ajv({ allowUnionTypes: true });
-ajv.addSchema(librarySchema);
-const libraryValidate = ajv.getSchema<LibraryConfig>('#/definitions/LibraryConfig')!;
-const studyAjv = new Ajv({ allowUnionTypes: true });
-studyAjv.addSchema(studySchema);
-const individualComponentValidate = studyAjv.getSchema<IndividualComponent>('#/definitions/IndividualComponent')!;
+// Compiled on first use; see the note on the study validators in parser.ts.
+const getLibraryValidate = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(librarySchema);
+  return ajv.getSchema<LibraryConfig>('#/definitions/LibraryConfig')!;
+});
+const getIndividualComponentValidate = memoizeValidator(() => {
+  const ajv = new Ajv({ allowUnionTypes: true });
+  ajv.addSchema(studySchema);
+  return ajv.getSchema<IndividualComponent>('#/definitions/IndividualComponent')!;
+});
 
 type SequenceWithImportReference = StudyConfig['sequence'] & {
   __revisitImportedSequenceRef?: string;
@@ -1501,6 +1507,7 @@ function compileFactorBlock(
         parameters,
       ) as IndividualComponent;
 
+      const individualComponentValidate = getIndividualComponentValidate();
       if (!individualComponentValidate(component)) {
         addFactorError(
           errors,
@@ -1963,6 +1970,7 @@ export function verifyLibraryUsage(
 
 // This verifies that the library config has a valid schema and returns the parsed data
 function parseLibraryConfig(fileData: string, libraryName: string): ParsedConfig<LibraryConfig> {
+  const libraryValidate = getLibraryValidate();
   let validatedData = false;
   let data: LibraryConfig | undefined;
 

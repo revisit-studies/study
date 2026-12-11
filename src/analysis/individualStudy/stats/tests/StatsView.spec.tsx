@@ -1,7 +1,7 @@
 import { forwardRef, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  beforeEach, describe, expect, test, vi,
+  beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { useParams } from 'react-router';
 import { DEFAULT_THEME } from '@mantine/core';
@@ -12,6 +12,14 @@ import { createMockStudyConfig } from '../../../tests/testUtils';
 import { StatsView } from '../StatsView';
 import { TrialVisualization } from '../TrialVisualization';
 import { ResponseVisualization } from '../ResponseVisualization';
+import { preloadStudyModules } from '../../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 // ── mocks ────────────────────────────────────────────────────────────────────
 

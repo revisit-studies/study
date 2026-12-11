@@ -1038,7 +1038,7 @@ export function ConfigSwitcher({
     </>
   );
 
-  const header = <AppHeader studyIds={configsList} studyConfigs={studyConfigs} />;
+  const header = <AppHeader studyIds={configsList} />;
 
   const main = introduction.enabled ? (
     <AppShell.Main>

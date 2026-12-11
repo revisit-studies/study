@@ -15,6 +15,8 @@ import { ParticipantData } from '../../storage/types';
 import { StoredAnswer } from '../../store/types';
 import type { UseGamepadOptions } from '../../store/hooks/useGamepad';
 import type { WindowEventsRef } from '../../store/hooks/useWindowEvents';
+import { DeferredModuleLoadError } from '../../utils/deferredModules';
+import type * as DeferredModules from '../../utils/deferredModules';
 
 vi.mock('../../store/hooks/useTrialProvenance', () => ({ TrialProvenanceBoundary: ({ children }: { children: ReactNode }) => children }));
 
@@ -35,6 +37,8 @@ const pdfExportMocks = vi.hoisted(() => ({
   saveElement: vi.fn((_element: HTMLElement, _filename: string): Promise<void> => Promise.resolve()),
   showNotification: vi.fn((_notification: unknown) => 'notification-id'),
   waitForNextPaint: vi.fn((): Promise<void> => Promise.resolve()),
+  loadFailure: null as unknown,
+  loadGate: null as Promise<void> | null,
 }));
 let mockShowTitleBar = true;
 let mockShowStudyBrowser = false;
@@ -210,6 +214,11 @@ vi.mock('../../storage/storageEngineHooks', () => ({
   }),
 }));
 
+const mockUseParticipantSessionGuards = vi.hoisted(() => vi.fn());
+vi.mock('../../utils/useParticipantSessionGuards', () => ({
+  useParticipantSessionGuards: mockUseParticipantSessionGuards,
+}));
+
 vi.mock('../../routes/utils', () => ({
   useCurrentComponent: () => 'intro',
   useCurrentIdentifier: () => 'intro_0',
@@ -241,6 +250,18 @@ vi.mock('../../utils/pdfExport', () => ({
   waitForNextPaint: () => pdfExportMocks.waitForNextPaint(),
 }));
 
+vi.mock('../../utils/deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return {
+    ...actual,
+    loadPdfExport: async () => {
+      await pdfExportMocks.loadGate;
+      if (pdfExportMocks.loadFailure) throw pdfExportMocks.loadFailure;
+      return actual.loadPdfExport();
+    },
+  };
+});
+
 vi.mock('../../utils/notifications', () => ({
   hideNotification: (notificationId: string) => pdfExportMocks.hideNotification(notificationId),
   showNotification: (notification: unknown) => pdfExportMocks.showNotification(notification),
@@ -268,7 +289,7 @@ vi.mock('@mantine/core', () => ({
       Footer: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
     },
   ),
-  Button: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
+  Button: ({ children, onClick, loading }: { children: ReactNode; onClick?: () => void; loading?: boolean }) => <button type="button" onClick={onClick} data-loading={loading || undefined}>{children}</button>,
   Flex: forwardRef<HTMLDivElement, { children: ReactNode }>(function Flex({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <div ref={ref} data-pdf-export-root>{children}</div>;
   }),
@@ -313,10 +334,13 @@ describe('StepRenderer', () => {
     pdfExportMocks.saveElement.mockReset().mockResolvedValue(undefined);
     pdfExportMocks.showNotification.mockClear();
     pdfExportMocks.waitForNextPaint.mockReset().mockResolvedValue(undefined);
+    pdfExportMocks.loadFailure = null;
+    pdfExportMocks.loadGate = null;
     mockShowTitleBar = true;
     mockShowStudyBrowser = false;
     mockDevelopmentModeEnabled = false;
     recordingMocks.value = { isRejected: false };
+    mockUseParticipantSessionGuards.mockClear();
     mockStorageEngine = {
       subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
     };
@@ -460,9 +484,7 @@ describe('StepRenderer', () => {
   test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      requiresScreenCapture: true,
-      isScreenPermission: false,
-      hasActiveScreenCapture: () => false,
+      isScreenShareBlocked: true,
       screenRecordingError,
       audioRecordingError,
     });
@@ -489,6 +511,46 @@ describe('StepRenderer', () => {
 
     await update(null, null);
     expect(alert.textContent).toBe('');
+  });
+
+  test('blocks an audio trial until the participant allows the microphone', async () => {
+    const retryAudioRecording = vi.fn();
+    const blockedMicrophone = (isAudioRequestPending: boolean) => ({
+      isRejected: false,
+      isScreenShareBlocked: false,
+      isMicrophoneBlocked: true,
+      isAudioRequestPending,
+      retryAudioRecording,
+      audioRecordingError: 'No microphone was found. Connect a microphone, then click Try again.',
+    });
+    recordingMocks.value = blockedMicrophone(false);
+
+    const {
+      getByRole, getByText, queryByTestId, rerender,
+    } = await act(async () => render(<StepRenderer />));
+
+    const outlet = queryByTestId('outlet');
+    expect(outlet?.closest('[hidden]')).not.toBeNull();
+    expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
+    expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
+    getByRole('button', { name: 'Try again' }).click();
+    expect(retryAudioRecording).toHaveBeenCalledTimes(1);
+
+    // Each retry changes the alert, so every result is announced.
+    recordingMocks.value = blockedMicrophone(true);
+    await act(async () => rerender(<StepRenderer />));
+    expect(getByRole('alert').textContent).toBe('Checking your microphone…');
+
+    recordingMocks.value = { ...blockedMicrophone(false), isMicrophoneBlocked: false };
+    await act(async () => rerender(<StepRenderer />));
+    expect(queryByTestId('outlet')).toBe(outlet);
+    expect(outlet?.closest('[hidden]')).toBeNull();
+  });
+
+  test('does not run extra session guards while the trial is shown', async () => {
+    await act(async () => render(<StepRenderer />));
+    expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
   });
 
   test('exports the current study content', async () => {
@@ -547,6 +609,23 @@ describe('StepRenderer', () => {
     expect(exportRoot?.inert).toBe(false);
   });
 
+  test('locks the study page while the PDF export code downloads', async () => {
+    let finishLoading: (() => void) | undefined;
+    pdfExportMocks.loadGate = new Promise((resolve) => { finishLoading = resolve; });
+    const { getByRole, container } = await act(async () => render(<StepRenderer />));
+    const exportRoot = container.querySelector<HTMLElement>('[data-pdf-export-root]');
+
+    getByRole('button', { name: 'Export PDF' }).click();
+
+    await waitFor(() => expect(exportRoot?.inert).toBe(true));
+    expect(exportRoot?.getAttribute('aria-busy')).toBe('true');
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+
+    await act(async () => finishLoading?.());
+    await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledOnce());
+    await waitFor(() => expect(exportRoot?.inert).toBe(false));
+  });
+
   test('offers PDF export when the title bar is hidden', async () => {
     mockShowTitleBar = false;
     const { getByRole, queryByRole } = await act(async () => render(<StepRenderer />));
@@ -566,12 +645,31 @@ describe('StepRenderer', () => {
 
     getByRole('button', { name: 'Export PDF' }).click();
 
-    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
-    expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
+    await waitFor(() => expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
       title: 'PDF export unavailable',
       message: 'Pages containing external websites cannot currently be exported to PDF.',
       color: 'red',
-    });
+    }));
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+  });
+
+  test('asks the user to reload when the PDF export code cannot be downloaded, then allows retrying', async () => {
+    pdfExportMocks.loadFailure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    const { getByRole } = await act(async () => render(<StepRenderer />));
+    const exportButton = getByRole('button', { name: 'Export PDF' });
+
+    exportButton.click();
+
+    await waitFor(() => expect(pdfExportMocks.showNotification).toHaveBeenCalledWith({
+      title: 'PDF export failed',
+      message: 'PDF export could not be downloaded. Reload the page and try again.',
+      color: 'red',
+    }));
+    expect(pdfExportMocks.saveElement).not.toHaveBeenCalled();
+
+    pdfExportMocks.loadFailure = null;
+    exportButton.click();
+    await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledOnce());
   });
 
   test('reports a PDF generation failure and allows retrying', async () => {

@@ -8,6 +8,7 @@ import {
 } from 'vitest';
 import { useSearchParams, useNavigate } from 'react-router';
 import { View } from 'react-vega';
+import { usePlyr } from 'plyr-react';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import type {
   ImageComponent,
@@ -32,6 +33,7 @@ import { useStoreDispatch, useStoreSelector } from '../../store/store';
 import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { useRecordingConfig } from '../../store/hooks/useRecordingConfig';
+import { RecordingContext } from '../../store/hooks/useRecording';
 import { makeStoredAnswer, makeStorageEngine } from '../../tests/utils';
 import * as templateHelpers from '../../utils/handlebars';
 
@@ -515,6 +517,67 @@ describe('VideoController', () => {
     };
     render(<VideoController currentConfig={forceConfig} />);
     await waitFor(() => expect(mockDispatch).toHaveBeenCalled());
+  });
+
+  const providerPaths = [
+    ['html5', '/test.mp4'],
+    ['youtube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['vimeo', 'https://vimeo.com/863362136'],
+  ];
+  test.each(providerPaths)('pauses %s during microphone recovery and waits for playback before accepting completion', async (provider, path) => {
+    type PlayerEventHandler = () => void;
+    const handlers = new Map<string, PlayerEventHandler>();
+    const player = {
+      provider,
+      media: { readyState: 2 },
+      pause: vi.fn(),
+      play: vi.fn(),
+      currentTime: 12,
+      on: (event: string, listener: PlayerEventHandler) => handlers.set(event, listener),
+      off: (event: string) => handlers.delete(event),
+    };
+    const originalMock = vi.mocked(usePlyr).getMockImplementation()!;
+    vi.mocked(usePlyr).mockImplementation((ref) => {
+      Object.assign(ref!, { current: { plyr: player } });
+      return { current: null };
+    });
+    try {
+      if (provider === 'html5') vi.mocked(getStaticAssetByPath).mockResolvedValueOnce('video-data');
+      const config: VideoComponent = {
+        type: 'video', path, forceCompletion: true, response: [],
+      };
+      const trial = (isMicrophoneBlocked: boolean) => (
+        <RecordingContext.Provider value={{ isMicrophoneBlocked } as React.ContextType<typeof RecordingContext>}>
+          <VideoController currentConfig={config} />
+        </RecordingContext.Provider>
+      );
+      const { container, rerender } = render(trial(false));
+      await waitFor(() => expect(handlers.has('ended')).toBe(true));
+      const video = container.querySelector('video, [data-plyr-provider]');
+      const ended = () => {
+        if (video instanceof HTMLVideoElement) fireEvent.ended(video);
+        else act(() => { handlers.get('ended')!(); });
+      };
+
+      rerender(trial(true));
+      expect(player.pause).toHaveBeenCalled();
+      expect(player.currentTime).toBe(12);
+      ended();
+      expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: false }));
+
+      rerender(trial(false));
+      expect(container.querySelector('video, [data-plyr-provider]')).toBe(video);
+      expect(player.play).not.toHaveBeenCalled();
+      ended();
+      expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: false }));
+
+      if (video instanceof HTMLVideoElement) fireEvent.play(video);
+      else act(() => { handlers.get('play')!(); });
+      ended();
+      expect(mockStoreActions.updateResponseBlockValidation).toHaveBeenLastCalledWith(expect.objectContaining({ status: true }));
+    } finally {
+      vi.mocked(usePlyr).mockImplementation(originalMock);
+    }
   });
 
   test('clears force-completion validation when a video fails to load', async () => {

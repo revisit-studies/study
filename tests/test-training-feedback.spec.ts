@@ -1,4 +1,3 @@
-/* eslint-disable no-await-in-loop */
 import { test, expect, Page } from '@playwright/test';
 import { nextClick, openStudyFromLanding, resetClientStudyState } from './utils';
 

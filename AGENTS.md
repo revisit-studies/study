@@ -65,7 +65,10 @@ Sequence
 The sequence logic is a crucial part of the ReVISit platform, as it defines the flow of tasks and interactions for participants in a study. A participant's sequence is essentially flattened into a list and navigated through by index. The only exception to this is the dynamic blocks, which function as a nested sequence. The nested sequence has its own index and can be navigated through independently of the main sequence.
 
 DO NOT
-- DO NOT add import('...') statements inside src code and test logic. Import at the top of the file only, even for types.
+- DO NOT add import('...') statements inside src code and test logic, except for the scoped exception below. Import at the top of the file only, even for types.
+  - Why: optional libraries can be excluded from a study template. A static import of a module that isn't installed fails the build, but a dynamic `import()` of it only crashes at runtime, in front of a participant. The rule keeps optional libraries from being imported by accident.
+  - Exception: `import()` is allowed only to defer a module that is part of the core application, always installed, and not needed for a participant's first page load. Keep these calls in `src/utils/deferredModules.ts` (utility modules) and `src/components/deferredComponents.ts` (`React.lazy` components), and render lazy components inside a `DeferredBoundary`, which shows a loading state and a reload prompt if the chunk fails to download. The current boundaries are: the analysis routes (`StudyAnalysisTabs`), the replay footer and audio analysis (`AnalysisFooter`), `VegaController`, `VideoController`, PDF export (`src/utils/pdfExport.ts`), zip downloads (`jszip`) and YAML config parsing (`yaml`).
+  - Still banned: `import()` of optional or template-excluded libraries (including anything under `public/libraries/` or study code), and `import()` in tests (use `vi.mock` and `importOriginal`). Type imports always stay at the top of the file.
 - DO NOT add new libraries without approval.
 
 ## Codex PR review

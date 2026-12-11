@@ -35,6 +35,7 @@ import { studyComponentToIndividualComponent } from '../../utils/handleComponent
 import { parseConditionParam } from '../../utils/handleConditionLogic';
 import { getAnswerIdentifier, getParticipantQualitativeCodes } from './qualitativeCodes';
 import type { DownloadedQualitativeCodes } from './qualitativeCodes';
+import { ensureStudyConfigModules } from '../../utils/studyModules';
 
 const OPTIONAL_COMMON_PROPS = [
   'globalStoreBefore',
@@ -325,6 +326,9 @@ export async function getTableData(
 
   const allConfigHashes = [...new Set(data.map((part) => part.participantConfigHash))];
   const allConfigs = await storageEngine.getAllConfigsFromHash(allConfigHashes, studyId);
+  // Scoring answers needs the scorers each participant's config names. Without
+  // them, scores would be missing or wrong, so a failed download stops the table.
+  await ensureStudyConfigModules(Object.values(allConfigs), { requireDynamicFunctions: false });
   const participantsMissingConfig = data.filter((participant) => !hasStoredStudyConfig(allConfigs[participant.participantConfigHash]));
 
   const transcripts: Record<string, string | null> = {};

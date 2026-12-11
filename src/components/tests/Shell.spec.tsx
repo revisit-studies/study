@@ -21,6 +21,7 @@ import { parseStudyConfig } from '../../parser/parser';
 import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityError } from '../../storage/engines/types';
 import { useStudyColorMode } from '../AppThemeProvider';
 import type { ParticipantMetadata } from '../../store/types';
+import { StudyModuleLoadError } from '../../utils/studyModules';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -61,6 +62,12 @@ vi.mock('../../storage/storageEngineHooks', () => ({
 vi.mock('../AppThemeProvider', () => ({
   useStudyColorMode: vi.fn(),
   useAppColorMode: () => ({ colorMode: localStorage.getItem('revisit-user-color-mode') ?? 'light' }),
+}));
+
+const studyModuleMocks = vi.hoisted(() => ({ ensure: vi.fn(async () => undefined) }));
+vi.mock('../../utils/studyModules', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  ensureStudyConfigModules: studyModuleMocks.ensure,
 }));
 
 vi.mock('../../utils/handleRandomSequences', () => ({
@@ -206,6 +213,7 @@ function setupThemeSession(colorMode: StudyConfig['uiConfig']['colorMode'], save
     })),
     getAllConfigsFromHash: vi.fn().mockResolvedValue({ abc123: config }),
     getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+    isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
     peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn().mockReturnValue(true),
@@ -221,6 +229,7 @@ function makeStartupEngine() {
     getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true }),
     initializeParticipantSession: vi.fn().mockResolvedValue({ ...baseSession, metadata: { ip: '' } }),
     getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+    isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
     updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
     peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn().mockReturnValue(true),
@@ -287,7 +296,8 @@ describe('Shell', () => {
     await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ colorMode: expectedMode, ip: '1.2.3.4' }),
     ));
-    expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: expectedMode }), undefined, expect.objectContaining({ sequenceArray: ['seq1'] }));
+    expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: expectedMode }), undefined, expect.objectContaining({ sequenceArray: expect.any(Promise) }));
+    await expect(mockStorageEngine!.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['seq1']);
     mockSystemColorMode = 'light';
     view.rerender(<Shell globalConfig={globalConfig} />);
     expect(useStudyColorMode).toHaveBeenLastCalledWith(expectedMode);
@@ -302,7 +312,7 @@ describe('Shell', () => {
 
     const view = render(<Shell globalConfig={globalConfig} />);
 
-    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: systemMode }), undefined, expect.objectContaining({ sequenceArray: ['seq1'] })));
+    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.objectContaining({ colorMode: systemMode }), undefined, expect.objectContaining({ sequenceArray: expect.any(Promise) })));
     await waitFor(() => expect(useStudyColorMode).toHaveBeenLastCalledWith(systemMode));
     expect(localStorage.getItem('revisit-user-color-mode')).toBe(appPreference);
     mockSystemColorMode = appPreference;
@@ -317,8 +327,95 @@ describe('Shell', () => {
     setupThemeSession('userPreference', { ...baseSession.metadata, colorMode: 'dark' });
     render(<Shell globalConfig={globalConfig} />);
     await waitFor(() => expect(useStudyColorMode).toHaveBeenLastCalledWith('dark'));
-    if (isReplay) expect(fetch).not.toHaveBeenCalled();
+    if (isReplay) {
+      expect(fetch).not.toHaveBeenCalled();
+    } else {
+      // A resume with no recorded load time and no new IP does not rewrite the participant record.
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
     expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
+  });
+
+  test('records the phases of a new participant\'s load with the IP in one metadata write', async () => {
+    setupThemeSession('light');
+    mockStorageEngine!.isNewlyCreatedParticipant.mockReturnValue(true);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ip: '1.2.3.4' }))));
+    render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalled());
+    expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledTimes(1);
+    const [metadata] = mockStorageEngine!.updateParticipantMetadata.mock.calls[0];
+    expect(metadata.ip).toBe('1.2.3.4');
+    const timing = metadata.loadTiming;
+    expect(timing).toMatchObject({ attempt: 0 });
+    // Saving the config and loading the sequence array run in parallel, so only
+    // the sequential phases have a fixed order.
+    const phases = [timing.configLoadedMs, timing.storageReadyMs, timing.studyDatabaseReadyMs, timing.participantJoinedMs, timing.readyMs];
+    [...phases, timing.configSavedMs, timing.sequenceArrayLoadedMs].forEach((phase) => expect(phase).toEqual(expect.any(Number)));
+    expect(phases).toEqual([...phases].sort((left, right) => left - right));
+    [timing.configSavedMs, timing.sequenceArrayLoadedMs].forEach((phase) => {
+      expect(phase).toBeGreaterThanOrEqual(timing.studyDatabaseReadyMs);
+      expect(phase).toBeLessThanOrEqual(timing.participantJoinedMs);
+    });
+  });
+
+  test.each([
+    ['the same IP', '1.2.3.4', undefined],
+    ['no IP', '', undefined],
+    ['a new IP', '5.6.7.8', '5.6.7.8'],
+  ])('a returning participant\'s load with %s keeps the first load\'s timing and writes only a new IP', async (_label, fetchedIp, writtenIp) => {
+    const firstLoad = { ...baseSession.metadata, ip: '1.2.3.4', loadTiming: { recordedAt: 1, readyMs: 900 } } as unknown as ParticipantMetadata;
+    setupThemeSession('light', firstLoad);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ip: fetchedIp }))));
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    if (writtenIp) {
+      await waitFor(() => expect(mockStorageEngine!.updateParticipantMetadata).toHaveBeenCalledWith({ ...firstLoad, ip: writtenIp }));
+    } else {
+      // Each write replaces the whole participant record, so skip it when nothing changed.
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
+    }
+  });
+
+  test('a returning participant does not wait for the sequence array', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    // Never resolves: only reserving a new slot needs it.
+    engine.getOrCreateSequenceArray.mockReturnValue(new Promise(() => {}));
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.initializeParticipantSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ sequenceArray: expect.any(Promise) }),
+    );
+  });
+
+  test('a failed sequence array download does not stop a returning participant', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.getOrCreateSequenceArray.mockRejectedValue(new Error('storage unavailable'));
+    mockStorageEngine = engine;
+    const { queryByTestId, getByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.initializeParticipantSession).toHaveBeenCalled();
+    expect(getByTestId('study-interface').getAttribute('aria-busy')).toBe('false');
+  });
+
+  test('still checks completion for a participant created during this startup', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.isNewlyCreatedParticipant.mockReturnValue(true);
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    // Another tab can resume and finish the session before this check runs.
+    expect(engine.getParticipantCompletionStatus).toHaveBeenCalledWith(baseSession.participantId);
   });
 
   test.each([false, true])('keeps the initial dark preference during startup recovery (disconnected=%s)', async (disconnected) => {
@@ -523,6 +620,7 @@ describe('Shell', () => {
       }),
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn(() => pendingCompletion),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -647,6 +745,7 @@ describe('Shell', () => {
       getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true }),
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -669,9 +768,10 @@ describe('Shell', () => {
           dataSharingEnabled: false,
           dataCollectionEnabled: true,
         },
-        sequenceArray: ['seq1'],
+        sequenceArray: expect.any(Promise),
       },
     );
+    await expect(mockStorageEngine.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['seq1']);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull(), { timeout: 3000 });
     expect(getByTestId('study-interface').getAttribute('aria-busy')).toBe('false');
@@ -737,6 +837,67 @@ describe('Shell', () => {
     await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
     expect(engine.updateParticipantSearchParams).not.toHaveBeenCalled();
     expect(engine.updateStudyCondition).not.toHaveBeenCalled();
+  });
+
+  test('waits for the study code a participant needs before building the study', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    studyModuleMocks.ensure.mockClear();
+    const engine = makeStartupEngine();
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(studyModuleMocks.ensure).toHaveBeenCalledTimes(1);
+    expect(studyModuleMocks.ensure.mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(studyStoreCreator).mock.invocationCallOrder.at(-1)!);
+  });
+
+  test('shows a startup error instead of a blank study when study code cannot be downloaded', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('VITE_STORAGE_ENGINE', 'firebase');
+    try {
+      vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+      studyModuleMocks.ensure.mockRejectedValueOnce(new StudyModuleLoadError(['my-study/assets/Chart.tsx']));
+      mockStorageEngine = makeStartupEngine();
+      const { findByRole } = render(<Shell globalConfig={globalConfig} />);
+      expect((await findByRole('alert')).textContent).toBe('startup fallback');
+    } finally {
+      consoleSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('starts the config save, sequence and settings reads together', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    let finishSave!: (activated: boolean) => void;
+    engine.saveConfig.mockImplementation(() => new Promise<boolean>((resolve) => { finishSave = resolve; }));
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(engine.saveConfig).toHaveBeenCalled());
+    expect(engine.getOrCreateSequenceArray).toHaveBeenCalled();
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+    await act(async () => finishSave(false));
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    // Settings read alongside an unchanged config are current.
+    expect(engine.getModes).toHaveBeenCalledTimes(1);
+  });
+
+  test('re-reads settings after activating a changed config', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    const engine = makeStartupEngine();
+    engine.saveConfig.mockResolvedValue(true);
+    engine.getModes
+      .mockResolvedValueOnce({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'stale',
+      })
+      .mockResolvedValue({
+        developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true, stage: 'activated',
+      });
+    mockStorageEngine = engine;
+    const { queryByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(queryByTestId('study-loading-barrier')).toBeNull());
+    expect(engine.getModes).toHaveBeenCalledTimes(2);
+    expect(engine.initializeParticipantSession.mock.calls[0][4]).toMatchObject({ modesDocument: { stage: 'activated' } });
   });
 
   test('does not start metadata work when completion resolves after unmount', async () => {
@@ -805,6 +966,7 @@ describe('Shell', () => {
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -829,6 +991,7 @@ describe('Shell', () => {
       getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true }),
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -852,6 +1015,7 @@ describe('Shell', () => {
       getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true }),
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -859,7 +1023,8 @@ describe('Shell', () => {
     };
 
     render(<Shell globalConfig={globalConfig} />);
-    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: ['saved-order'] }));
+    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: expect.any(Promise) }));
+    await expect(mockStorageEngine!.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['saved-order']);
     expect(mockStorageEngine!.getOrCreateSequenceArray).toHaveBeenCalledWith(expect.any(String), expect.any(Function));
   });
 
@@ -925,6 +1090,7 @@ describe('Shell', () => {
       updateParticipantSearchParams: vi.fn().mockResolvedValue(undefined),
       updateStudyCondition: vi.fn().mockResolvedValue(undefined),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -948,6 +1114,7 @@ describe('Shell', () => {
         participantConfigHash: 'differentHash', // differs from hash() mock ('abc123')
       }),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({ differentHash: mockActiveConfig }),
       isConnected: vi.fn().mockReturnValue(true),
@@ -968,6 +1135,7 @@ describe('Shell', () => {
       getEngine: vi.fn().mockReturnValue('firebase'),
       getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: true, dataCollectionEnabled: true }),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
+      isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     };
 

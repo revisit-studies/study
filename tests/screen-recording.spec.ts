@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
-  advanceStudyStep, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
+  advanceStudyStep, disableDevelopmentMode, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
 } from './utils';
 
 const studyId = 'demo-entire-screen-recording';
@@ -36,16 +36,6 @@ test.beforeEach(async ({ page }) => {
     };
   });
 });
-
-async function disableDevelopmentMode(page: Page, id: string) {
-  await page.goto(`/analysis/stats/${id}/manage`);
-  const developmentMode = page.getByLabel('Development Mode', { exact: true });
-  await expect(developmentMode).toBeChecked();
-  await page.locator(`label[for="${await developmentMode.getAttribute('id')}"]`).click();
-  await expect(developmentMode).not.toBeChecked();
-  await page.reload();
-  await expect(developmentMode).not.toBeChecked();
-}
 
 test('rejects a window share, blocks on reload, and preserves an interrupted recording', async ({ page }) => {
   await disableDevelopmentMode(page, studyId);

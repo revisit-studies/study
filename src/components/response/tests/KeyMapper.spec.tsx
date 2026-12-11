@@ -5,6 +5,7 @@ import {
 import React from 'react';
 import { MantineProvider, Radio } from '@mantine/core';
 import { KeyMapper } from '../KeyMapper';
+import { RecordingContext } from '../../../store/hooks/useRecording';
 import type { ParsedStringOption } from '../../../parser/types';
 
 describe('KeyMapper Component', () => {
@@ -182,6 +183,29 @@ describe('KeyMapper Component', () => {
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
     expect(onSelectMock).not.toHaveBeenCalled();
     expect(onArrowNavigation).not.toHaveBeenCalled();
+  });
+
+  test('ignores mapped keys and arrow navigation during microphone recovery, then resumes', () => {
+    const onSelect = vi.fn();
+    const onArrowNavigation = vi.fn();
+    const trial = (isMicrophoneBlocked: boolean) => (
+      <RecordingContext.Provider value={{ isMicrophoneBlocked } as React.ContextType<typeof RecordingContext>}>
+        <KeyMapper options={sampleOptions} onSelect={onSelect} onArrowNavigation={onArrowNavigation} />
+      </RecordingContext.Provider>
+    );
+    const { rerender } = render(trial(false));
+    rerender(trial(true));
+
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onArrowNavigation).not.toHaveBeenCalled();
+
+    rerender(trial(false));
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('a', 'keyboard');
+    expect(onArrowNavigation).toHaveBeenCalledTimes(1);
   });
 
   test('ignores keypresses from text-entry controls and native Enter targets', () => {
