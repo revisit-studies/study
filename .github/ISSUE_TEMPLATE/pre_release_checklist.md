@@ -31,7 +31,7 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `demo-html-trrack`
 - [ ] `demo-svelte-trrack`
 - [ ] `demo-react-trrack`
-- [ ] `demo-recording`
+- [ ] `demo-screen-recording`
 - [ ] `demo-image`
 - [ ] `demo-vega`
 - [ ] `demo-video`
@@ -108,8 +108,8 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
   - [ ] Add participant tags
   - [ ] Navigate to the next and previous participant tasks
   - [ ] Add task tags
-  - [ ] Load transcripts (e.g. `demo-recording`)
-  - [ ] Download audio/screen recordings (e.g. `demo-recording`)
+  - [ ] Load transcripts (e.g. `demo-screen-recording`)
+  - [ ] Download audio/screen recordings (e.g. `demo-screen-recording`)
   - [ ] Reject / Undo reject participant works correctly
 - [ ] Trial Stats
   - [ ] Filter works correctly
@@ -124,8 +124,8 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
   - [ ] Add participant tags
   - [ ] Navigate to the next and previous participant tasks
   - [ ] Add task tags
-  - [ ] Load transcripts (e.g. `demo-recording`)
-  - [ ] Download audio/screen recordings (e.g. `demo-recording`)
+  - [ ] Load transcripts (e.g. `demo-screen-recording`)
+  - [ ] Download audio/screen recordings (e.g. `demo-screen-recording`)
   - [ ] Reject / Undo reject participant works correctly
 - [ ] Live Monitor
   - [ ] Filter works correctly

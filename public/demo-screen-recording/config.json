@@ -15,7 +15,7 @@
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
-    "helpTextPath": "demo-recording/assets/introduction.md",
+    "helpTextPath": "demo-screen-recording/assets/introduction.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
@@ -32,7 +32,7 @@
   "components": {
     "introduction": {
       "type": "markdown",
-      "path": "demo-recording/assets/introduction.md",
+      "path": "demo-screen-recording/assets/introduction.md",
       "response": []
     },
     "external_website_audio": {
@@ -63,7 +63,7 @@
       "description": "Question that asks users to count the number of bars that have a value greater than 1.",
       "instruction": "How many bars have a value greater than 1? (Audio, screen, and webcam recording are enabled on this page)",
       "recordWebcam": true,
-      "path": "demo-recording/assets/bar-chart.html",
+      "path": "demo-screen-recording/assets/bar-chart.html",
       "response": [
         {
           "id": "html-response",
