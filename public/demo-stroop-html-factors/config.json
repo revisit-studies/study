@@ -41,6 +41,45 @@
         "color",
         "congruence"
       ]
+    },
+    "stroopCombinationCongruent": {
+      "action": "zip",
+      "factors": [
+        "color",
+        "color"
+      ],
+      "as": [
+        "word",
+        "inkColor"
+      ]
+    },
+    "stroopCombinationIncongruent": {
+      "action": "remove",
+      "factor": {
+        "action": "cross",
+        "factors": [
+          "color",
+          "color"
+        ],
+        "as": [
+          "word",
+          "inkColor"
+        ]
+      },
+      "items": {
+        "action": "zip",
+        "factors": [
+          "color",
+          "color"
+        ]
+      }
+    },
+    "stroopConditionsAlt": {
+      "action": "concat",
+      "factors": [
+        "stroopCombinationCongruent",
+        "stroopCombinationIncongruent"
+      ]
     }
   },
   "baseComponents": {
@@ -57,6 +96,7 @@
           "prompt": "Report the word's ink color, not the color named by the word. Use the buttons or the corresponding number key.",
           "secondaryText": "Keyboard shortcuts: 1-5",
           "type": "buttons",
+          "path": "demo-stroop-html-factors/assets/stroopScore.ts",
           "options": [
             {
               "label": "RED",
