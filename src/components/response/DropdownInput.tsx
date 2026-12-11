@@ -3,7 +3,7 @@ import { DropdownResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
 import { InputLabel } from './InputLabel';
 import { OptionLabel, useOptionTextTemplate } from './OptionLabel';
-import { getDropdownOptions } from '../../utils/dropdownOptions';
+import { getDropdownOptions, isMultiselectDropdown } from '../../utils/dropdownOptions';
 
 export function DropdownInput({
   response,
@@ -34,7 +34,7 @@ export function DropdownInput({
   const optionsAsStringOptions = rawOptions.map((option) => ({ ...option, label: template(option.label, true) }));
   const resolvedPlaceholder = placeholder ?? (response.options === 'countries' ? 'Select a country' : undefined);
   const countryPreset = response.options === 'countries';
-  const isMultiselect = (response.minSelections && response.minSelections >= 1) || (response.maxSelections && response.maxSelections > 1);
+  const isMultiselect = isMultiselectDropdown(response);
   const renderOption = ({ option }: { option: { value: string; label: string; infoText?: string } }) => {
     const rawOption = optionsByValue.get(option.value);
     return <OptionLabel label={rawOption?.label ?? option.label} infoText={rawOption?.infoText ?? option.infoText} />;

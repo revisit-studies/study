@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { DropdownResponse } from '../../parser/types';
-import { getDropdownOptions } from '../dropdownOptions';
+import { getDropdownOptions, isMultiselectDropdown } from '../dropdownOptions';
 
 describe('getDropdownOptions', () => {
   test('parses configured options', () => {
@@ -38,5 +38,17 @@ describe('getDropdownOptions', () => {
     } as DropdownResponse;
 
     expect(getDropdownOptions(response)).toEqual([]);
+  });
+});
+
+describe('isMultiselectDropdown', () => {
+  test.each([
+    [{}, false],
+    [{ maxSelections: 1 }, false],
+    [{ minSelections: 0 }, false],
+    [{ minSelections: 1 }, true],
+    [{ maxSelections: 2 }, true],
+  ])('classifies %o', (selections, expected) => {
+    expect(isMultiselectDropdown(selections)).toBe(expected);
   });
 });

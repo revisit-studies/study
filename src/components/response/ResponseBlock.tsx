@@ -46,9 +46,10 @@ import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
   getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
-  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
+  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses, isResponseDontKnowSelected,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
+import { isMultiselectDropdown } from '../../utils/dropdownOptions';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
 import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
@@ -909,6 +910,16 @@ export function ResponseBlock({
       return [response.id, hiddenAlert];
     }
     const responseFeedback = config.correctAnswer?.find((answer) => answer.id === response.id)?.feedback;
+    // Grading ignores a value retained behind "I don't know", so its option feedback must too.
+    const checkedValue = checkedAnswerValues && !isResponseDontKnowSelected(response, checkedAnswerValues)
+      ? checkedAnswerValues[response.id]
+      : undefined;
+    const valueFeedback = (response.type === 'radio' || response.type === 'buttons' || response.type === 'likert' || (response.type === 'dropdown' && !isMultiselectDropdown(response)))
+      && (typeof checkedValue === 'string' || typeof checkedValue === 'number')
+      && responseFeedback?.incorrectTextByValue
+      && Object.hasOwn(responseFeedback.incorrectTextByValue, String(checkedValue))
+      ? responseFeedback.incorrectTextByValue[String(checkedValue)]
+      : undefined;
     const responseStatus = responseStatuses[response.id];
     const formatMessage = (text: string) => formatTrainingFeedback(text, attemptsUsed, trainingAttempts);
     if (responseStatus === 'correct') {
@@ -930,7 +941,8 @@ export function ResponseBlock({
     }
     const exhausted = trainingAttempts >= 0 && attemptsUsed >= trainingAttempts;
     const isPartiallyCorrect = responseStatus === 'partially correct';
-    message = formatMessage(getTrainingFeedbackText(exhausted ? responseFeedback?.exhaustedText ?? responseFeedback?.incorrectText : responseFeedback?.incorrectText, attemptsUsed) ?? message);
+    const incorrectText = (exhausted ? responseFeedback?.exhaustedText : undefined) ?? valueFeedback ?? responseFeedback?.incorrectText;
+    message = formatMessage(getTrainingFeedbackText(incorrectText, attemptsUsed) ?? message);
     if (isPartiallyCorrect) message = `Your answer is partially correct. ${message}`;
     const hint = exhausted ? undefined : getTrainingFeedbackText(responseFeedback?.hints, attemptsUsed);
     if (partialScore !== undefined && partialScore >= 0 && partialScore <= 1) {
@@ -939,7 +951,7 @@ export function ResponseBlock({
     return [response.id, {
       visible: true, title: isPartiallyCorrect ? 'Partially Correct' : 'Incorrect Answer', message, color: isPartiallyCorrect ? 'orange' : 'red', retryAllowed: !exhausted, showHelpTextLink: responseFeedback === undefined && getHelpTextPath(config, studyConfig) !== undefined, fitHeight: responseFeedback !== undefined, hint: hint === undefined ? undefined : formatMessage(hint),
     }];
-  })), [allResponsesWithDefaults, allowFailedTraining, attemptsUsed, checkAnswerResponses, checkAnswerScores, config, hasCorrectAnswerFeedback, responseStatuses, studyConfig, trainingAttempts]);
+  })), [allResponsesWithDefaults, allowFailedTraining, attemptsUsed, checkAnswerResponses, checkAnswerScores, checkedAnswerValues, config, hasCorrectAnswerFeedback, responseStatuses, studyConfig, trainingAttempts]);
   const checkAnswerProvideFeedback = useCallback(() => {
     if (hasStimulusIssue) {
       revealStimulusErrors();
