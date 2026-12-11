@@ -3099,7 +3099,10 @@ describe('custom training feedback', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
   });
 
-  test('uses exhausted feedback before an option-specific message', async () => {
+  test.each([
+    ['shows exhaustedText instead of the option-specific message', 'No more attempts.', 'No more attempts.', 'That choice is wrong.'],
+    ['shows the option-specific message when exhaustedText is absent', undefined, 'That choice is wrong.', 'Try again.'],
+  ])('on the final attempt, %s', async (_, exhaustedText, shownMessage, hiddenMessage) => {
     const optionConfig: IndividualComponent = {
       type: 'questionnaire',
       provideFeedback: true,
@@ -3111,7 +3114,8 @@ describe('custom training feedback', () => {
         id: 'q1',
         answer: 'right',
         feedback: {
-          exhaustedText: 'No more attempts.',
+          incorrectText: 'Try again.',
+          exhaustedText,
           incorrectTextByValue: { wrong: 'That choice is wrong.' },
         },
       }],
@@ -3126,8 +3130,9 @@ describe('custom training feedback', () => {
       },
     });
     const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
-    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain('No more attempts.');
-    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).not.toContain('That choice is wrong.');
+    const alertText = container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+    expect(alertText).toContain(shownMessage);
+    expect(alertText).not.toContain(hiddenMessage);
   });
 
   test('clears hints when the answer is correct', async () => {

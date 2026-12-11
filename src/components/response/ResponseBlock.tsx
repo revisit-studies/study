@@ -938,9 +938,7 @@ export function ResponseBlock({
     }
     const exhausted = trainingAttempts >= 0 && attemptsUsed >= trainingAttempts;
     const isPartiallyCorrect = responseStatus === 'partially correct';
-    const incorrectText = exhausted
-      ? responseFeedback?.exhaustedText ?? valueFeedback ?? responseFeedback?.incorrectText
-      : valueFeedback ?? responseFeedback?.incorrectText;
+    const incorrectText = (exhausted ? responseFeedback?.exhaustedText : undefined) ?? valueFeedback ?? responseFeedback?.incorrectText;
     message = formatMessage(getTrainingFeedbackText(incorrectText, attemptsUsed) ?? message);
     if (isPartiallyCorrect) message = `Your answer is partially correct. ${message}`;
     const hint = exhausted ? undefined : getTrainingFeedbackText(responseFeedback?.hints, attemptsUsed);
