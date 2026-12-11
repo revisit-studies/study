@@ -39,8 +39,8 @@ const targets = (output: string) => output.split('\n')
 
 describe('Firebase cleanup planning', () => {
   it('discovers the same collections, snapshots and storage prefixes in both modes', () => {
-    const dryRun = run();
-    const execute = run('--execute', 'confirm_destructive_run() { :; }');
+    const dryRun = run('--include-snapshots');
+    const execute = run('--include-snapshots --execute', 'confirm_destructive_run() { :; }');
     expect(dryRun.status, dryRun.stderr).toBe(0);
     expect(execute.status, execute.stderr).toBe(0);
     expect(targets(dryRun.stdout)).toEqual(targets(execute.stdout));
@@ -61,8 +61,8 @@ describe('Firebase cleanup planning', () => {
     expect(dryRun.stdout).not.toContain('[run]');
   });
 
-  it('excludes discovered snapshots with --no-snapshots', () => {
-    const result = run('--no-snapshots');
+  it('excludes discovered snapshots by default', () => {
+    const result = run();
     expect(result.status, result.stderr).toBe(0);
     expect(targets(result.stdout)).toEqual([
       '[start] firestore _revisit',

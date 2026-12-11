@@ -15,7 +15,7 @@ STORAGE_BACKEND="${STORAGE_BACKEND:-gcloud}"
 S3_ENDPOINT_URL="${S3_ENDPOINT_URL:-}"
 JOBS="${CLEAR_OUT_FIREBASE_JOBS:-4}"
 DRY_RUN=1
-INCLUDE_SNAPSHOTS=1
+INCLUDE_SNAPSHOTS=0
 DISCOVER_FIRESTORE=1
 DISCOVER_STORAGE=1
 STUDY_FILTER_SET=0
@@ -56,7 +56,7 @@ Options:
   --no-discover-firestore   Only delete derived and explicitly supplied Firestore collection names.
   --discover-storage        Discover matching top-level storage prefixes in both modes. Default.
   --no-discover-storage     Only delete derived storage prefixes.
-  --no-snapshots             Skip snapshot Firestore collection and storage prefix cleanup.
+  --include-snapshots        Also delete snapshot Firestore collections and storage prefixes.
   --storage-backend BACKEND  gcloud, aws, or none. Default: gcloud
   --s3-endpoint-url URL      Endpoint URL for --storage-backend aws.
   --jobs N                   Maximum parallel deletes per phase. Default: 4.
@@ -275,8 +275,8 @@ parse_args() {
         DISCOVER_STORAGE=0
         shift
         ;;
-      --no-snapshots)
-        INCLUDE_SNAPSHOTS=0
+      --include-snapshots)
+        INCLUDE_SNAPSHOTS=1
         shift
         ;;
       --storage-backend)
