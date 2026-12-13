@@ -5,4 +5,4 @@ This is an example study to show how to embed HTML elements into the study page.
  * [bar-chart.html](https://github.com/revisit-studies/study/blob/main/public/demo-html/assets/bar-chart.html)
 
 ## Relevant documentation:
- * [Designing HTML Stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/)
+ * [HTML](https://revisit.dev/docs/designing-studies/components/html/)

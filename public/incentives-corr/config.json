@@ -7,7 +7,7 @@
       "NAME"
     ],
     "date": "2026-02-08",
-    "description": "A factors-based correlation judgement study with a 2×2 between-subjects design (incentive × chart type) and 65 test trials that cross base correlations with correlation differences, shown in Latin-square order. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
+    "description": "A factors-based correlation judgement study with a 2×2 between-subjects design (incentive × chart type) and 65 test trials that cross base correlations with correlation differences, shown in Latin-square order. Learn more about [factors](https://revisit.dev/docs/designing-studies/sequences/factors/) in the docs.",
     "organizations": [
       "INSTITUTION"
     ],
