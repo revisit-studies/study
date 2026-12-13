@@ -96,7 +96,6 @@ vi.mock('../../utils/encryptDecryptIndex', () => ({
 
 vi.mock('../../storage/engines/utils/storageEngineHelpers', () => ({
   hash: vi.fn(() => 'abc123'),
-  hashConfig: vi.fn(() => Promise.resolve('abc123')),
 }));
 
 vi.mock('../../utils/getStaticAsset', () => ({

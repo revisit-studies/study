@@ -930,11 +930,10 @@ export function ResponseBlock({
     if (responseStatus === 'correct' || responseStatus === 'almost correct') {
       if (responseStatus === 'almost correct') {
         const preferredAnswer = config.correctAnswer?.find((answer) => answer.id === response.id)?.answer;
-        const formattedAnswer = typeof preferredAnswer === 'object' ? JSON.stringify(preferredAnswer) : String(preferredAnswer);
         return [response.id, {
           visible: true,
           title: 'Almost Correct',
-          message: `You have answered the question almost correctly. The correct answer is ${formattedAnswer}, but your response is within an acceptable margin of error.`,
+          message: `You have answered the question almost correctly. The correct answer is ${preferredAnswer}, but your response is within an acceptable margin of error.`,
           color: 'lime',
           retryAllowed: false,
           showHelpTextLink: false,

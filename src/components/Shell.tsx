@@ -46,7 +46,7 @@ import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { encryptIndex } from '../utils/encryptDecryptIndex';
 import { parseStudyConfig } from '../parser/parser';
-import { hashConfig } from '../storage/engines/utils/storageEngineHelpers';
+import { hash } from '../storage/engines/utils/storageEngineHelpers';
 import {
   StageCapacityExceededError,
   StageNoAvailableConditionsError,
@@ -611,7 +611,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         if (!isCurrentStartup()) return;
         const studyDatabaseReadyMs = markLoadPhase('study-database-ready');
 
-        const activeHash = await hashConfig(activeConfig);
+        const activeHash = await hash(JSON.stringify(activeConfig));
 
         // These reads are independent, so start them together instead of paying
         // one network round trip each. Each records when it finished.
@@ -726,12 +726,14 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           && !Object.values(participantSession.answers).some((answer) => answer.endTime > 0));
         // Resolve participant-global templates only after loading the participant's persisted
         // sequence, while keeping the canonical config used for hashing unchanged.
+        // A stored config was valid under the answer rules in place when it was
+        // saved, so don't hold a returning participant to today's rules.
         const runtimeConfig = isArchivedConfig
           ? materializeParticipantConfig(
             participantConfig,
             filteredParticipantSequence.parameters || {},
             filteredParticipantSequence,
-            true,
+            false,
           )
           : prevalidatedRuntimeConfig ?? materializeParticipantConfig(
             participantConfig,

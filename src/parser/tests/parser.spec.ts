@@ -3781,18 +3781,12 @@ describe('standalone correct-answer acceptance rules', () => {
   test.each([
     { answer: 0 },
     { acceptableAnswers: [-3, 0, 3] },
-    { lowestCorrect: -1, highestCorrect: 1 },
-    { lowestCorrect: 0 },
-    { highestCorrect: 0 },
     { answer: 0, acceptableLow: -1, acceptableHigh: 1 },
     { acceptableLow: -1, acceptableHigh: 1 },
-    { answer: 0, lowestCorrect: 7, highestCorrect: 10 },
-    { answer: 0, lowestCorrect: 7 },
-    { answer: 18, highestCorrect: 15 },
+    { acceptableLow: 0 },
+    { acceptableHigh: 0 },
     { answer: 23, acceptableLow: 23, acceptableHigh: 25 },
     { answer: 25, acceptableLow: 23, acceptableHigh: 25 },
-    { answer: 0, lowestCorrect: 0 },
-    { answer: 0, highestCorrect: 0 },
     { answer: 0, acceptableAnswers: [1, 2] },
   ])('accepts %j', async (definition) => {
     const config = makeConfig(definition);
@@ -3806,7 +3800,6 @@ describe('standalone correct-answer acceptance rules', () => {
     { answer: 0, acceptableLow: 1 },
     { answer: 2, acceptableHigh: 1 },
     { answer: 0, acceptableLow: 2, acceptableHigh: 1 },
-    { answer: 0, lowestCorrect: 2, highestCorrect: 1 },
   ])('rejects answers outside or inverted numeric bounds: %j', async (definition) => {
     const parsed = await parseStudyConfig(JSON.stringify(makeConfig(definition)));
     expect(parsed.errors).toContainEqual(expect.objectContaining({
@@ -3875,6 +3868,15 @@ describe('standalone correct-answer acceptance rules', () => {
     expect(() => materializeParticipantConfig(parsed, target === undefined ? {} : { target })).toThrow(
       expectedError,
     );
+  });
+
+  test('does not hold a stored config to the almost-correct bound rules', () => {
+    // Before almost-correct ranges, an answer could sit outside acceptableLow/acceptableHigh.
+    const config = makeConfig({ answer: 70, acceptableLow: 55, acceptableHigh: 65 }) as unknown as StudyConfig;
+
+    expect(() => materializeParticipantConfig(config, {})).toThrow('answer must be less than or equal to acceptableHigh (65)');
+    expect(materializeParticipantConfig(config, {}, config.sequence, false)
+      .components['Numeric Ranges'].correctAnswer?.[0]).toMatchObject({ answer: 70, acceptableLow: 55, acceptableHigh: 65 });
   });
 
   test('reports resolved bound failures as parser issues', async () => {

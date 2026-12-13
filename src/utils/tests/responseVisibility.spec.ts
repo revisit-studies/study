@@ -162,7 +162,7 @@ describe('comparison conditions', () => {
       ...responses[1], visibleIf: { responseId: 'attended', comparison: 'isCorrect', value: expected },
     }];
     const correctAnswers = [{
-      id: 'attended', answer: 21, lowestCorrect: 20, highestCorrect: 22,
+      id: 'attended', answer: 21, acceptableLow: 20, acceptableHigh: 22,
     }];
     expect(resolveResponseVisibility(fields, { attended: '21' }, {}, correctAnswers).visibleIds.has('name')).toBe(expected);
     expect(resolveResponseVisibility(fields, { attended: 23 }, {}, correctAnswers).visibleIds.has('name')).toBe(!expected);

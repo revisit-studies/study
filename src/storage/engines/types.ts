@@ -11,7 +11,7 @@ import { ParticipantData, ParticipantDataWithStatus } from '../types';
 import {
   countParticipantStatuses, getSequenceAssignmentStatus, statusConsumesCapacity,
 } from '../participantStatus';
-import { hashConfig, isParticipantData } from './utils/storageEngineHelpers';
+import { hash, isParticipantData } from './utils/storageEngineHelpers';
 import { shouldPreferCachedParticipantData } from './utils/participantDataRecovery';
 import { RevisitNotification } from '../../utils/notifications';
 import { getConditionParticipantCounts, parseConditionParam } from '../../utils/handleConditionLogic';
@@ -1413,7 +1413,7 @@ export abstract class StorageEngine {
   async saveConfig(config: StudyConfig): Promise<boolean> {
     const { studyId } = this;
     if (!studyId) throw new Error('Study ID is not set');
-    const configHash = await hashConfig(config);
+    const configHash = await hash(JSON.stringify(config));
     // Fast path, taken on every participant load after the first one per
     // deploy. The active hash is written only after its config upload succeeds
     // (see activateConfig), so a match means the config is already stored and
@@ -1918,7 +1918,7 @@ export abstract class StorageEngine {
         }
       }
 
-      const participantConfigHash = await hashConfig(config);
+      const participantConfigHash = await hash(JSON.stringify(config));
       const parsedConditions = parseConditionParam(searchParams.condition);
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
       let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string } | undefined;

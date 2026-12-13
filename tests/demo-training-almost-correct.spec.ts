@@ -65,17 +65,3 @@ test('the demo-training slider still rejects values outside the configured range
   await expect(page.getByRole('alert')).toContainText('Incorrect Answer');
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 });
-
-test('the standalone almost-correct demo is listed and shows inclusive slider feedback', async ({ page }) => {
-  await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Tests', 'Almost Correct Feedback Test');
-  await nextClick(page);
-  await expect(page.getByRole('slider')).toBeVisible();
-  await setSliderValue(page, 55);
-  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
-
-  const alert = page.getByRole('alert');
-  await expect(alert).toContainText('Almost Correct');
-  await expect(alert).toContainText('The correct answer is 60');
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
-});

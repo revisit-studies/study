@@ -239,7 +239,7 @@ describe('getTableData', () => {
         ...configWithComponentMetadata.components,
         testComponent: {
           ...configWithComponentMetadata.components.testComponent,
-          correctAnswer: [{ id: 'response', lowestCorrect: 1, highestCorrect: 5 }],
+          correctAnswer: [{ id: 'response', acceptableLow: 1, acceptableHigh: 5 }],
         },
       },
     } as StudyConfig;
@@ -252,7 +252,7 @@ describe('getTableData', () => {
       'test-study',
     );
 
-    expect(tableData.rows[0].correctAnswer).toBe(JSON.stringify({ lowestCorrect: 1, highestCorrect: 5 }));
+    expect(tableData.rows[0].correctAnswer).toBe(JSON.stringify({ acceptableLow: 1, acceptableHigh: 5 }));
   });
 
   test.each([

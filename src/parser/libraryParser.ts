@@ -43,41 +43,6 @@ export class ParticipantConfigValidationError extends Error {
   }
 }
 
-/** Older stored configs used acceptable bounds as correct ranges even when an answer was present. */
-function migrateLegacyAnswerRanges(component: IndividualComponent): IndividualComponent {
-  if (!component.correctAnswer) return component;
-
-  return {
-    ...component,
-    correctAnswer: component.correctAnswer.map((answer) => {
-      const { acceptableLow, acceptableHigh } = answer;
-      const numericAnswer = typeof answer.answer === 'number'
-        ? answer.answer
-        : typeof answer.answer === 'string' && answer.answer.trim() !== ''
-          ? Number(answer.answer)
-          : Number.NaN;
-      if (!Number.isFinite(numericAnswer)
-        || (acceptableLow === undefined && acceptableHigh === undefined)
-        || (acceptableLow !== undefined && !Number.isFinite(acceptableLow))
-        || (acceptableHigh !== undefined && !Number.isFinite(acceptableHigh))
-        || (acceptableLow !== undefined && acceptableHigh !== undefined && acceptableLow > acceptableHigh)) {
-        return answer;
-      }
-
-      const migratedAnswer = { ...answer };
-      delete migratedAnswer.acceptableLow;
-      delete migratedAnswer.acceptableHigh;
-      const lowerBounds = [answer.lowestCorrect, acceptableLow].filter((bound): bound is number => bound !== undefined);
-      const upperBounds = [answer.highestCorrect, acceptableHigh].filter((bound): bound is number => bound !== undefined);
-      return {
-        ...migratedAnswer,
-        ...(lowerBounds.length > 0 ? { lowestCorrect: Math.min(...lowerBounds) } : {}),
-        ...(upperBounds.length > 0 ? { highestCorrect: Math.max(...upperBounds) } : {}),
-      };
-    }),
-  };
-}
-
 function normalizeLibraryMacroReference(reference: string): string {
   let normalizedReference = reference;
   if (normalizedReference.includes('.co.')) {
@@ -328,10 +293,9 @@ function deepFillTemplateStrings<T>(value: T, vars: Record<string, unknown>): T 
     return value.map((item) => deepFillTemplateStrings(item, vars)) as unknown as T;
   }
   if (value && typeof value === 'object') {
-    const materialized = Object.fromEntries(
+    return Object.fromEntries(
       Object.entries(value).map(([key, child]) => [key, deepFillTemplateStrings(child, vars)]),
-    );
-    return materialized as T;
+    ) as T;
   }
   return value;
 }
@@ -1703,7 +1667,7 @@ export function materializeParticipantConfig(
   config: StudyConfig,
   globalParameters: Record<string, unknown>,
   participantSequence: StudyConfig['sequence'] | Sequence = config.sequence,
-  migrateLegacyCorrectAnswerRanges = false,
+  validateCorrectAnswers = true,
 ): StudyConfig {
   const components = Object.fromEntries(
     Object.entries(config.components).map(([componentId, component]) => {
@@ -1713,19 +1677,17 @@ export function materializeParticipantConfig(
         ...globalParameters,
       };
       const materializedComponent = deepFillTemplateStrings(inheritedComponent, parameters);
-      const runtimeComponent = migrateLegacyCorrectAnswerRanges
-        ? migrateLegacyAnswerRanges(materializedComponent)
-        : materializedComponent;
       return [
         componentId,
         {
-          ...runtimeComponent,
+          ...materializedComponent,
           parameters: deepFillTemplate(parameters, parameters),
         },
       ];
     }),
   );
 
+  if (!validateCorrectAnswers) return { ...config, components };
   const instantiatedComponents = new Set(getSequenceFlatMapWithInterruptions(participantSequence));
   Object.entries(components).forEach(([componentId, component]) => {
     if (!instantiatedComponents.has(componentId)) return;

@@ -1327,7 +1327,7 @@ export interface ResponseFeedback {
 /**
  * The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.
  *
- * The answer field defines the exact or preferred answer. lowestCorrect and highestCorrect define inclusive numeric bounds that count as correct independently of the answer. acceptableLow and acceptableHigh define inclusive bounds around a numeric answer that count as almost correct while still allowing progression.
+ * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Without an answer, any value in the range is correct. With a numeric answer, a value in the range that differs from the answer is almost correct: it scores as correct and allows progression, but its feedback says "Almost Correct" and reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
  *
  * Here's an example of how to use the Answer interface to define the correct answer to a question:
  *
@@ -1358,13 +1358,9 @@ export interface Answer {
   /** The exact or preferred answer. Optional when acceptableAnswers or a numeric bound defines accepted answers. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   answer?: any;
-  /** Inclusive lower bound of the numeric range that counts as correct. */
-  lowestCorrect?: number;
-  /** Inclusive upper bound of the numeric range that counts as correct. */
-  highestCorrect?: number;
-  /** Inclusive lower bound of the almost-correct range around a numeric answer. */
+  /** Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableLow?: number;
-  /** Inclusive upper bound of the almost-correct range around a numeric answer. */
+  /** Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableHigh?: number;
   /** Minimum score from 0 to 1 required for this answer to be considered correct. Defaults to 1. @minimum 0 @maximum 1 */
   correctnessThreshold?: number;
