@@ -4,7 +4,7 @@ import {
 } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
 import {
-  IconAlertTriangle, IconBan, IconBrandFirebase, IconBrandGithub, IconBrandSupabase, IconCamera, IconCheck, IconCopy, IconDatabase, IconDeviceDesktop, IconGraph, IconGraphOff, IconMicrophone, IconSchema, IconSchemaOff,
+  IconAlertTriangle, IconBan, IconBrandFirebase, IconBrandGithub, IconBrandSupabase, IconCamera, IconChartHistogram, IconCheck, IconCopy, IconDatabase, IconDeviceDesktop, IconGraph, IconGraphOff, IconListCheck, IconMicrophone, IconSchema, IconSchemaOff,
 } from '@tabler/icons-react';
 import {
   MouseEvent as ReactMouseEvent, ReactElement, ReactNode, useEffect, useMemo, useState,
@@ -451,6 +451,7 @@ function ValidStudyCard({
             px={8}
             flex={1}
             variant="default"
+            leftSection={<IconChartHistogram size={19} aria-hidden />}
           >
             Analyze & Manage
           </Button>
@@ -473,7 +474,7 @@ function ValidStudyCard({
             flex={1}
           />
         )}
-        <Button component="a" href={studyHref} size="xs" px={8} flex={1}>
+        <Button component="a" href={studyHref} size="xs" px={8} flex={1} leftSection={<IconListCheck size={19} aria-hidden />}>
           Go to Study
         </Button>
       </Flex>
