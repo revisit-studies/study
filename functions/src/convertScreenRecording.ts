@@ -85,10 +85,9 @@ export function transcodeToWebm(input: string, output: string): Promise<void> {
 
 export async function handleScreenRecordingFinalized(
   event: CloudEvent<StorageObjectData>,
-  bucketName?: string,
 ): Promise<void> {
   const {
-    name: filePath, generation, metadata,
+    bucket: bucketName, name: filePath, generation, metadata,
   } = event.data;
 
   if (!SCREEN_RECORDING_PATH.test(filePath)) return;
@@ -99,6 +98,7 @@ export async function handleScreenRecordingFinalized(
     return;
   }
 
+  // Read and write the bucket that fired the event.
   const bucket = admin.storage().bucket(bucketName);
   const sourceFile = bucket.file(filePath, { generation });
 

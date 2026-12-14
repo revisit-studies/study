@@ -27,11 +27,12 @@ const storageMocks = vi.hoisted(() => {
     file: vi.fn(() => sourceFile),
     upload: vi.fn(),
   };
-  return { sourceFile, bucket };
+  const storageBucket = vi.fn(() => bucket);
+  return { sourceFile, bucket, storageBucket };
 });
 
 vi.mock('firebase-admin', () => ({
-  storage: vi.fn(() => ({ bucket: vi.fn(() => storageMocks.bucket) })),
+  storage: vi.fn(() => ({ bucket: storageMocks.storageBucket })),
 }));
 
 vi.mock('firebase-functions/logger', () => ({
@@ -84,7 +85,7 @@ function makeEvent(
     time,
     data: {
       name: RECORDING_PATH,
-      bucket: 'bucket',
+      bucket: 'project.firebasestorage.app',
       generation: GENERATION,
       metageneration: 1,
       metadata: { firebaseStorageDownloadTokens: 'token-123' },
@@ -97,7 +98,7 @@ function httpError(code: number) {
   return Object.assign(new Error(`HTTP ${code}`), { code });
 }
 
-const { sourceFile, bucket } = storageMocks;
+const { sourceFile, bucket, storageBucket } = storageMocks;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -138,7 +139,7 @@ describe('helpers', () => {
 // ── handler ───────────────────────────────────────────────────────────────────
 describe('handleScreenRecordingFinalized', () => {
   test('ignores objects outside screenRecording paths', async () => {
-    await handleScreenRecordingFinalized(makeEvent({ name: 'study-a/audio/p1_task1' }), 'bucket');
+    await handleScreenRecordingFinalized(makeEvent({ name: 'study-a/audio/p1_task1' }));
 
     expect(admin.storage).not.toHaveBeenCalled();
     expect(sourceFile.download).not.toHaveBeenCalled();
@@ -149,15 +150,16 @@ describe('handleScreenRecordingFinalized', () => {
     { conversionStatus: 'failed' },
     { converted: 'true' },
   ])('skips objects that already have a terminal status %o', async (metadata) => {
-    await handleScreenRecordingFinalized(makeEvent({ metadata }), 'bucket');
+    await handleScreenRecordingFinalized(makeEvent({ metadata }));
 
     expect(sourceFile.download).not.toHaveBeenCalled();
     expect(bucket.upload).not.toHaveBeenCalled();
   });
 
   test('converts the event generation and preserves download token metadata', async () => {
-    await handleScreenRecordingFinalized(makeEvent(), 'bucket');
+    await handleScreenRecordingFinalized(makeEvent());
 
+    expect(storageBucket).toHaveBeenCalledWith('project.firebasestorage.app');
     expect(bucket.file).toHaveBeenCalledWith(RECORDING_PATH, { generation: GENERATION });
     expect(ffmpegState.outputOptions).toEqual(expect.arrayContaining(['libvpx-vp9', 'libopus', 'webm']));
     expect(bucket.upload).toHaveBeenCalledTimes(1);
@@ -180,8 +182,8 @@ describe('handleScreenRecordingFinalized', () => {
 
   test('uses an invocation-unique temp directory and removes it afterwards', async () => {
     await Promise.all([
-      handleScreenRecordingFinalized(makeEvent(), 'bucket'),
-      handleScreenRecordingFinalized(makeEvent(), 'bucket'),
+      handleScreenRecordingFinalized(makeEvent()),
+      handleScreenRecordingFinalized(makeEvent()),
     ]);
 
     const dirs = sourceFile.download.mock.calls.map(([opts]) => path.dirname(opts.destination));
@@ -197,14 +199,14 @@ describe('handleScreenRecordingFinalized', () => {
   test('treats a failed upload precondition as a stale event', async () => {
     bucket.upload.mockRejectedValue(httpError(412));
 
-    await expect(handleScreenRecordingFinalized(makeEvent(), 'bucket')).resolves.toBeUndefined();
+    await expect(handleScreenRecordingFinalized(makeEvent())).resolves.toBeUndefined();
     expect(sourceFile.setMetadata).not.toHaveBeenCalled();
   });
 
   test('treats a missing source generation as a stale event', async () => {
     sourceFile.download.mockRejectedValue(httpError(404));
 
-    await expect(handleScreenRecordingFinalized(makeEvent(), 'bucket')).resolves.toBeUndefined();
+    await expect(handleScreenRecordingFinalized(makeEvent())).resolves.toBeUndefined();
     expect(ffmpeg).not.toHaveBeenCalled();
     expect(bucket.upload).not.toHaveBeenCalled();
   });
@@ -212,14 +214,14 @@ describe('handleScreenRecordingFinalized', () => {
   test('rethrows transient failures so the event is retried', async () => {
     bucket.upload.mockRejectedValue(httpError(503));
 
-    await expect(handleScreenRecordingFinalized(makeEvent(), 'bucket')).rejects.toMatchObject({ code: 503 });
+    await expect(handleScreenRecordingFinalized(makeEvent())).rejects.toMatchObject({ code: 503 });
     expect(sourceFile.setMetadata).not.toHaveBeenCalled();
   });
 
   test('marks undecodable input as failed without retrying', async () => {
     ffmpegState.outcome = 'error';
 
-    await expect(handleScreenRecordingFinalized(makeEvent(), 'bucket')).resolves.toBeUndefined();
+    await expect(handleScreenRecordingFinalized(makeEvent())).resolves.toBeUndefined();
     expect(bucket.upload).not.toHaveBeenCalled();
     expect(sourceFile.setMetadata).toHaveBeenCalledWith(
       { metadata: { conversionStatus: 'failed' } },
@@ -231,13 +233,13 @@ describe('handleScreenRecordingFinalized', () => {
     ffmpegState.outcome = 'error';
     sourceFile.setMetadata.mockRejectedValue(httpError(412));
 
-    await expect(handleScreenRecordingFinalized(makeEvent(), 'bucket')).resolves.toBeUndefined();
+    await expect(handleScreenRecordingFinalized(makeEvent())).resolves.toBeUndefined();
   });
 
   test('stops retrying and marks failed once the event is too old', async () => {
     const oldTime = new Date(Date.now() - MAX_EVENT_AGE_MS - 60_000).toISOString();
 
-    await handleScreenRecordingFinalized(makeEvent({}, oldTime), 'bucket');
+    await handleScreenRecordingFinalized(makeEvent({}, oldTime));
 
     expect(sourceFile.download).not.toHaveBeenCalled();
     expect(sourceFile.setMetadata).toHaveBeenCalledWith(

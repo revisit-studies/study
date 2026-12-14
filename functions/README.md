@@ -14,25 +14,11 @@
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install) installed and authenticated
 - Access to your Firebase project
 
-## 1. Configure Environment Variables
+## 1. Check the storage bucket
 
-Update to `.env` in the **functions** directory with your required values:
+The function needs no configuration file. It follows the project you deploy to: the trigger listens on that project's **default Cloud Storage bucket**, and the function reads and writes the bucket that fired the event.
 
-```
-VITE_FIREBASE_CONFIG='
-{
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
-}
-'
-```
-
-You can find these values in the Firebase console under **Project Settings > Your apps**.
-They should be the same as the ones in your `.env` from your root folder.
+That bucket must be the one ReVISit uploads to, i.e. the `storageBucket` in `VITE_FIREBASE_CONFIG` in the repository root `.env`. This is true unless the app was pointed at a non-default bucket. You can see the default bucket in the Firebase console under **Storage**. It is usually `YOUR_PROJECT_ID.firebasestorage.app`, or `YOUR_PROJECT_ID.appspot.com` for older projects.
 
 ## 2. Grant IAM Permissions
 
@@ -55,7 +41,7 @@ gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
   --role="roles/pubsub.publisher"
 ```
 
-The function runtime also needs object read/write access to the configured bucket. Grant the narrowest bucket-level role to the runtime service account used by the deployment (the default is `PROJECT_NUMBER-compute@developer.gserviceaccount.com`):
+The function runtime also needs object read/write access to the default bucket from step 1 (`YOUR_BUCKET` below). Grant the narrowest bucket-level role to the runtime service account used by the deployment (the default is `PROJECT_NUMBER-compute@developer.gserviceaccount.com`):
 
 ```bash
 gcloud storage buckets add-iam-policy-binding gs://YOUR_BUCKET \
@@ -79,7 +65,7 @@ Install dependencies:
 yarn
 ```
 
-From the repository root, deploy to the intended project explicitly:
+From the repository root, deploy to the intended project explicitly. `--project` also decides which bucket the trigger listens on:
 
 ```bash
 firebase deploy --only functions --project YOUR_PROJECT_ID
