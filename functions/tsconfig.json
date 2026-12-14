@@ -8,8 +8,10 @@
     "outDir": "lib",
     "sourceMap": true,
     "strict": true,
-    "target": "ESNext",
+    "target": "ESNext"
   },
   "compileOnSave": true,
-  "include": ["src"],
+  "include": [
+    "src"
+  ]
 }
