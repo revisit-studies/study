@@ -47,8 +47,8 @@ describe('LikertInput', () => {
       </MantineProvider>,
     );
 
-    expect(screen.getByRole('radio', { name: '1, Not useful' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '1 Not useful' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: '3' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: '5, Very useful' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '5 Very useful' })).toBeTruthy();
   });
 });

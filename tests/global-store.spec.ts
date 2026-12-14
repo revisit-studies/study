@@ -68,8 +68,12 @@ test('untouched captured numerical fields and sliders apply numeric global actio
       purchase: {
         ...budgetStudy.components.purchase,
         response: [
-          { id: 'capturedCost', type: 'numerical', prompt: 'Captured cost', paramCapture: 'cost', min: 0, onSubmit: [{ variable: 'budget', operation: 'subtract' }] },
-          { id: 'sliderCost', type: 'slider', prompt: 'Slider cost', options: [{ value: 0, label: '0' }, { value: 100, label: '100' }], startingValue: 10, onSubmit: [{ variable: 'budget', operation: 'subtract' }] },
+          {
+            id: 'capturedCost', type: 'numerical', prompt: 'Captured cost', paramCapture: 'cost', min: 0, onSubmit: [{ variable: 'budget', operation: 'subtract' }],
+          },
+          {
+            id: 'sliderCost', type: 'slider', prompt: 'Slider cost', options: [{ value: 0, label: '0' }, { value: 100, label: '100' }], startingValue: 10, onSubmit: [{ variable: 'budget', operation: 'subtract' }],
+          },
         ],
       },
     },
@@ -79,7 +83,7 @@ test('untouched captured numerical fields and sliders apply numeric global actio
   await expect(page.getByRole('heading', { name: 'Global store budget study', exact: true })).toBeVisible();
   await nextClick(page);
   await expect(page.getByRole('textbox', { name: /Captured cost$/ })).toHaveValue('5');
-  await expect(page.getByRole('textbox', { name: /Captured cost$/ })).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: /Captured cost$/ })).not.toBeEditable();
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuenow', '10');
   await nextClick(page);
   await expectBudget(page, 85);

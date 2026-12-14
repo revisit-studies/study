@@ -52,4 +52,26 @@ describe('RadioInput', () => {
     expect(document.getElementById(describedBy!)?.textContent).toBe('How much thinking was required?');
     expect(screen.getByRole('radio', { name: 'Physical demand' }).getAttribute('aria-describedby')).toBeNull();
   });
+
+  test('horizontal options are named by their rendered label, not the raw text', () => {
+    const response: RadioResponse = {
+      id: 'pleasure',
+      prompt: 'How do you feel?',
+      type: 'radio',
+      horizontal: true,
+      options: [
+        { label: '![pleasure1](pleasure1.png)', value: '1' },
+        { label: '![pleasure2](pleasure2.png)', value: '2' },
+      ],
+    };
+
+    render(
+      <MantineProvider env="test">
+        <RadioInput response={response} disabled={false} answer={{}} index={1} enumerateQuestions={false} />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole('radio', { name: 'pleasure1' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'pleasure2' })).toBeTruthy();
+  });
 });

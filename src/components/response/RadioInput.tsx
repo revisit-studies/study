@@ -59,15 +59,15 @@ export function RadioInput({
   const [otherSelected, setOtherSelected] = useState(false);
   const label = useMemo(() => ((horizontal && labelLocation) ? labelLocation : 'inline'), [labelLocation, horizontal]);
 
-  const horizontalOptionName = (optionLabel: string, i: number) => {
-    const name = template(optionLabel, true);
+  // Horizontal options are named by the label shown above them, and the first and last also by the end labels
+  const endLabel = (i: number) => {
     if (i === 0 && renderedLeftLabel) {
-      return `${name}, ${renderedLeftLabel}`;
+      return renderedLeftLabel;
     }
     if (i === orderedOptions.length - 1 && renderedRightLabel) {
-      return `${name}, ${renderedRightLabel}`;
+      return renderedRightLabel;
     }
-    return name;
+    return undefined;
   };
 
   return (
@@ -113,11 +113,12 @@ export function RadioInput({
                 alignItems: 'center',
               }}
             >
-              {horizontal && <div aria-hidden><OptionLabel label={radio.label} infoText={radio.infoText} /></div>}
+              {horizontal && <div id={`${infoIdPrefix}-label-${i}`} aria-hidden><OptionLabel label={radio.label} infoText={radio.infoText} /></div>}
+              {horizontal && endLabel(i) && <span id={`${infoIdPrefix}-end-${i}`} hidden>{endLabel(i)}</span>}
               <Radio
                 disabled={disabled}
                 value={radio.value}
-                aria-label={horizontal ? horizontalOptionName(radio.label, i) : undefined}
+                aria-labelledby={horizontal ? `${infoIdPrefix}-label-${i}${endLabel(i) ? ` ${infoIdPrefix}-end-${i}` : ''}` : undefined}
                 aria-describedby={radio.infoText ? `${infoIdPrefix}-${i}` : undefined}
                 label={<OptionLabel label={radio.label} infoText={radio.infoText} />}
                 styles={{
