@@ -10,7 +10,7 @@ import { showNotification } from '../utils/notifications';
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockUser = { isAdmin: false, determiningStatus: false, adminVerification: false };
-let mockEngine = 'localStorage';
+let mockEngine: string | undefined = 'localStorage';
 let mockIsCloud = false;
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ vi.mock('../store/hooks/useAuth', () => ({
 
 vi.mock('../storage/storageEngineHooks', () => ({
   useStorageEngine: () => ({
-    storageEngine: {
+    storageEngine: mockEngine === undefined ? undefined : {
       getEngine: () => mockEngine,
       login: vi.fn().mockResolvedValue({ email: 'test@test.com', uid: '1' }),
     },
@@ -45,6 +45,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@mantine/core', () => ({
+  useComputedColorScheme: () => 'dark',
   Button: ({ children, onClick, leftSection }: { children: ReactNode; onClick?: () => void; leftSection?: ReactNode }) => (
     <button type="button" onClick={onClick}>
       {leftSection}
@@ -89,6 +90,13 @@ describe('Login', () => {
     expect(html).toContain('supabase-icon');
   });
 
+  test('waits for storage initialization before showing a provider', () => {
+    mockEngine = undefined;
+    const html = renderToStaticMarkup(<Login />);
+    expect(html).toContain('data-testid="loading"');
+    expect(html).not.toContain('Sign In With');
+  });
+
   test('shows Google sign-in button when engine is not supabase', () => {
     mockEngine = 'firebase';
     const html = renderToStaticMarkup(<Login />);
@@ -100,6 +108,11 @@ describe('Login', () => {
   test('does not show loading overlay initially', () => {
     const html = renderToStaticMarkup(<Login />);
     expect(html).not.toContain('data-testid="loading"');
+  });
+
+  test('pins the logo to the app color mode', () => {
+    const html = renderToStaticMarkup(<Login />);
+    expect(html).toContain('src="/revisitAssets/revisitLogoSquare.svg#dark"');
   });
 });
 

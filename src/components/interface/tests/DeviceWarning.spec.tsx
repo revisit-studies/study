@@ -55,7 +55,7 @@ let mockedDeviceRules: DeviceRulesMock = {
 
 vi.mock('@mantine/core', () => ({
   Modal: ({ opened, children }: { opened: boolean; children: ReactNode }) => (opened ? <div>{children}</div> : null),
-  Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  Text: ({ children, c }: { children: ReactNode; c?: string }) => <p data-color={c}>{children}</p>,
   Title: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
   Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   List: Object.assign(
@@ -70,7 +70,7 @@ vi.mock('@mantine/core', () => ({
 }));
 
 vi.mock('@tabler/icons-react', () => ({
-  IconAlertTriangle: () => <span>warning-icon</span>,
+  IconAlertTriangle: ({ color }: { color?: string }) => <span data-color={color}>warning-icon</span>,
   IconBrowser: () => <span>browser-icon</span>,
   IconDevices: () => <span>device-icon</span>,
   IconHandClick: () => <span>input-icon</span>,
@@ -134,6 +134,8 @@ describe('DeviceWarning', () => {
 
     const html = renderToStaticMarkup(<DeviceWarning />);
     expect(html).toContain('Please resize your browser window to the allowed range within');
+    expect(html).toContain('data-color="var(--mantine-color-red-text)"');
+    expect(html).toContain('<p data-color="orange">Please resize your browser window');
     expect(html).toContain('60');
     expect(html).toContain('seconds or you will not be able to continue the study.');
   });

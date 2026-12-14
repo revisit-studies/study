@@ -8,6 +8,8 @@ import {
   vi,
 } from 'vitest';
 import { useNextStep } from '../useNextStep';
+import { StartupPreviewProvider } from '../../../components/StartupContext';
+import type { Answer } from '../../../parser/types';
 
 const mockNavigate = vi.fn();
 const mockShowNotification = vi.fn();
@@ -32,7 +34,7 @@ let mockStoredAnswer: {
   timedOut: boolean;
   helpButtonClickedCount: number;
   parameters: Record<string, string>;
-  correctAnswer: never[];
+  correctAnswer: Answer[];
   optionOrders: Record<string, string>;
   questionOrders: Record<string, string>;
   responseSubmitAttempted?: boolean;
@@ -53,6 +55,7 @@ let mockStudyConfig: {
 };
 let mockTrialValidation: Record<string, unknown>;
 let capturedIsNextDisabled: boolean | undefined;
+let capturedVisitStartedAt: number | undefined;
 
 const mockDispatch = vi.fn((action) => {
   if (action.type === 'saveTrialAnswer') {
@@ -69,7 +72,8 @@ vi.mock('react-router', () => ({
   useParams: () => ({ funcIndex: undefined }),
 }));
 
-vi.mock('../../store', () => ({
+vi.mock('../../store', async (importOriginal) => ({
+  ...(await importOriginal() as object),
   useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector({
     trialValidation: mockTrialValidation,
     sequence: mockSequence,
@@ -115,6 +119,8 @@ vi.mock('../useWindowEvents', () => ({
   useWindowEvents: () => ({ current: [] }),
 }));
 
+vi.mock('../useGlobalStore', () => ({ useGlobalStore: () => ({}) }));
+
 vi.mock('../useStudyConfig', () => ({
   useStudyConfig: () => mockStudyConfig,
 }));
@@ -133,9 +139,10 @@ vi.mock('../../../utils/notifications', () => ({
 }));
 
 function HookHarness() {
-  const { goToNextStep, isNextDisabled } = useNextStep();
+  const { goToNextStep, isNextDisabled, visitStartedAt } = useNextStep();
   capturedGoToNextStep = goToNextStep;
   capturedIsNextDisabled = isNextDisabled;
+  capturedVisitStartedAt = visitStartedAt;
   return null;
 }
 
@@ -200,6 +207,7 @@ describe('useNextStep', () => {
     };
     capturedGoToNextStep = undefined;
     capturedIsNextDisabled = undefined;
+    capturedVisitStartedAt = undefined;
 
     vi.stubGlobal('window', {
       location: { search: '' },
@@ -232,6 +240,48 @@ describe('useNextStep', () => {
     expect(mockStoredAnswer.endTime).toBeGreaterThan(-1);
   });
 
+  test('submits a required unanswered response as incorrect when its threshold is zero', async () => {
+    const correctAnswer = [{ id: 'response', answer: 10, correctnessThreshold: 0 }];
+    mockStoredAnswer.correctAnswer = correctAnswer;
+    mockTrialValidation = {
+      intro_0: {
+        aboveStimulus: { valid: true, values: {} },
+        belowStimulus: {
+          valid: true,
+          values: { response: '' },
+        },
+        sidebar: { valid: true, values: {} },
+        stimulus: { valid: true, values: {} },
+        provenanceGraph: {
+          aboveStimulus: undefined,
+          belowStimulus: undefined,
+          stimulus: undefined,
+          sidebar: undefined,
+        },
+      },
+    };
+    mockStudyConfig = {
+      components: {
+        intro: {
+          type: 'questionnaire',
+          response: [{
+            id: 'response', type: 'numerical', prompt: 'Number', required: true,
+          }],
+          correctAnswer,
+        },
+      },
+    };
+
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      checkAnswer: expect.objectContaining({
+        correct: false,
+      }),
+    }));
+  });
+
   test('shows the storage modal after a provenance persistence failure', async () => {
     mockSaveAnswers.mockResolvedValueOnce(undefined);
     mockSaveProvenance.mockRejectedValueOnce(new Error('provenance write failed'));
@@ -254,6 +304,27 @@ describe('useNextStep', () => {
       show: true,
       title: 'Failed to Save Response',
     }));
+  });
+
+  test('starts the first visit of a step shown as the startup preview when the preview appeared', async () => {
+    renderToStaticMarkup(
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
+        <HookHarness />
+      </StartupPreviewProvider>,
+    );
+    expect(capturedVisitStartedAt).toBe(1234);
+    capturedGoToNextStep?.();
+    expect(mockSaveTrialAnswer.mock.calls[0][0].startTime).toBe(1234);
+  });
+
+  test('starts a later visit of that step when it mounts', () => {
+    mockStoredAnswer.endTime = 10;
+    renderToStaticMarkup(
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
+        <HookHarness />
+      </StartupPreviewProvider>,
+    );
+    expect(capturedVisitStartedAt).toBeUndefined();
   });
 
   test('schedules the queued write and navigates without flushing it', async () => {

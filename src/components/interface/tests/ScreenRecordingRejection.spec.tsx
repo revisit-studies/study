@@ -13,18 +13,19 @@ vi.mock('@mantine/core', () => ({
 }));
 
 vi.mock('@tabler/icons-react', () => ({
-  IconAlertTriangle: () => <svg data-testid="alert-icon" />,
+  IconAlertTriangle: ({ color }: { color?: string }) => <svg data-testid="alert-icon" data-color={color} />,
 }));
 
 describe('ScreenRecordingRejection', () => {
   test('renders the stopped title', () => {
     const html = renderToStaticMarkup(<ScreenRecordingRejection />);
-    expect(html).toContain('Screen Recording Stopped');
+    expect(html).toContain('Recording Stopped');
+    expect(html).toContain('data-color="var(--mantine-color-red-text)"');
   });
 
   test('renders the explanation text', () => {
     const html = renderToStaticMarkup(<ScreenRecordingRejection />);
-    expect(html).toContain('Screen recording was stopped');
+    expect(html).toContain('Recording was stopped');
   });
 
   test('renders the close page instruction', () => {

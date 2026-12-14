@@ -1,9 +1,13 @@
 import { createElement } from 'react';
 import { Provider } from 'react-redux';
+import { initializeTrrack, Registry } from '@trrack/core';
 import { renderHook } from '@testing-library/react';
 import {
   describe, expect, test, vi,
 } from 'vitest';
+import { createGlobalStoreSubmission } from '../globalStoreProvenance';
+import { initializeResumedTrrack } from '../resumeProvenance';
+import { createEmptyProvenance } from '../provenance';
 import {
   studyStoreCreator, useAreResponsesValid, useFlatSequence, useStoreActions, StudyStoreContext,
 } from '../store';
@@ -90,6 +94,30 @@ const metadata = {
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('studyStoreCreator', () => {
+  test('invalidating a visited unsubmitted trial reinitializes its context and retains its old provenance', async () => {
+    const later = makeStoredAnswer({
+      identifier: 'later_1', componentName: 'intro', trialOrder: '1', endTime: -1,
+    });
+    const earlier = makeStoredAnswer({
+      identifier: 'intro_0', componentName: 'intro', trialOrder: '0', answer: { cost: 10 },
+    });
+    const { store, actions } = await studyStoreCreator('test', minimalConfig, minimalSequence, metadata, { later_1: later }, modes, 'p1', false, false);
+    const saved = initializeTrrack({ registry: Registry.create(), initialState: { budgetAtEntry: 70 } }).graph.backend;
+    store.dispatch(actions.setButtonSelection({ identifier: 'later_1', responseId: 'q1', selected: true }));
+    store.dispatch(actions.setButtonAutoAdvancePending({ identifier: 'later_1', responseId: 'q1', dueAt: Date.now() + 1000 }));
+    store.dispatch(actions.restoreTrialProvenance({ identifier: 'later_1', provenance: { ...createEmptyProvenance(), stimulus: saved }, responseValues: {} }));
+    const revised = createGlobalStoreSubmission(undefined, { budget: 100 }, earlier, { budget: 90 }, [], {});
+    store.dispatch(actions.acceptGlobalStoreSubmission({
+      graph: revised.graph, revision: 1, answers: { intro_0: earlier, later_1: later }, invalidateAfter: '0',
+    }));
+    const retained = store.getState().trialValidation.later_1.provenanceGraph.stimulus!;
+    expect(store.getState().buttonSelectionIds.later_1).toBeUndefined();
+    expect(store.getState().buttonAutoAdvancePending.later_1).toBeUndefined();
+    const resumed = initializeResumedTrrack({ registry: Registry.create(), initialState: { budgetAtEntry: 90 } }, retained);
+    expect(resumed.getState()).toEqual({ budgetAtEntry: 90 });
+    expect(resumed.graph.backend.nodes[saved.root]).toMatchObject({ id: saved.root, state: saved.nodes[saved.root].state, createdOn: saved.nodes[saved.root].createdOn });
+  });
+
   test('creates a store with dispatch and getState', async () => {
     const { store } = await studyStoreCreator(
       'test-study',
@@ -297,9 +325,11 @@ describe('studyStoreCreator', () => {
     const { store, actions } = await studyStoreCreator('test', minimalConfig, minimalSequence, metadata, emptyAnswers, modes, 'p1', false, false);
     expect(store.getState().checkAnswer).toEqual({});
     store.dispatch(actions.setCheckAnswerResult({
-      identifier: 'intro_0', attemptsUsed: 1, correct: false, responses: { q1: false },
+      identifier: 'intro_0', attemptsUsed: 1, correct: false, responses: { q1: false }, scores: { q1: 0.5 },
     }));
-    expect(store.getState().checkAnswer.intro_0).toEqual({ attemptsUsed: 1, correct: false, responses: { q1: false } });
+    expect(store.getState().checkAnswer.intro_0).toEqual({
+      attemptsUsed: 1, correct: false, responses: { q1: false }, scores: { q1: 0.5 },
+    });
     store.dispatch(actions.setCheckAnswerResult({
       identifier: 'intro_0', attemptsUsed: 2, correct: true, responses: { q1: true },
     }));
@@ -584,6 +614,31 @@ describe('studyStoreCreator', () => {
     expect(store.getState().checkAnswer.myFunc_5_intro_0).toBeUndefined();
     expect(store.getState().checkAnswer.intro_0).toBeDefined();
   });
+
+  test('deleteDynamicBlockAnswers clears button state before regenerating the same trial', async () => {
+    const { store, actions } = await studyStoreCreator('test', minimalConfig, minimalSequence, metadata, emptyAnswers, modes, 'p1', false, false);
+    for (let funcIndex = 0; funcIndex < 2; funcIndex += 1) {
+      store.dispatch(actions.pushToFuncSequence({
+        component: 'intro', funcName: 'myFunc', index: 5, funcIndex, parameters: {}, correctAnswer: [],
+      }));
+      const identifier = `myFunc_5_intro_${funcIndex}`;
+      store.dispatch(actions.setButtonSelection({ identifier, responseId: 'choice', selected: true }));
+      store.dispatch(actions.setButtonAutoAdvancePending({ identifier, responseId: 'choice', dueAt: 1000 }));
+    }
+
+    store.dispatch(actions.deleteDynamicBlockAnswers({ currentStep: 5, funcIndex: 1, funcName: 'myFunc' }));
+    expect(store.getState().buttonSelectionIds.myFunc_5_intro_1).toBeUndefined();
+    expect(store.getState().buttonAutoAdvancePending.myFunc_5_intro_1).toBeUndefined();
+    expect(store.getState().buttonSelectionIds.myFunc_5_intro_0).toEqual(['choice']);
+    expect(store.getState().buttonAutoAdvancePending.myFunc_5_intro_0).toEqual({ responseId: 'choice', dueAt: 1000 });
+
+    store.dispatch(actions.pushToFuncSequence({
+      component: 'intro', funcName: 'myFunc', index: 5, funcIndex: 1, parameters: {}, correctAnswer: [],
+    }));
+    expect(store.getState().answers.myFunc_5_intro_1).toBeDefined();
+    expect(store.getState().buttonSelectionIds.myFunc_5_intro_1).toBeUndefined();
+    expect(store.getState().buttonAutoAdvancePending.myFunc_5_intro_1).toBeUndefined();
+  });
 });
 
 describe('useStoreActions hook', () => {
@@ -652,4 +707,28 @@ describe('useFlatSequence', () => {
     const { result } = renderHook(() => useFlatSequence(), { wrapper: Wrapper });
     expect(Array.isArray(result.current)).toBe(true);
   });
+});
+
+test('complete form snapshots replace cleared answers, including an empty snapshot', async () => {
+  const { store, actions } = await studyStoreCreator('test', minimalConfig, minimalSequence, metadata, emptyAnswers, modes, 'p1', false, false);
+  const identifier = Object.keys(store.getState().trialValidation)[0];
+  store.dispatch(actions.updateResponseBlockValidation({
+    identifier, location: 'sidebar', status: true, values: { university: 'old' }, replaceValues: true,
+  }));
+  store.dispatch(actions.updateResponseBlockValidation({
+    identifier, location: 'sidebar', status: true, values: {}, replaceValues: true,
+  }));
+  expect(store.getState().trialValidation[identifier].sidebar.values).toEqual({});
+  expect(store.getState().trialValidation[identifier].sidebar.initialized).toBe(true);
+});
+
+test('clearing hidden responses removes widget caches without affecting other responses', async () => {
+  const { store, actions } = await studyStoreCreator('test', minimalConfig, minimalSequence, metadata, emptyAnswers, modes, 'p1', false, false);
+  store.dispatch(actions.setReactiveAnswers({ hidden: 'old', other: 'keep' }));
+  store.dispatch(actions.setMatrixAnswersRadio({ responseId: 'hidden', questionKey: 'row', val: 'old' }));
+  store.dispatch(actions.setRankingAnswers({ responseId: 'hidden', values: { option: 'old' } }));
+  store.dispatch(actions.clearResponseAnswers(['hidden']));
+  expect(store.getState().reactiveAnswers).toEqual({ other: 'keep' });
+  expect(store.getState().matrixAnswers).toEqual({});
+  expect(store.getState().rankingAnswers).toEqual({});
 });

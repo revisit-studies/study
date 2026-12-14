@@ -1,31 +1,53 @@
 import {
-  Suspense, useCallback, useEffect,
+  ComponentType, Suspense, useCallback, useMemo, useState,
 } from 'react';
-import { ModuleNamespace } from 'vite/types/hot';
+import { useGlobalStore, useGlobalStoreUpdaterRegistration } from '../store/hooks/useGlobalStore';
 import { ParticipantData, ReactComponent } from '../parser/types';
 import { StimulusParams, TrrackedProvenance } from '../store/types';
 import { ResourceNotFound } from '../ResourceNotFound';
-import { useStoreDispatch, useStoreActions } from '../store/store';
+import { useStudyConfig } from '../store/hooks/useStudyConfig';
+import { useStoreDispatch, useStoreActions, useStoreSelector } from '../store/store';
 import { useCurrentIdentifier } from '../routes/utils';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { RevisitProvenanceProvider } from '../store/hooks/useRevisitTrrack';
 import { ErrorBoundary } from './ErrorBoundary';
-
-const modules = import.meta.glob(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: true },
-) as Record<string, ModuleNamespace>;
+import { useTrialProvenance } from '../store/hooks/useTrialProvenance';
+import { StudyStateContext } from '../store/hooks/useStudyState';
+import { RestorationError } from '../components/interface/RestorationError';
+import { responseValueKeys } from '../utils/responseVisibility';
+import { compileTemplate } from '../utils/handlebars';
+import { useTemplateAnswerContext } from '../store/hooks/useTemplateAnswerContext';
+import { useAssetStatus, useAssetLoadStatus } from '../store/hooks/useAssetStatus';
+import { getStudyModule, getStudyModuleStatus, useStudyModules } from '../utils/studyModules';
 
 export function ReactComponentController({ currentConfig, provState, answers }: { currentConfig: ReactComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
-  const reactPath = `../public/${currentConfig.path}`;
-  const StimulusComponent = reactPath in modules ? modules[reactPath].default : null;
+  const globalVariables = useGlobalStore();
+  const registerGlobalStoreUpdater = useGlobalStoreUpdaterRegistration();
+  const studyConfig = useStudyConfig();
+  const templateData = useTemplateAnswerContext();
+  const templatedPath = templateData ? compileTemplate(currentConfig.path, currentConfig.parameters ?? {}, { noEscape: true, data: templateData }) : undefined;
+  const reactPath = templatedPath ? `../public/${templatedPath}` : undefined;
+  // Re-render once this stimulus's code arrives. The parser preloads paths named
+  // in the config; templated paths are only known here and load on first use.
+  useStudyModules();
+  const StimulusComponent = templatedPath
+    ? getStudyModule(templatedPath)?.default as ComponentType<StimulusParams<ReactComponent['parameters'], unknown>> | undefined
+    : undefined;
+  const moduleLoading = !!templatedPath && getStudyModuleStatus(templatedPath) === 'loading';
   const identifier = useCurrentIdentifier();
+  const provenance = useTrialProvenance('stimulus');
+  const retainedValues = useStoreSelector((state) => state.trialValidation[identifier]?.stimulus.values);
+  const [restoredAnswers] = useState(() => ({ ...answers[identifier]?.answer, ...retainedValues }));
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const stateContext = useMemo(() => ({ answers: restoredAnswers }), [restoredAnswers]);
+  const hostResponseKeys = new Set((currentConfig.response ?? [])
+    .filter((response) => response.type !== 'reactive').flatMap(responseValueKeys));
+  const hasSavedData = !!provenance || Object.keys(stateContext.answers).some((key) => !hostResponseKeys.has(key));
 
   const storeDispatch = useStoreDispatch();
-  const { updateProvenance, updateResponseBlockValidation, setReactiveAnswers } = useStoreActions();
+  const {
+    updateProvenance, updateResponseBlockValidation, setReactiveAnswers,
+  } = useStoreActions();
   const isAnalysis = useIsAnalysis();
   const onProvenanceChange = useCallback((provenanceGraph: TrrackedProvenance) => {
     if (isAnalysis) return;
@@ -56,52 +78,47 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
     storeDispatch(setReactiveAnswers(stimulusAnswers));
   }, [isAnalysis, setReactiveAnswers, storeDispatch, updateResponseBlockValidation, identifier]);
 
-  const clearStimulusValidation = useCallback(() => {
-    if (isAnalysis) return;
-    storeDispatch(updateResponseBlockValidation({
-      location: 'stimulus',
-      identifier,
-      status: true,
-      values: {},
-    }));
-  }, [isAnalysis, identifier, storeDispatch, updateResponseBlockValidation]);
+  const requestKey = `${identifier}:${reactPath}`;
+  const { status: componentStatus, onReady: handleReady, onError: handleRuntimeError } = useAssetLoadStatus(requestKey);
+  const assetStatus = !templateData || moduleLoading ? 'loading' : !StimulusComponent ? 'error' : componentStatus;
+  useAssetStatus(assetStatus);
 
-  // If the stimulus component file can't be resolved (404), clear stimulus
-  // validation so the participant isn't stuck on a trial that can never load.
-  useEffect(() => {
-    if (!StimulusComponent) {
-      console.error(`Stimulus component not found at "${currentConfig.path}". Clearing stimulus validation so the participant is not stuck.`);
-      clearStimulusValidation();
-    }
-  }, [StimulusComponent, currentConfig.path, clearStimulusValidation]);
-
-  const handleRuntimeError = useCallback((error: unknown) => {
-    console.error(`Stimulus component "${currentConfig.path}" threw at runtime. Clearing stimulus validation so the participant is not stuck.`, error);
-    clearStimulusValidation();
-  }, [currentConfig.path, clearStimulusValidation]);
+  if (!templateData || moduleLoading) {
+    return null;
+  }
 
   return (
     <Suspense fallback={<div>Loading...</div>}>
       {StimulusComponent
         ? (
-          <ErrorBoundary onError={handleRuntimeError}>
-            <RevisitProvenanceProvider
-              key={identifier}
-              onProvenanceChange={onProvenanceChange}
-            >
-              {(useTrrack) => (
-                <StimulusComponent
-                  parameters={currentConfig.parameters}
-                  setAnswer={setAnswer}
-                  answers={answers}
-                  provenanceState={provState}
-                  useTrrack={useTrrack}
-                />
-              )}
-            </RevisitProvenanceProvider>
+          <ErrorBoundary
+            key={`${requestKey}:${restoreAttempt}`}
+            onReady={handleReady}
+            onError={handleRuntimeError}
+            fallback={hasSavedData ? <RestorationError onRetry={() => setRestoreAttempt((value) => value + 1)} /> : <ResourceNotFound path={templatedPath} />}
+          >
+            <StudyStateContext.Provider value={stateContext}>
+              <RevisitProvenanceProvider
+                key={identifier}
+                onProvenanceChange={onProvenanceChange}
+                provenance={provenance}
+              >
+                {(useTrrack) => (
+                  <StimulusComponent
+                    globalVariables={globalVariables}
+                    registerGlobalStoreUpdater={registerGlobalStoreUpdater}
+                    parameters={currentConfig.parameters}
+                    setAnswer={setAnswer}
+                    answers={answers}
+                    provenanceState={provState}
+                    useTrrack={useTrrack}
+                  />
+                )}
+              </RevisitProvenanceProvider>
+            </StudyStateContext.Provider>
           </ErrorBoundary>
         )
-        : <ResourceNotFound path={currentConfig.path} />}
+        : <ResourceNotFound email={studyConfig.uiConfig.contactEmail} path={templatedPath} />}
     </Suspense>
   );
 }

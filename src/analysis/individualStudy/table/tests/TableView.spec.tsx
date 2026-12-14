@@ -1,13 +1,16 @@
 import { ReactNode } from 'react';
+import type { isLightColor } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { render, cleanup, renderHook } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { useParams } from 'react-router';
+import { MantineReactTable, MRT_TableOptions as MrtTableOptions, useMantineReactTable } from 'mantine-react-table';
 import { StudyConfig } from '../../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../../storage/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
-import { makeParticipant as _makeParticipant } from '../../../../tests/utils';
+import { makeParticipant as _makeParticipant, makeStoredAnswer } from '../../../../tests/utils';
 import { TableView } from '../TableView';
 import { MetaCell } from '../MetaCell';
 
@@ -15,6 +18,7 @@ import { MetaCell } from '../MetaCell';
 
 type MrtColumn = {
   header: string;
+  accessorFn?: (row: ParticipantDataWithStatus) => unknown;
   Cell: ({ cell }: { cell: { getValue(): unknown } }) => ReactNode;
 };
 
@@ -26,22 +30,30 @@ type CapturedTableOptions = {
 
 let capturedTableOptions: CapturedTableOptions | null = null;
 
-vi.mock('mantine-react-table', () => ({
-  MantineReactTable: () => <div>MantineReactTable</div>,
-  useMantineReactTable: (opts: CapturedTableOptions) => { capturedTableOptions = opts; return opts; },
-}));
+// Spy on the real module: TableView renders get a stub table and captured options,
+// while the time-column tests restore the real hook to build actual row models.
+vi.mock('mantine-react-table', { spy: true });
+
+function captureTableOptions() {
+  vi.mocked(MantineReactTable).mockImplementation(() => <div>MantineReactTable</div>);
+  vi.mocked(useMantineReactTable).mockImplementation((opts) => {
+    capturedTableOptions = opts as unknown as CapturedTableOptions;
+    return opts as unknown as ReturnType<typeof useMantineReactTable>;
+  });
+}
 
 vi.mock('react-router', () => ({
   useParams: vi.fn(() => ({ studyId: 'test-study' })),
 }));
 
-vi.mock('@mantine/core', () => ({
+vi.mock('@mantine/core', async () => ({
+  isLightColor: (await vi.importActual<{ isLightColor: typeof isLightColor }>('@mantine/core')).isLightColor,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Space: () => <div />,
   Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div title={String(label)}>{children}</div>,
-  Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  Badge: ({ children, c, color }: { children: ReactNode; c?: string; color?: string }) => <span data-foreground={c} data-background={color}>{children}</span>,
   RingProgress: ({ sections }: { sections: { value: number }[] }) => <div>{sections[0]?.value}</div>,
   Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ActionIcon: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
@@ -65,6 +77,9 @@ vi.mock('../../replay/AllTasksTimeline', () => ({
 
 vi.mock('../../ParticipantRejectModal', () => ({
   ParticipantRejectModal: () => <div>ParticipantRejectModal</div>,
+}));
+vi.mock('../../ParticipantTimeoutModal', () => ({
+  ParticipantTimeoutModal: () => <div>ParticipantTimeoutModal</div>,
 }));
 
 vi.mock('../../../../utils/getSequenceFlatMap', () => ({
@@ -99,6 +114,7 @@ function makeParticipant(overrides: Partial<ParticipantDataWithStatus> = {}) {
 }
 
 const defaultProps = {
+  participantsForTimeout: [] as ParticipantDataWithStatus[],
   studyConfig: emptyConfig,
   allConfigs: {} as Record<string, StudyConfig>,
   refresh: async () => [] as ParticipantDataWithStatus[],
@@ -110,6 +126,7 @@ const defaultProps = {
 
 beforeEach(() => {
   capturedTableOptions = null;
+  captureTableOptions();
   vi.mocked(useParams).mockReturnValue({ studyId: 'test-study' });
   Object.defineProperty(window.navigator, 'clipboard', {
     value: { writeText: vi.fn() },
@@ -120,6 +137,130 @@ beforeEach(() => {
 // ── TableView ─────────────────────────────────────────────────────────────────
 
 describe('TableView', () => {
+  test('uses saved scores in the correctness column', () => {
+    const studyConfig = createMockStudyConfig({
+      components: {
+        trial1: {
+          type: 'questionnaire',
+          response: [{
+            id: 'q1', type: 'numerical', prompt: '', path: 'test-response-functions/assets/PartialScore.response.ts',
+          }],
+        },
+      },
+    });
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeStoredAnswer({
+          componentName: 'trial1',
+          answer: { q1: 10 },
+          correctAnswer: [{ id: 'q1', answer: 10 }],
+          endTime: 100,
+          checkAnswer: {
+            attemptsUsed: 1,
+            correct: false,
+            responses: { q1: false },
+            scores: { q1: 0.5 },
+            answerSnapshot: { q1: 10 },
+          },
+        }),
+      },
+    });
+
+    render(<TableView
+      {...defaultProps}
+      studyConfig={studyConfig}
+      allConfigs={{ hash1: studyConfig }}
+      visibleParticipants={[participant]}
+    />);
+    const column = capturedTableOptions!.columns.find(({ header }) => header === 'Correct Answers')!;
+    expect(column.accessorFn!(participant)).toEqual([false]);
+    cleanup();
+  });
+
+  test('includes standalone full-credit saved scores when the configured scorer is unavailable', () => {
+    const studyConfig = createMockStudyConfig({
+      components: {
+        trial1: {
+          type: 'questionnaire',
+          response: [{
+            id: 'q1', type: 'numerical', prompt: '', path: 'missing.response.ts',
+          }],
+        },
+      },
+    });
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeStoredAnswer({
+          componentName: 'trial1',
+          answer: { q1: 5 },
+          endTime: 100,
+          checkAnswer: {
+            attemptsUsed: 1,
+            correct: true,
+            responses: { q1: true },
+            scores: { q1: 1 },
+            answerSnapshot: { q1: 5 },
+          },
+        }),
+      },
+    });
+
+    render(<TableView
+      {...defaultProps}
+      studyConfig={studyConfig}
+      allConfigs={{ hash1: studyConfig }}
+      visibleParticipants={[participant]}
+    />);
+    const column = capturedTableOptions!.columns.find(({ header }) => header === 'Correct Answers')!;
+    expect(column.accessorFn!(participant)).toEqual([true]);
+    cleanup();
+  });
+
+  test('scores historical visibility rules and refreshes when saved configs load', () => {
+    const configFor = (value: string) => createMockStudyConfig({
+      components: {
+        trial1: {
+          type: 'questionnaire',
+          response: [
+            {
+              id: 'gate', type: 'radio', prompt: '', options: ['yes', 'no'],
+            },
+            {
+              id: 'followUp',
+              type: 'shortText',
+              prompt: '',
+              visibleIf: { responseId: 'gate', comparison: 'equals', value },
+            },
+          ],
+        },
+      },
+    });
+    const currentConfig = configFor('no');
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeStoredAnswer({
+          componentName: 'trial1',
+          answer: { gate: 'no' },
+          correctAnswer: [{ id: 'gate', answer: 'no' }, { id: 'followUp', answer: 'expected' }],
+          endTime: 100,
+        }),
+      },
+    });
+    const visibleParticipants = [participant];
+    const { rerender } = render(<TableView {...defaultProps} studyConfig={currentConfig} visibleParticipants={visibleParticipants} />);
+    const score = () => capturedTableOptions!.columns.find((column) => column.header === 'Correct Answers')!.accessorFn!(participant);
+    // A known hash must never fall back to the current config.
+    expect(score()).toEqual([null]);
+    const unknownColumn = capturedTableOptions!.columns.find((column) => column.header === 'Correct Answers')!;
+    const unknownHtml = renderToStaticMarkup(unknownColumn.Cell({ cell: { getValue: () => [null] } }));
+    expect(unknownHtml).toContain('1 unknown');
+    expect(renderToStaticMarkup(capturedTableOptions!.renderDetailPanel({ row: { original: participant } }))).toContain('configuration unavailable');
+    expect(unknownColumn.accessorFn!({ ...participant, participantConfigHash: '' })).toEqual([false]);
+    rerender(<TableView {...defaultProps} studyConfig={currentConfig} visibleParticipants={visibleParticipants} allConfigs={{ hash1: configFor('yes') }} />);
+    expect(score()).toEqual([true]);
+    cleanup();
+  });
+
   test('shows "No data available" when visibleParticipants is empty', () => {
     const html = renderToStaticMarkup(
       <TableView {...defaultProps} visibleParticipants={[]} />,
@@ -146,13 +287,13 @@ describe('TableView', () => {
     expect(html).toContain('Answer time');
     expect(html).toContain('Time');
     expect(html).toContain('Uniform');
-    expect(html).toContain('Long gaps in Time mode are marked //');
+    expect(html).toContain('ParticipantTimeoutModal');
   });
 
   test('uses sequence ordering and time sizing by default for participant timelines', () => {
     const participant = makeParticipant();
     renderToStaticMarkup(
-      <TableView {...defaultProps} visibleParticipants={[participant]} />,
+      <TableView {...defaultProps} allConfigs={{ hash1: emptyConfig }} visibleParticipants={[participant]} />,
     );
 
     const html = renderToStaticMarkup(capturedTableOptions!.renderDetailPanel({ row: { original: participant } }));
@@ -168,7 +309,7 @@ describe('TableView', () => {
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Status')!;
     const html = renderToStaticMarkup(col.Cell({
-      cell: { getValue: () => ({ rejected: { reason: 'spam' }, completed: false, percent: 0 }) },
+      cell: { getValue: () => ({ rejected: { reason: 'spam' }, status: 'rejected', percent: 0 }) },
     }));
     expect(html).toContain('x-icon');
     expect(html).toContain('spam');
@@ -180,7 +321,7 @@ describe('TableView', () => {
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Status')!;
     const html = renderToStaticMarkup(col.Cell({
-      cell: { getValue: () => ({ rejected: false, completed: true, percent: 1 }) },
+      cell: { getValue: () => ({ rejected: false, status: 'completed', percent: 1 }) },
     }));
     expect(html).toContain('check');
   });
@@ -191,9 +332,32 @@ describe('TableView', () => {
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Status')!;
     const html = renderToStaticMarkup(col.Cell({
-      cell: { getValue: () => ({ rejected: false, completed: false, percent: 0.5 }) },
+      cell: { getValue: () => ({ rejected: false, status: 'inProgress', percent: 0.5 }) },
     }));
     expect(html).toContain('50'); // 0.5 * 100
+  });
+
+  test('Status Cell: timed-out participant is labelled Timed out', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Status')!;
+    const html = renderToStaticMarkup(col.Cell({
+      cell: { getValue: () => ({ rejected: false, status: 'timedOut', percent: 0.5 }) },
+    }));
+    expect(html).toContain('Timed out');
+  });
+
+  test('Status Cell: a participant who finished after timing out is labelled Late', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Status')!;
+    const html = renderToStaticMarkup(col.Cell({
+      cell: { getValue: () => ({ rejected: false, status: 'completedLate', percent: 1 }) },
+    }));
+    expect(html).toContain('Late');
+    expect(html).not.toContain('check');
   });
 
   // ── Stage column ───────────────────────────────────────────────────────────
@@ -207,13 +371,15 @@ describe('TableView', () => {
     expect(html).toContain('N/A');
   });
 
-  test('Stage Cell: named stage renders stage name', () => {
+  test.each([['#F05A30', 'black'], ['#fab005', 'black'], ['#2e2e2e', 'white']])('Stage Cell: preserves %s background and chooses readable text', (color, foreground) => {
     renderToStaticMarkup(
-      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+      <TableView {...defaultProps} stageColors={{ DEFAULT: color }} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Stage')!;
     const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => 'DEFAULT' } }));
     expect(html).toContain('DEFAULT');
+    expect(html).toContain(`data-foreground="${foreground}"`);
+    expect(html).toContain(`data-background="${color}"`);
   });
 
   // ── Duration column ────────────────────────────────────────────────────────
@@ -227,14 +393,12 @@ describe('TableView', () => {
     expect(html).toContain('01:30'); // 90 seconds
   });
 
-  test('Duration Cell: NaN date shows "N/A" (youtubeReadableDuration fallback)', () => {
+  test('Duration Cell: missing duration shows "N/A"', () => {
     renderToStaticMarkup(
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    // new Date(NaN) is a Date object; Number.isNaN(DateObject) === false → truthy branch
-    // +new Date(NaN) === NaN → youtubeReadableDuration(NaN) falsy → 'N/A' shown
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(NaN) } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
     expect(html).toContain('N/A');
   });
 
@@ -259,6 +423,83 @@ describe('TableView', () => {
     expect(html).toContain(d.toLocaleDateString([], { hour: '2-digit', minute: '2-digit' }));
   });
 
+  test('Start Time Cell: missing start time shows "None"', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
+    expect(html).toContain('None');
+  });
+
+  // ── Time columns in a real table ───────────────────────────────────────────
+
+  describe('time columns with the real table', () => {
+    const NOV_1 = new Date(2026, 10, 1, 12).getTime();
+    const NOV_20 = new Date(2026, 10, 20, 12).getTime();
+    const DEC_3 = new Date(2026, 11, 3, 12).getTime();
+    const timed = (participantId: string, ...times: [number, number][]) => makeParticipant({
+      participantId,
+      answers: Object.fromEntries(times.map(([startTime, endTime], i) => [
+        `task_${i}`, makeStoredAnswer({ startTime, endTime }),
+      ])),
+    });
+    // A mix of valid, missing, and zero/unset times, deliberately out of order.
+    const participants = [
+      timed('dec', [DEC_3, DEC_3 + 5_000]),
+      timed('empty'),
+      timed('nov1', [NOV_1 + 1_000, NOV_1 + 4_000], [NOV_1, NOV_1 + 2_000]),
+      timed('zero', [0, -1], [0, 0]),
+      timed('nov20', [NOV_20, NOV_20 + 60_000]),
+      timed('startedOnly', [NOV_20 + 1, -1]),
+    ];
+
+    function rowIds(
+      initialState: MrtTableOptions<ParticipantDataWithStatus>['initialState'],
+      data: ParticipantDataWithStatus[] = participants,
+    ) {
+      renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={data} />);
+      const columns = capturedTableOptions!.columns as unknown as MrtTableOptions<ParticipantDataWithStatus>['columns'];
+      vi.mocked(useMantineReactTable).mockRestore(); // use the real hook for the row model
+      const { result } = renderHook(() => useMantineReactTable({
+        columns,
+        data,
+        getRowId: (row) => row.participantId,
+        initialState,
+      }));
+      return result.current.getRowModel().rows.map((row) => row.id);
+    }
+
+    test.each([false, true])('Start Time sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc }] });
+      const valid = ['nov1', 'nov20', 'startedOnly', 'dec'];
+      expect(ids.slice(0, 4)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(4).sort()).toEqual(['empty', 'zero']);
+    });
+
+    test.each([false, true])('Duration sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Duration', desc }] });
+      const valid = ['nov1', 'dec', 'nov20'];
+      expect(ids.slice(0, 3)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(3).sort()).toEqual(['empty', 'startedOnly', 'zero']);
+    });
+
+    test.each([false, true])('equal Start Times fall through to the secondary sort (Duration desc: %s)', (desc) => {
+      const tied = [
+        timed('short', [NOV_1, NOV_1 + 1_000]),
+        timed('long', [NOV_1, NOV_1 + 9_000]),
+        timed('later', [NOV_20, NOV_20 + 5_000]),
+      ];
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc: false }, { id: 'Duration', desc }] }, tied);
+      expect(ids).toEqual(desc ? ['long', 'short', 'later'] : ['short', 'long', 'later']);
+    });
+
+    test('Start Time column filter matches month text', () => {
+      const ids = rowIds({ columnFilters: [{ id: 'Start Time', value: 'Nov' }] });
+      expect(ids.sort()).toEqual(['nov1', 'nov20', 'startedOnly']);
+    });
+  });
+
   // ── Correct Answers column ─────────────────────────────────────────────────
 
   test('Correct Answers Cell: shows correct and incorrect counts', () => {
@@ -270,6 +511,19 @@ describe('TableView', () => {
     const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => [true, true, false] } }));
     expect(html).toContain('2'); // correct count
     expect(html).toContain('1'); // incorrect count
+  });
+
+  test('Correct Answers accessor excludes legacy answers without correctAnswer', () => {
+    const legacyAnswer = makeStoredAnswer({ endTime: 2 });
+    delete (legacyAnswer as Partial<typeof legacyAnswer>).correctAnswer;
+    const participant = makeParticipant({ answers: { legacyAnswer } });
+
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[participant]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Correct Answers')!;
+
+    expect(col.accessorFn!(participant)).toEqual([]);
   });
 
   // ── Metadata column ────────────────────────────────────────────────────────
@@ -340,4 +594,34 @@ describe('MetaCell', () => {
     expect(html).toContain('Resolution');
     expect(html).toContain('User Agent');
   });
+});
+
+test('release regression: grades a visible response with its saved global store context', () => {
+  const studyConfig = createMockStudyConfig({
+    components: {
+      trial1: {
+        type: 'questionnaire',
+        response: [{
+          id: 'q1', type: 'shortText', prompt: 'Q', visibleIf: { globalVariable: 'show', comparison: 'equals', value: true },
+        }],
+        correctAnswer: [{ id: 'q1', answer: 'right' }],
+      },
+    },
+  });
+  const participant = makeParticipant({
+    answers: {
+      trial1_0: makeStoredAnswer({
+        componentName: 'trial1',
+        answer: { q1: 'wrong' },
+        endTime: 100,
+        correctAnswer: [{ id: 'q1', answer: 'right' }],
+        globalStoreEntry: { show: true },
+      }),
+    },
+  });
+  try {
+    render(<TableView {...defaultProps} studyConfig={studyConfig} allConfigs={{ hash1: studyConfig }} visibleParticipants={[participant]} />);
+    const column = capturedTableOptions!.columns.find(({ header }) => header === 'Correct Answers')!;
+    expect(column.accessorFn!(participant)).toEqual([false]);
+  } finally { cleanup(); }
 });

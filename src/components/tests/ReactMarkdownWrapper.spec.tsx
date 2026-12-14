@@ -2,12 +2,14 @@ import { ReactNode } from 'react';
 import { render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  describe, expect, test, vi,
+  afterEach, describe, expect, test, vi,
 } from 'vitest';
 import { ReactMarkdownWrapper } from '../ReactMarkdownWrapper';
 
 vi.mock('@mantine/core', () => ({
-  Anchor: ({ children, href }: { children: ReactNode; href?: string }) => <a href={href}>{children}</a>,
+  Anchor: ({
+    children, href, target, rel,
+  }: { children: ReactNode; href?: string; target?: string; rel?: string }) => <a href={href} target={target} rel={rel}>{children}</a>,
   Code: ({ children }: { children: ReactNode }) => <code>{children}</code>,
   Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
   List: Object.assign(
@@ -38,6 +40,8 @@ vi.mock('@mantine/core', () => ({
 
 vi.mock('../../utils/Prefix', () => ({ PREFIX: '/' }));
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('ReactMarkdownWrapper', () => {
   test('renders nothing when text is empty', () => {
     const html = renderToStaticMarkup(<ReactMarkdownWrapper text="" />);
@@ -60,9 +64,10 @@ describe('ReactMarkdownWrapper', () => {
     expect(container.textContent).toContain('text');
   });
 
-  test('appends asterisk to required text', () => {
+  test('places asterisk before required text', () => {
     const { container } = render(<ReactMarkdownWrapper text="Required field" required />);
     expect(container.textContent).toContain('*');
+    expect(container.textContent.indexOf('*')).toBeLessThan(container.textContent.indexOf('Required'));
     expect(container.querySelector('.required-asterisk')).not.toBeNull();
   });
 
@@ -77,6 +82,26 @@ describe('ReactMarkdownWrapper', () => {
     const anchor = container.querySelector('a');
     expect(anchor).not.toBeNull();
     expect(anchor?.href).toContain('example.com');
+  });
+
+  test('preserves target and rel from raw HTML links when no link target override is given', () => {
+    const { container } = render(
+      <ReactMarkdownWrapper text="<a href='https://example.com' target='_blank' rel='nofollow'>Link</a>" />,
+    );
+    const anchor = container.querySelector('a');
+
+    expect(anchor?.target).toBe('_blank');
+    expect(anchor?.rel).toBe('nofollow');
+  });
+
+  test.each([
+    ['dev', 'main'],
+    ['main', 'dev'],
+  ])('points introduction source links to the deployed %s branch', (branch, originalBranch) => {
+    vi.stubEnv('VITE_REPO_URL', `https://github.com/revisit-studies/study/tree/${branch}/public/`);
+    const { container } = render(<ReactMarkdownWrapper text={`[Config](https://github.com/revisit-studies/study/blob/${originalBranch}/public/demo-codemirror/config.json)`} />);
+
+    expect(container.querySelector('a')?.href).toBe(`https://github.com/revisit-studies/study/blob/${branch}/public/demo-codemirror/config.json`);
   });
 
   test('renders code blocks', () => {

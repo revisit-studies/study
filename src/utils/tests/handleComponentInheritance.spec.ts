@@ -1,8 +1,8 @@
 import {
   describe, expect, test, vi,
 } from 'vitest';
-import type { IndividualComponent, InheritedComponent } from '../../parser/types';
-import { getComponent, studyComponentToIndividualComponent } from '../handleComponentInheritance';
+import type { IndividualComponent, InheritedComponent, ResponseVisibilityCondition } from '../../parser/types';
+import { getComponent, getHelpTextPath, studyComponentToIndividualComponent } from '../handleComponentInheritance';
 import { makeStudyConfig } from '../../tests/utils';
 
 vi.mock('../../parser/utils', () => ({
@@ -45,5 +45,45 @@ describe('getComponent', () => {
     const comp: IndividualComponent = { type: 'markdown', path: '/intro.md', response: [] };
     const config = makeStudyConfig({ components: { intro: comp } });
     expect(getComponent('intro', config)).toEqual(comp);
+  });
+});
+
+test.each<[ResponseVisibilityCondition, ResponseVisibilityCondition]>([
+  [{ responseId: 'control', comparison: 'equals', value: 'yes' }, { responseId: 'control', comparison: 'doesNotEqual', value: 'yes' }],
+  [{ responseId: 'control', comparison: 'doesNotEqual', value: 'yes' }, { responseId: 'control', comparison: 'equals', value: 'no' }],
+  [{ responseId: 'control', comparison: 'equals', value: ['a', 'b'] }, { responseId: 'control', comparison: 'equals', value: ['c'] }],
+])('replaces the entire inherited condition %j with %j', (original, replacement) => {
+  const base: IndividualComponent = {
+    type: 'questionnaire',
+    response: [{
+      id: 'dependent', type: 'shortText', prompt: 'Base prompt', visibleIf: original,
+    }],
+  };
+  const inherited: InheritedComponent = {
+    baseComponent: 'base',
+    response: [{
+      id: 'dependent', type: 'shortText', prompt: 'Override prompt', visibleIf: replacement,
+    }],
+  };
+  const config = makeStudyConfig({ baseComponents: { base } });
+  const result = studyComponentToIndividualComponent(inherited, config);
+  expect(result.response?.[0].visibleIf).toEqual(replacement);
+  expect(base.response?.[0].visibleIf).toEqual(original);
+  expect(inherited.response?.[0].visibleIf).toEqual(replacement);
+  expect(result.response?.[0].visibleIf).not.toBe(replacement);
+  expect(studyComponentToIndividualComponent({ baseComponent: 'base' }, config).response?.[0].visibleIf).toEqual(original);
+});
+
+describe('getHelpTextPath', () => {
+  const component: IndividualComponent = { type: 'markdown', path: '/intro.md', response: [] };
+
+  test.each([
+    [undefined, undefined, undefined],
+    [undefined, 'study-help.md', 'study-help.md'],
+    ['component-help.md', undefined, 'component-help.md'],
+    ['component-help.md', 'study-help.md', 'component-help.md'],
+  ])('resolves component path %s and study path %s to %s', (componentPath, studyPath, expected) => {
+    const config = makeStudyConfig({ uiConfig: { helpTextPath: studyPath } });
+    expect(getHelpTextPath({ ...component, helpTextPath: componentPath }, config)).toBe(expected);
   });
 });

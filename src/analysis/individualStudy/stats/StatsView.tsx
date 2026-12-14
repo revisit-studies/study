@@ -44,14 +44,22 @@ export function StatsView(
             : (
               <Flex direction="row">
                 {/* Trial selection sidebar */}
-                <Box w={340}>
+                <Box
+                  w={340}
+                  style={{
+                    height: '70vh',
+                    maxHeight: 700,
+                    minHeight: 0,
+                    flexShrink: 0,
+                  }}
+                >
                   <StepsPanel participantAnswers={{}} studyConfig={studyConfig} isAnalysis />
                 </Box>
 
                 <Divider orientation="vertical" mx="md" />
 
                 {/* Visualization and metadata */}
-                <TrialVisualization participantData={visibleParticipants} studyConfig={studyConfig} trialId={trialId} />
+                <TrialVisualization participantData={visibleParticipants} studyConfig={studyConfig} allConfigs={allConfigs} trialId={trialId} />
               </Flex>
             )
         }

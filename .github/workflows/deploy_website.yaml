@@ -18,10 +18,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pages: read
+      pull-requests: read
     if: ${{ github.ref == 'refs/heads/main' }}
+    env:
+      REVISIT_MAIN_BUILD: 'true'
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - uses: actions/setup-node@v7
         with:
@@ -30,35 +37,60 @@ jobs:
 
       - run: yarn install --immutable
 
-      - name: Build main Firebase deployment
-        run: yarn build
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
         env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build main deployment
+        run: |
+          if [ "$GITHUB_REPOSITORY" = "revisit-studies/study" ]; then
+            VITE_RECAPTCHA_ENTERPRISE_SITE_KEY=6LeksfUtAAAAADwbkOg-HyN8ZkMD04uIbJvrSWeX VITE_STORAGE_ENGINE=firebase VITE_REPO_URL=https://github.com/revisit-studies/study/tree/main/public/ yarn build
+          else
+            if [ -z "$VITE_STORAGE_ENGINE" ]; then unset VITE_STORAGE_ENGINE; fi
+            yarn build
+          fi
+        env:
+          VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
-          VITE_STORAGE_ENGINE: firebase
 
       - uses: actions/checkout@v7
         with:
-          ref: gh-pages
           path: .pages
           fetch-depth: 1
 
-      - name: Deploy current-only main Firebase snapshot
+      - name: Prepare publishing branch
+        run: .github/scripts/checkout-pages-branch.sh ./.pages
+
+      - name: Deploy current-only main snapshot
         run: .github/scripts/publish-pages-snapshot.sh ./dist '' ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
       - name: Build main Supabase deployment
+        if: ${{ github.repository == 'revisit-studies/study' }}
         run: yarn build
         env:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/supabase/"
+          VITE_REPO_URL: "https://github.com/revisit-studies/study/tree/main/public/"
           VITE_STORAGE_ENGINE: supabase
+          REVISIT_NOINDEX: "true"
 
       - name: Deploy current-only main Supabase snapshot
+        if: ${{ github.repository == 'revisit-studies/study' }}
         run: .github/scripts/publish-pages-snapshot.sh ./dist supabase ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
   deploy-dev:
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/dev' }}
     permissions:
       contents: write
+      pages: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
 
@@ -69,36 +101,64 @@ jobs:
 
       - run: yarn install --immutable
 
-      - name: Build dev Firebase deployment
-        run: yarn build
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
         env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build dev deployment
+        run: |
+          if [ "$GITHUB_REPOSITORY" = "revisit-studies/study" ]; then
+            VITE_RECAPTCHA_ENTERPRISE_SITE_KEY=6LeksfUtAAAAADwbkOg-HyN8ZkMD04uIbJvrSWeX VITE_STORAGE_ENGINE=firebase VITE_REPO_URL=https://github.com/revisit-studies/study/tree/dev/public/ yarn build
+          else
+            if [ -z "$VITE_STORAGE_ENGINE" ]; then unset VITE_STORAGE_ENGINE; fi
+            yarn build
+          fi
+        env:
+          VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/dev/"
-          VITE_STORAGE_ENGINE: firebase
+          REVISIT_NOINDEX: "true"
 
       - uses: actions/checkout@v7
         with:
-          ref: gh-pages
           path: .pages
           fetch-depth: 1
 
-      - name: Deploy current-only dev Firebase snapshot
+      - name: Prepare publishing branch
+        run: .github/scripts/checkout-pages-branch.sh ./.pages
+
+      - name: Deploy current-only dev snapshot
         run: .github/scripts/publish-pages-snapshot.sh ./dist dev ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
       - name: Build dev Supabase deployment
+        if: ${{ github.repository == 'revisit-studies/study' }}
         run: yarn build
         env:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/dev-supabase/"
+          VITE_REPO_URL: "https://github.com/revisit-studies/study/tree/dev/public/"
           VITE_STORAGE_ENGINE: supabase
+          REVISIT_NOINDEX: "true"
 
       - name: Deploy current-only dev Supabase snapshot
+        if: ${{ github.repository == 'revisit-studies/study' }}
         run: .github/scripts/publish-pages-snapshot.sh ./dist dev-supabase ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
   pr-deploy:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pages: read
       pull-requests: write
     if: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+    env:
+      REVISIT_PR_NUMBER: ${{ github.event.pull_request.number }}
+      REVISIT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
     steps:
       - name: Comment on PR
@@ -119,22 +179,43 @@ jobs:
 
       - run: yarn install --immutable
 
-      # Build with github environment variables
-      - name: Build with github environment variables
-        if: ${{ vars.VITE_STORAGE_ENGINE != '' }}
-        run: VITE_STORAGE_ENGINE=$VITE_STORAGE_ENGINE VITE_BASE_PATH=$VITE_BASE_PATH yarn build
+      - name: Find site origin for link previews
+        run: .github/scripts/site-origin.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build PR deployment
+        if: ${{ github.repository != 'revisit-studies/study' }}
+        run: |
+          if [ -z "$VITE_STORAGE_ENGINE" ]; then unset VITE_STORAGE_ENGINE; fi
+          yarn build
         env:
           VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/PR${{ github.event.number }}/"
+          REVISIT_NOINDEX: "true"
+
+      - name: Build with github environment variables
+        if: ${{ github.repository == 'revisit-studies/study' && vars.VITE_STORAGE_ENGINE != '' }}
+        run: VITE_STORAGE_ENGINE=$VITE_STORAGE_ENGINE VITE_BASE_PATH=$VITE_BASE_PATH yarn build
+        env:
+          VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: "6LeksfUtAAAAADwbkOg-HyN8ZkMD04uIbJvrSWeX"
+          VITE_STORAGE_ENGINE: ${{ vars.VITE_STORAGE_ENGINE }}
+          VITE_BASE_PATH: "/${{ github.event.repository.name }}/PR${{ github.event.number }}/"
+          REVISIT_NOINDEX: "true"
 
       - uses: actions/checkout@v7
         with:
-          ref: gh-pages
           path: .pages
           fetch-depth: 1
 
+      - name: Prepare publishing branch
+        run: .github/scripts/checkout-pages-branch.sh ./.pages
+
       - name: Push current-only PR deploy preview
         run: .github/scripts/publish-pages-snapshot.sh ./dist "PR${{ github.event.number }}" ./.pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_PRUNE_CLOSED_PREVIEWS: '1'
 
       - name: Update comment
         uses: hasura/comment-progress@v2.3.0
@@ -143,4 +224,4 @@ jobs:
           repository: ${{ github.repository }}
           number: ${{ github.event.number }}
           id: deploy-preview
-          message: "A preview of ${{ github.event.after }} is uploaded and can be seen here:\n\n ✨ https://revisit.dev/${{ github.event.repository.name }}/PR${{ github.event.number }} ✨\n\nChanges may take a few minutes to propagate."
+          message: "A preview of ${{ github.event.pull_request.head.sha }} is uploaded and can be seen here:\n\n ✨ https://revisit.dev/${{ github.event.repository.name }}/PR${{ github.event.number }} ✨\n\nChanges may take a few minutes to propagate."

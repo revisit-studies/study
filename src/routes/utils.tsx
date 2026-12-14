@@ -2,7 +2,7 @@ import { useNavigate, useParams } from 'react-router';
 import {
   useEffect, useMemo, useState,
 } from 'react';
-import { ModuleNamespace } from 'vite/types/hot';
+import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import {
   useFlatSequence, useStoreActions, useStoreDispatch, useStoreSelector,
 } from '../store/store';
@@ -11,6 +11,10 @@ import { JumpFunctionParameters, JumpFunctionReturnVal } from '../store/types';
 import { findFuncBlock } from '../utils/getSequenceFlatMap';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { getComponent } from '../utils/handleComponentInheritance';
+import { getGlobalStoreContextBeforeTrial } from '../store/globalStoreProvenance';
+import { useGlobalStoreSavePending } from '../store/hooks/useGlobalStoreSavePending';
+import { useStartupInteractionBlocked } from '../components/StartupContext';
+import { getStudyModule, useStudyModules } from '../utils/studyModules';
 
 export function useStudyId(): string {
   const { studyId } = useParams();
@@ -36,30 +40,40 @@ export function useCurrentStep() {
   return decrypted;
 }
 
-const modules = import.meta.glob(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: true },
-) as Record<string, ModuleNamespace>;
-
 export function useCurrentComponent(): string {
+  const studyModulesVersion = useStudyModules();
+  const savePending = useGlobalStoreSavePending();
+  const isAnalysis = useIsAnalysis();
   const { funcIndex } = useParams();
+  const globalVariables = useStoreSelector((state) => state.globalVariables);
+  const globalGraph = useStoreSelector((state) => state.globalStoreGraph);
   const _answers = useStoreSelector((state) => state.answers);
   const studyConfig = useStudyConfig();
+  const participantSequence = useStoreSelector((state) => state.sequence);
   const currentStep = useCurrentStep();
   const flatSequence = useFlatSequence();
   const navigate = useNavigate();
   const studyId = useStudyId();
   const storeDispatch = useStoreDispatch();
   const { pushToFuncSequence } = useStoreActions();
-
-  const [indexWhenSettingComponentName, setIndexWhenSettingComponentName] = useState<number | null>(null);
+  const startupInteractionBlocked = useStartupInteractionBlocked();
 
   const currentComponent = useMemo(() => (typeof currentStep === 'number' ? getComponent(flatSequence[currentStep], studyConfig) : currentStep.includes('reviewer-') || currentStep.startsWith('__') ? currentStep : null), [currentStep, flatSequence, studyConfig]);
 
-  const [compName, setCompName] = useState('__dynamicLoading');
+  const generatedScope = typeof currentStep === 'number'
+    ? `${flatSequence[currentStep]}_${currentStep}_${funcIndex ? decryptIndex(funcIndex) : 0}` : currentStep;
+  const [generatedComponent, setGeneratedComponent] = useState<{ name: string; scope: string } | null>(null);
+  // Every hook instance must resolve an existing dynamic trial before consumers snapshot its data.
+  const savedComponentName = useMemo(() => {
+    if (typeof currentStep !== 'number' || currentComponent) return undefined;
+    const funcName = flatSequence[currentStep];
+    const index = funcIndex ? decryptIndex(funcIndex) : 0;
+    return Object.entries(_answers).find(([key, answer]) => key.startsWith(`${funcName}_${currentStep}_`)
+      && key.endsWith(`_${index}`)
+      && typeof answer.componentName === 'string'
+      && answer.componentName.length > 0
+      && Boolean(getComponent(answer.componentName, studyConfig)))?.[1].componentName;
+  }, [_answers, currentComponent, currentStep, flatSequence, funcIndex, studyConfig]);
 
   const nextFunc:((params: JumpFunctionParameters<unknown>) => JumpFunctionReturnVal) | null = useMemo(() => {
     if (typeof currentStep === 'number' && !currentComponent) {
@@ -69,58 +83,58 @@ export function useCurrentComponent(): string {
         return null;
       }
 
-      const reactPath = `../public/${block.functionPath}`;
-      const newFunc = reactPath in modules ? modules[reactPath].default : null;
+      const newFunc = getStudyModule(block.functionPath)?.default as ((params: JumpFunctionParameters<unknown>) => JumpFunctionReturnVal) | undefined;
 
-      return newFunc;
+      return newFunc ?? null;
     }
     return null;
-  }, [currentComponent, currentStep, flatSequence, studyConfig.sequence]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentComponent, currentStep, flatSequence, studyConfig.sequence, studyModulesVersion]);
 
   useEffect(() => {
-    if (!funcIndex && nextFunc && typeof currentStep === 'number') {
+    if (!startupInteractionBlocked && !savePending && !funcIndex && nextFunc && typeof currentStep === 'number') {
       navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(0)}${window.location.search}`);
     }
-  }, [currentStep, funcIndex, navigate, nextFunc, studyId]);
+  }, [startupInteractionBlocked, savePending, currentStep, funcIndex, navigate, nextFunc, studyId]);
 
   useEffect(() => {
+    if (savePending) return;
     if (typeof currentStep === 'number') {
       const component = getComponent(flatSequence[currentStep], studyConfig);
 
       const funcName = flatSequence[currentStep];
       const decryptedFuncIndex = funcIndex ? decryptIndex(funcIndex) : 0;
 
-      // Restore only answers that resolve to a configured component. Malformed
-      // loading records must not prevent the dynamic function from recreating
-      // the requested iteration.
-      const currentAnswer = Object.entries(_answers).find(([key, answer]) => {
-        const answerCompName = answer.componentName;
-        return key.startsWith(`${funcName}_${currentStep}_`)
-          && key.endsWith(`_${decryptedFuncIndex}`)
-          && typeof answerCompName === 'string'
-          && answerCompName.length > 0
-          && Boolean(getComponent(answerCompName, studyConfig));
-      });
-      const answerCompName = currentAnswer?.[1].componentName;
-      if (answerCompName) {
-        setCompName(answerCompName);
-        setIndexWhenSettingComponentName(decryptedFuncIndex);
+      if (savedComponentName) return;
+
+      if (!component && isAnalysis && studyConfig.globalVariables !== undefined) {
+        setGeneratedComponent({ name: 'Notfound', scope: generatedScope });
         return;
       }
-
       // in a func component
       if (!component && nextFunc !== null) {
+        const configuredBlock = findFuncBlock(flatSequence[currentStep], studyConfig.sequence);
+        const participantBlock = findFuncBlock(flatSequence[currentStep], participantSequence);
+        const customParameters = configuredBlock?.parameters || participantBlock?.parameters
+          ? {
+            ...(configuredBlock?.parameters || {}),
+            ...(participantBlock?.parameters || {}),
+          }
+          : undefined;
+        const context = studyConfig.globalVariables !== undefined
+          ? getGlobalStoreContextBeforeTrial(globalGraph, studyConfig.globalVariables, currentStep, decryptedFuncIndex)
+          : { store: globalVariables, answers: _answers };
         const { component: currCompName, parameters: _params, correctAnswer } = nextFunc({
-          answers: _answers,
-          customParameters: findFuncBlock(flatSequence[currentStep], studyConfig.sequence)?.parameters,
+          store: Object.freeze({ ...context.store }),
+          answers: context.answers,
+          customParameters,
           currentStep,
           currentBlock: flatSequence[currentStep],
         });
 
         if (currCompName !== null) {
           if (funcIndex) {
-            setCompName(currCompName);
-            setIndexWhenSettingComponentName(decryptedFuncIndex);
+            setGeneratedComponent({ name: currCompName, scope: generatedScope });
 
             storeDispatch(pushToFuncSequence({
               component: currCompName,
@@ -132,15 +146,19 @@ export function useCurrentComponent(): string {
             }));
           }
         } else {
-          setCompName('__dynamicLoading');
-          setIndexWhenSettingComponentName(null);
+          setGeneratedComponent(null);
 
-          navigate(`/${studyId}/${encryptIndex(currentStep + 1)}${window.location.search}`);
+          if (!startupInteractionBlocked) {
+            navigate(`/${studyId}/${encryptIndex(currentStep + 1)}${window.location.search}`);
+          }
         }
       }
     }
+  // nextFunc is listed so a dynamic block whose function code arrives after the
+  // first render still generates its component. Its identity only changes when
+  // the block or its code changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStep, funcIndex]);
+  }, [startupInteractionBlocked, savePending, globalGraph, currentStep, funcIndex, participantSequence, studyConfig.sequence, savedComponentName, generatedScope, isAnalysis, nextFunc]);
 
   if (typeof currentStep === 'number' && flatSequence[currentStep] === 'end') {
     return 'end';
@@ -148,7 +166,9 @@ export function useCurrentComponent(): string {
     return typeof currentStep === 'number' ? flatSequence[currentStep] : currentStep.replace('reviewer-', '');
   }
 
-  return indexWhenSettingComponentName !== null && funcIndex && decryptIndex(funcIndex) === indexWhenSettingComponentName ? compName : '__dynamicLoading';
+  if (savedComponentName && funcIndex) return savedComponentName;
+  return generatedComponent && funcIndex && generatedComponent.scope === generatedScope
+    ? generatedComponent.name : '__dynamicLoading';
 }
 
 export function useCurrentIdentifier(): string {

@@ -11,12 +11,15 @@ import { StudyConfig } from '../../../parser/types';
 import { StorageEngine, SequenceAssignment } from '../../../storage/engines/types';
 import { ParticipantSection } from './ParticipantSection';
 import { FirebaseStorageEngine } from '../../../storage/engines/FirebaseStorageEngine';
+import {
+  ParticipantStatus, countParticipantStatuses, getSequenceAssignmentStatus,
+} from '../../../storage/participantStatus';
+import { participantColors } from '../../../utils/colors';
 
 export interface LiveMonitorParticipantProgress {
   assignment: SequenceAssignment;
   progress: number;
-  isCompleted: boolean;
-  isRejected: boolean;
+  status: ParticipantStatus;
 }
 
 export function getFilteredParticipantProgress(
@@ -25,20 +28,12 @@ export function getFilteredParticipantProgress(
   selectedStages: string[],
 ): LiveMonitorParticipantProgress[] {
   return sequenceAssignments
-    .map((assignment) => {
-      const progress = assignment.total > 0 ? (assignment.answered.length / assignment.total) * 100 : 0;
-      const isCompleted = assignment.completed !== null;
-      const isRejected = assignment.rejected;
-
-      return {
-        assignment,
-        progress,
-        isCompleted,
-        isRejected,
-      };
-    })
-    .filter(({ isCompleted, isRejected, assignment }) => {
-      const status = isRejected ? 'rejected' : (isCompleted ? 'completed' : 'inProgress');
+    .map((assignment) => ({
+      assignment,
+      progress: assignment.total > 0 ? (assignment.answered.length / assignment.total) * 100 : 0,
+      status: getSequenceAssignmentStatus(assignment),
+    }))
+    .filter(({ status, assignment }) => {
       const statusMatch = includedParticipants.includes(status);
       const stageMatch = selectedStages.includes('ALL') || selectedStages.includes(assignment.stage || '');
 
@@ -48,18 +43,24 @@ export function getFilteredParticipantProgress(
 }
 
 export function groupParticipantProgress(filteredParticipantProgress: LiveMonitorParticipantProgress[]) {
-  const inProgress = filteredParticipantProgress.filter((participant) => !participant.isCompleted && !participant.isRejected);
-  const completed = filteredParticipantProgress.filter((participant) => participant.isCompleted && !participant.isRejected);
-  const rejected = filteredParticipantProgress.filter((participant) => participant.isRejected);
+  const byStatus = (status: ParticipantStatus) => filteredParticipantProgress.filter(
+    (participant) => participant.status === status,
+  );
 
-  return { inProgress, completed, rejected };
+  return {
+    inProgress: byStatus('inProgress'),
+    completed: byStatus('completed'),
+    rejected: byStatus('rejected'),
+    timedOut: byStatus('timedOut'),
+    completedLate: byStatus('completedLate'),
+  };
 }
 
 // Progress label components
-function InProgressLabel({ assignment, progress }: { assignment: SequenceAssignment; progress: number }) {
+function InProgressLabel({ assignment, progress, color }: { assignment: SequenceAssignment; progress: number; color: string }) {
   return (
     <Text
-      c="orange"
+      c={color}
       fw={700}
       ta="center"
       size="xs"
@@ -70,24 +71,19 @@ function InProgressLabel({ assignment, progress }: { assignment: SequenceAssignm
   );
 }
 
-function CompletedLabel() {
+function CompletedLabel({ color }: { color: string }) {
   return (
     <Center>
-      <ActionIcon color="teal" variant="light" radius="xl" size="sm">
+      <ActionIcon color={color} c={color} variant="light" radius="xl" size="sm">
         <IconCheck size={16} />
       </ActionIcon>
     </Center>
   );
 }
 
-function RejectedLabel({ progress }: { progress: number }) {
+function PercentLabel({ progress, color }: { progress: number; color: string }) {
   return (
-    <Text
-      c="red"
-      fw={700}
-      ta="center"
-      size="xs"
-    >
+    <Text c={color} fw={700} ta="center" size="xs">
       {Math.round(progress)}
       %
     </Text>
@@ -210,6 +206,17 @@ export function LiveMonitorView({
     [filteredParticipantProgress],
   );
 
+  const statusCounts = useMemo(
+    () => countParticipantStatuses(filteredParticipantProgress, (participant) => participant.status),
+    [filteredParticipantProgress],
+  );
+
+  const connectionColor = {
+    connected: 'var(--mantine-color-green-text)',
+    connecting: 'var(--mantine-color-orange-text)',
+    disconnected: 'var(--mantine-color-red-text)',
+  }[connectionStatus];
+
   return (
     <Stack gap="sm">
       <Card
@@ -221,7 +228,6 @@ export function LiveMonitorView({
           position: 'sticky',
           top: 0,
           zIndex: 100,
-          backgroundColor: 'white',
           marginBottom: '1rem',
         }}
       >
@@ -234,20 +240,30 @@ export function LiveMonitorView({
               {filteredParticipantProgress.length}
             </Text>
             <Group gap="xs">
-              <Badge color="green" variant="light" size="sm">
-                {filteredParticipantProgress.filter((p) => p.isCompleted && !p.isRejected).length}
+              <Badge color={participantColors.completed} c={participantColors.completed} variant="light" size="sm">
+                {statusCounts.completed}
                 {' '}
                 Completed
               </Badge>
-              <Badge color="orange" variant="light" size="sm">
-                {filteredParticipantProgress.filter((p) => !p.isCompleted && !p.isRejected).length}
+              <Badge color={participantColors.inProgress} c={participantColors.inProgress} variant="light" size="sm">
+                {statusCounts.inProgress}
                 {' '}
                 Active
               </Badge>
-              <Badge color="red" variant="light" size="sm">
-                {filteredParticipantProgress.filter((p) => p.isRejected).length}
+              <Badge color={participantColors.rejected} c={participantColors.rejected} variant="light" size="sm">
+                {statusCounts.rejected}
                 {' '}
                 Rejected
+              </Badge>
+              <Badge color={participantColors.timedOut} c={participantColors.timedOut} variant="light" size="sm">
+                {statusCounts.timedOut}
+                {' '}
+                Timed Out
+              </Badge>
+              <Badge color={participantColors.completedLate} c={participantColors.completedLate} variant="light" size="sm">
+                {statusCounts.completedLate}
+                {' '}
+                Completed Late
               </Badge>
             </Group>
           </Group>
@@ -278,21 +294,15 @@ export function LiveMonitorView({
               position="bottom-end"
             >
               <Indicator
-                color={
-                  connectionStatus === 'connected'
-                    ? 'green'
-                    : connectionStatus === 'connecting'
-                      ? 'yellow'
-                      : 'red'
-                }
+                color={connectionColor}
                 position="top-end"
                 size={10}
                 withBorder
               >
                 {connectionStatus === 'connected' ? (
-                  <IconWifi size={22} color="green" />
+                  <IconWifi size={22} color={connectionColor} />
                 ) : (
-                  <IconWifiOff size={22} color={connectionStatus === 'connecting' ? 'orange' : 'red'} />
+                  <IconWifiOff size={22} color={connectionColor} />
                 )}
               </Indicator>
             </Tooltip>
@@ -305,31 +315,44 @@ export function LiveMonitorView({
       <Stack gap="md">
         <ParticipantSection
           title="In Progress"
-          titleColor="orange"
+          status="inProgress"
           participants={participantGroups.inProgress}
           showProgressHeatmap
           showDynamicBadge
           progressValue={(assignment, progress) => (assignment.isDynamic ? 50 : progress)}
-          progressColor="orange"
           progressLabel={InProgressLabel}
         />
 
         <ParticipantSection
           title="Completed"
-          titleColor="teal"
+          status="completed"
           participants={participantGroups.completed}
           progressValue={() => 100}
-          progressColor="teal"
           progressLabel={CompletedLabel}
         />
 
         <ParticipantSection
           title="Rejected"
-          titleColor="red"
+          status="rejected"
           participants={participantGroups.rejected}
           progressValue={(_, progress) => progress}
-          progressColor="red"
-          progressLabel={RejectedLabel}
+          progressLabel={PercentLabel}
+        />
+
+        <ParticipantSection
+          title="Timed Out"
+          status="timedOut"
+          participants={participantGroups.timedOut}
+          progressValue={(_, progress) => progress}
+          progressLabel={PercentLabel}
+        />
+
+        <ParticipantSection
+          title="Completed Late"
+          status="completedLate"
+          participants={participantGroups.completedLate}
+          progressValue={() => 100}
+          progressLabel={CompletedLabel}
         />
       </Stack>
 

@@ -14,7 +14,7 @@ test('Test website component with previous button', async ({ page }) => {
   });
 
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
 
   await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
 
@@ -75,4 +75,26 @@ test('Test website component with previous button', async ({ page }) => {
   await expect(uploaded).toBeVisible();
 
   await checkSavedAnswers(page, 'demo-html');
+});
+
+// Modules deferred out of a participant's first page load (src/utils/deferredModules.ts and
+// src/components/deferredComponents.ts). Matches dev-server module paths and build chunk names.
+const DEFERRED_MODULE_PATTERN = /\/(StudyAnalysisTabs|AnalysisFooter|VegaController|VideoController|pdfExport)[.-]|\/node_modules\/\.vite\/deps\/(html2pdf|html2canvas|jszip|yaml|react-vega|vega|plyr|wavesurfer|mantine-react-table)/;
+
+test('participant route does not download analysis, PDF, Vega, video, zip or YAML code', async ({ page }) => {
+  const deferredRequests: string[] = [];
+  page.on('request', (request) => {
+    if (DEFERRED_MODULE_PATTERN.test(new URL(request.url()).pathname)) {
+      deferredRequests.push(request.url());
+    }
+  });
+
+  await page.goto('/demo-html');
+  await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
+
+  await nextClick(page);
+  await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();
+  await expect(page.frameLocator('#root iframe').getByRole('img')).toBeVisible();
+
+  expect(deferredRequests).toEqual([]);
 });

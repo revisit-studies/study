@@ -1,6 +1,7 @@
 import {
-  useState, useRef, useEffect, useCallback, useMemo,
+  useState, useRef, useEffect, useCallback, useContext, useMemo,
 } from 'react';
+import { useStudyState } from '../../../../store/hooks/useStudyState';
 import {
   Stack, List, Text, Container, Button,
 } from '@mantine/core';
@@ -10,6 +11,7 @@ import {
 } from '../../../../store/types';
 import { useStoreSelector } from '../../../../store/store';
 import { useIsAnalysis } from '../../../../store/hooks/useIsAnalysis';
+import { RecordingContext } from '../../../../store/hooks/useRecording';
 import { useStoredAnswer } from '../../../../store/hooks/useStoredAnswer';
 import { parseTrialOrder } from '../../../../utils/parseTrialOrder';
 
@@ -80,6 +82,23 @@ export default function ViewingDistanceCalibration({
   setAnswer,
   useTrrack,
 }: StimulusParams<{ blindspotAngle: number }, ViewingDistanceState>) {
+  const currentAnswer = useStoredAnswer();
+  const storedViewingDistance = Number(currentAnswer?.answer?.['dist-calibration-MM']);
+  const storedBallPositions = useMemo(() => {
+    const value = currentAnswer?.answer?.['ball-positions'];
+    if (typeof value !== 'string') {
+      return [];
+    }
+
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) && parsed.every((position) => typeof position === 'number')
+        ? parsed
+        : [];
+    } catch {
+      return [];
+    }
+  }, [currentAnswer]);
   const { actions, registry } = useMemo(() => {
     const reg = Registry.create();
     return {
@@ -100,48 +119,33 @@ export default function ViewingDistanceCalibration({
   const trrack = useTrrack<ViewingDistanceState>({
     registry,
     initialState: {
-      ballPosition: 740,
-      ballPositions: [],
-      viewingDistance: null,
+      ballPosition: storedBallPositions.at(-1) ?? 740,
+      ballPositions: storedBallPositions,
+      viewingDistance: Number.isFinite(storedViewingDistance) && storedViewingDistance > 0 ? storedViewingDistance : null,
     },
   });
+  const restoredState = useStudyState({ trrack });
   const ballRef = useRef<HTMLDivElement>(null);
   const squareRef = useRef<HTMLDivElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   const { blindspotAngle } = parameters;
   const isAnalysis = useIsAnalysis();
+  const isMicrophoneBlocked = useContext(RecordingContext)?.isMicrophoneBlocked;
 
   const ans = useStoreSelector((state) => state.answers);
-  const currentAnswer = useStoredAnswer();
   const cardSizeAnswer = findPreviousCardSizeAnswer(ans, currentAnswer?.trialOrder);
   const pixelsPerMM = Number(cardSizeAnswer?.answer?.pixelsPerMM);
-  const storedViewingDistance = Number(currentAnswer?.answer?.['dist-calibration-MM']);
   const replayState = useMemo(
     () => normalizeViewingDistanceState(provenanceState),
     [provenanceState],
   );
-  const storedBallPositions = useMemo(() => {
-    const value = currentAnswer?.answer?.['ball-positions'];
-    if (typeof value !== 'string') {
-      return [];
-    }
-
-    try {
-      const parsed = JSON.parse(value);
-      return Array.isArray(parsed) && parsed.every((position) => typeof position === 'number')
-        ? parsed
-        : [];
-    } catch {
-      return [];
-    }
-  }, [currentAnswer]);
 
   // States
-  const [ballPositions, setBallPositions] = useState<number[]>([]);
+  const [ballPositions, setBallPositions] = useState<number[]>(restoredState.ballPositions);
   const [isTracking, setIsTracking] = useState(false);
-  const [viewingDistance, setViewingDistance] = useState<number | null>(null);
+  const [viewingDistance, setViewingDistance] = useState<number | null>(restoredState.viewingDistance);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [clickCount, setClickCount] = useState<number>(5);
+  const [clickCount, setClickCount] = useState<number>(Math.max(0, 5 - restoredState.ballPositions.length));
 
   // Calculate viewing distance function
   const calculateViewingDistance = useCallback((positions: number[]) => {
@@ -204,15 +208,15 @@ export default function ViewingDistanceCalibration({
     animationFrameRef.current = requestAnimationFrame(animateBall);
   }, [ballPositions, pixelsPerMM]);
 
-  const stopTracking = () => {
+  const stopTracking = useCallback(() => {
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
     }
     setIsTracking(false);
-  };
+  }, []);
 
   useEffect(() => {
-    if (!isAnalysis && viewingDistance !== null && ballPositions.length === 5) {
+    if (!isMicrophoneBlocked && !isAnalysis && viewingDistance !== null && ballPositions.length === 5) {
       setAnswer({
         status: true,
         answers: {
@@ -223,14 +227,19 @@ export default function ViewingDistanceCalibration({
         },
       });
     }
-  }, [isAnalysis, viewingDistance, ballPositions, setAnswer]);
+  }, [isAnalysis, isMicrophoneBlocked, viewingDistance, ballPositions, setAnswer]);
 
   useEffect(() => {
-    const handleKeyPress = (event: KeyboardEvent) => {
-      if (isAnalysis) {
-        return;
+    if (isAnalysis) return undefined;
+    if (isMicrophoneBlocked) {
+      if (isTracking) {
+        stopTracking();
+        resetBall();
       }
+      return undefined;
+    }
 
+    const handleKeyPress = (event: KeyboardEvent) => {
       if (event.code === 'Space') {
         event.preventDefault();
 
@@ -266,26 +275,12 @@ export default function ViewingDistanceCalibration({
     ballPositions,
     calculateViewingDistance,
     isAnalysis,
+    isMicrophoneBlocked,
     isTracking,
     startBlindspotTracking,
+    stopTracking,
     trrack,
   ]);
-
-  // Reset state when pixelsPerMM changes
-  useEffect(() => {
-    setViewingDistance(null);
-    setIsTracking(false);
-    setBallPositions([]);
-    setClickCount(5);
-    resetBall();
-
-    return () => {
-      setViewingDistance(null);
-      setIsTracking(false);
-      setBallPositions([]);
-      setClickCount(5);
-    };
-  }, []);
 
   useEffect(() => {
     if (replayState) {
@@ -296,18 +291,8 @@ export default function ViewingDistanceCalibration({
       if (ballRef.current) {
         ballRef.current.style.left = `${replayState.ballPosition}px`;
       }
-      return;
     }
-
-    if (!Number.isFinite(storedViewingDistance) || storedViewingDistance <= 0) {
-      return;
-    }
-
-    setBallPositions(storedBallPositions);
-    setViewingDistance(storedViewingDistance);
-    setIsTracking(false);
-    setClickCount(Math.max(0, 5 - storedBallPositions.length));
-  }, [replayState, storedBallPositions, storedViewingDistance]);
+  }, [replayState]);
 
   // Cleanup animation frame on unmount
   useEffect(() => () => {

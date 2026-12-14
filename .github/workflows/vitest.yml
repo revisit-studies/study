@@ -24,3 +24,11 @@ jobs:
 
       - name: Run unit tests
         run: yarn unittest
+
+      - name: Run storage migration tests
+        run: |
+          python3 supabase/tests/migrate-storage.spec.py
+          python3 supabase/tests/prepare-pg17-upgrade.spec.py
+
+      - name: Verify transactional admission fence
+        run: bash supabase/tests/admission-fence.spec.sh
