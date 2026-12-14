@@ -8,7 +8,7 @@ import { MatrixInput } from '../MatrixInput';
 
 vi.mock('@mantine/core', () => {
   const Radio = Object.assign(
-    ({ value }: { value: string }) => <input readOnly type="radio" value={value} />,
+    ({ value, 'aria-label': ariaLabel }: { value: string; 'aria-label'?: string }) => <input readOnly type="radio" value={value} aria-label={ariaLabel} />,
     {
       Group: ({ children, value }: { children: ReactNode; value?: string }) => (
         <div data-radio-value={value || ''}>{children}</div>
@@ -18,8 +18,8 @@ vi.mock('@mantine/core', () => {
 
   return {
     Box: ({ children, className, style }: { children: ReactNode; className?: string; style?: React.CSSProperties }) => <div className={className} style={style}>{children}</div>,
-    Checkbox: ({ checked, value }: { checked?: boolean; value: string }) => (
-      <input readOnly type="checkbox" checked={checked} value={value} />
+    Checkbox: ({ checked, value, 'aria-label': ariaLabel }: { checked?: boolean; value: string; 'aria-label'?: string }) => (
+      <input readOnly type="checkbox" checked={checked} value={value} aria-label={ariaLabel} />
     ),
     Radio,
     Text: ({ children, role, ...props }: { children: ReactNode; role?: string; [key: string]: unknown }) => <span role={role} {...props}>{children}</span>,
@@ -44,6 +44,7 @@ vi.mock('../InputLabel', () => ({
 
 vi.mock('../OptionLabel', () => ({
   OptionLabel: ({ label }: { label: string }) => <span>{label}</span>,
+  useOptionTextTemplate: () => (value: string) => value,
 }));
 
 describe('MatrixInput', () => {
@@ -77,6 +78,30 @@ describe('MatrixInput', () => {
     expect(markup).toContain('Unpleasant');
     expect(markup).toContain('Pleasant');
     expect(markup).toContain('data-radio-value=""');
+    expect(markup).toContain('aria-label="Unpleasant to Pleasant: 1"');
+    expect(markup).toContain('aria-label="Unpleasant to Pleasant: 7"');
+  });
+
+  it('names each checkbox by its row and column', () => {
+    const response: MatrixResponse = {
+      id: 'pets',
+      prompt: 'Pets',
+      type: 'matrix-checkbox',
+      answerOptions: ['Own one', 'Owned one'],
+      questionOptions: ['Cat', 'Dog'],
+    };
+    const markup = renderToStaticMarkup(
+      <MatrixInput
+        response={response}
+        answer={{ value: {} }}
+        index={0}
+        disabled={false}
+        enumerateQuestions={false}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Cat: Own one"');
+    expect(markup).toContain('aria-label="Dog: Owned one"');
   });
 
   it('renders row feedback below each matrix row label', () => {

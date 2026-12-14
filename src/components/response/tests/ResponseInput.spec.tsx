@@ -158,6 +158,7 @@ vi.mock('@mantine/core', () => {
     Flex: Div,
     Box: Div,
     Text: Span,
+    VisuallyHidden: Span,
     Kbd: ({ children }: { children?: ReactNode }) => <kbd>{children}</kbd>,
     Tooltip: ({ children, label }: { children?: ReactNode; label?: ReactNode }) => (
       <div title={String(label)}>{children}</div>

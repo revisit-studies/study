@@ -11,7 +11,7 @@ import checkboxClasses from './css/Checkbox.module.css';
 import radioClasses from './css/Radio.module.css';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { InputLabel } from './InputLabel';
-import { OptionLabel } from './OptionLabel';
+import { OptionLabel, useOptionTextTemplate } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import { getMatrixAnswerOptions, isMatrixDontKnowValue, MATRIX_DONT_KNOW_OPTION } from '../../utils/responseOptions';
 import { AnswerStatus } from '../../utils/correctAnswer';
@@ -24,6 +24,7 @@ function CheckboxComponent({
   answer,
   onChange,
   disabled,
+  optionName,
 }: {
   _choices: ParsedStringOption[],
   _n: number,
@@ -32,6 +33,7 @@ function CheckboxComponent({
   answer: { value?: Record<string, string> },
   onChange: (event: ChangeEvent<HTMLInputElement>, questionKey: string, option: ParsedStringOption) => void
   disabled: boolean
+  optionName: (option: ParsedStringOption) => string
 }) {
   return (
     <div
@@ -49,6 +51,7 @@ function CheckboxComponent({
           checked={(answer.value?.[question] || '').split('|').includes(checkbox.value)}
           onChange={(event) => onChange(event, question, checkbox)}
           value={checkbox.value}
+          aria-label={optionName(checkbox)}
           classNames={{ input: checkboxClasses.fixDisabled, icon: checkboxClasses.fixDisabledIcon }}
         />
       ))}
@@ -64,6 +67,7 @@ function RadioGroupComponent({
   answer,
   onChange,
   disabled,
+  optionName,
 }: {
   _choices: ParsedStringOption[],
   _n: number,
@@ -72,7 +76,8 @@ function RadioGroupComponent({
   response: MatrixResponse,
   answer: { value?: Record<string, string> },
   onChange: (val: string, questionKey: string) => void,
-  disabled: boolean
+  disabled: boolean,
+  optionName: (option: ParsedStringOption) => string,
 }) {
   return (
     <Radio.Group
@@ -97,6 +102,7 @@ function RadioGroupComponent({
           <Radio
             disabled={disabled}
             value={radio.value}
+            aria-label={optionName(radio)}
             key={`${radio.label}-${idx}`}
             classNames={{ radio: radioClasses.fixDisabled, icon: radioClasses.fixDisabledIcon }}
             onClick={() => {
@@ -151,6 +157,15 @@ export function MatrixInput({
     () => Object.fromEntries(questions.map((question) => [question.value, question])),
     [questions],
   );
+
+  // Each cell is named by its row and column, e.g. "Cat: Likely"
+  const template = useOptionTextTemplate();
+  const optionName = (questionKey: string) => (option: ParsedStringOption) => {
+    const question = questionsByValue[questionKey];
+    const row = template(question?.leftLabel || question?.label || questionKey, true);
+    const rowName = question?.rightLabel ? `${row} to ${template(question.rightLabel, true)}` : row;
+    return `${rowName}: ${template(option.label, true)}`;
+  };
 
   const storedAnswer = useStoredAnswer();
   const questionOrders = useMemo(() => storedAnswer?.questionOrders ?? {}, [storedAnswer]);
@@ -410,6 +425,7 @@ export function MatrixInput({
                     _n={_n}
                     onChange={onChangeRadio}
                     response={response}
+                    optionName={optionName(questionKey)}
                   />
                 )
                 : (
@@ -421,6 +437,7 @@ export function MatrixInput({
                     _choices={_choices}
                     _n={_n}
                     onChange={onChangeCheckbox}
+                    optionName={optionName(questionKey)}
                   />
                 )}
             </div>

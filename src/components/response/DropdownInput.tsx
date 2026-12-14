@@ -1,7 +1,7 @@
 import { MultiSelect, Select } from '@mantine/core';
 import { DropdownResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
-import { InputLabel } from './InputLabel';
+import { InputLabel, withInfoText } from './InputLabel';
 import { OptionLabel, useOptionTextTemplate } from './OptionLabel';
 import { getDropdownOptions, isMultiselectDropdown } from '../../utils/dropdownOptions';
 
@@ -43,9 +43,10 @@ export function DropdownInput({
   return (
     isMultiselect ? (
       <MultiSelect
+        aria-required={required}
         disabled={disabled}
-        label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}
-        description={secondaryText}
+        label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} requiredInLabel={false} />}
+        description={withInfoText(secondaryText, infoText)}
         placeholder={!answer.value || answer.value.length === 0 ? resolvedPlaceholder : ' '}
         data={optionsAsStringOptions}
         radius="md"
@@ -58,14 +59,16 @@ export function DropdownInput({
         classNames={{ input: classes.fixDisabled, inputField: classes.multiSelectSearch, pillsList: classes.multiSelectPills }}
         maxDropdownHeight={200}
         clearable
+        clearButtonProps={{ 'aria-label': 'Clear selection' }}
         searchable
         renderOption={renderOption}
       />
     ) : (
       <Select
+        aria-required={required}
         disabled={disabled}
-        label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}
-        description={secondaryText}
+        label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} requiredInLabel={false} />}
+        description={withInfoText(secondaryText, infoText)}
         placeholder={resolvedPlaceholder}
         data={optionsAsStringOptions}
         radius="md"

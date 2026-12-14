@@ -66,6 +66,29 @@ describe('TimeResponseInput', () => {
     expect((container.querySelector('input[type="hidden"]') as HTMLInputElement).value).toBe('14:28:30');
   });
 
+  test('names the clear button', () => {
+    const response: TimeResponse = {
+      id: 'time',
+      prompt: 'Select a time.',
+      type: 'time',
+      required: true,
+    };
+
+    render(
+      <MantineProvider env="test">
+        <TimeResponseInput
+          response={response}
+          disabled={false}
+          answer={{ value: '14:28' }}
+          index={1}
+          enumerateQuestions={false}
+        />
+      </MantineProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Clear time' })).toBeTruthy();
+  });
+
   test('reports a complete value in 24-hour format', () => {
     const onChange = vi.fn();
     const response: TimeResponse = {

@@ -1,11 +1,12 @@
 import { NumberInput } from '@mantine/core';
 import { NumericalResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
-import { InputLabel } from './InputLabel';
+import { InputLabel, withInfoText } from './InputLabel';
 
 export function NumericInput({
   response,
   disabled,
+  readOnly,
   answer,
   error,
   index,
@@ -13,6 +14,7 @@ export function NumericInput({
 }: {
   response: NumericalResponse;
   disabled: boolean;
+  readOnly?: boolean;
   answer: { value?: number };
   error?: string | null;
   index: number;
@@ -28,10 +30,12 @@ export function NumericInput({
 
   return (
     <NumberInput
+      aria-required={required}
       disabled={disabled}
+      readOnly={readOnly}
       placeholder={placeholder}
-      label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}
-      description={secondaryText}
+      label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} requiredInLabel={false} />}
+      description={withInfoText(secondaryText, infoText)}
       radius="md"
       size="md"
       {...answer}

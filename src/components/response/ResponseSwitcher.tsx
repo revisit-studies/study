@@ -109,6 +109,12 @@ export function ResponseSwitcher({
 
   const [searchParams] = useSearchParams();
 
+  // Text fields filled from a URL parameter stay readable, disabled fields are skipped or read as unavailable
+  const capturedReadOnly = useMemo(
+    () => !!response.paramCapture && !!searchParams.get(response.paramCapture) && ['shortText', 'numerical', 'longText'].includes(response.type),
+    [response.paramCapture, response.type, searchParams],
+  );
+
   const enumerateQuestions = useMemo(() => config?.enumerateQuestions ?? studyConfig.uiConfig.enumerateQuestions ?? false, [config, studyConfig]);
 
   useFetchStylesheet(response.stylesheetPath);
@@ -144,10 +150,10 @@ export function ResponseSwitcher({
 
     if (response.paramCapture) {
       const responseParam = searchParams.get(response.paramCapture);
-      return inputDisabled || !!responseParam;
+      return inputDisabled || (!!responseParam && !capturedReadOnly);
     }
     return inputDisabled;
-  }, [completed, isReadOnlyScreenVisit, currentStep, flatSequence, response.paramCapture, inputDisabled, sequence.components, nextConfig?.previousButton, searchParams]);
+  }, [completed, isReadOnlyScreenVisit, currentStep, flatSequence, response.paramCapture, inputDisabled, sequence.components, nextConfig?.previousButton, searchParams, capturedReadOnly]);
   const isDisabled = isStateDisabled || isDelayedDisabled;
 
   const fieldInitialValue = useMemo(() => {
@@ -311,6 +317,7 @@ export function ResponseSwitcher({
       <NumericInput
         response={withTemplatedFields(response)}
         disabled={isDisabled || dontKnowChecked}
+        readOnly={capturedReadOnly}
         answer={ans as { value: number }}
         error={responseError}
         index={index}
@@ -321,6 +328,7 @@ export function ResponseSwitcher({
       <StringInput
         response={withTemplatedFields(response)}
         disabled={isDisabled || dontKnowChecked}
+        readOnly={capturedReadOnly}
         answer={ans as { value: string }}
         error={responseError}
         index={index}
@@ -351,6 +359,7 @@ export function ResponseSwitcher({
       <TextAreaInput
         response={withTemplatedFields(response)}
         disabled={isDisabled || dontKnowChecked}
+        readOnly={capturedReadOnly}
         answer={ans as { value: string }}
         error={responseError}
         index={index}
