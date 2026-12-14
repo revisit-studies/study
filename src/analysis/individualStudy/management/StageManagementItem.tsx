@@ -3,11 +3,11 @@ import {
   Title, Divider, SegmentedControl, Modal, Popover, Tooltip,
 } from '@mantine/core';
 import {
-  useCallback, useEffect, useMemo, useRef, useState,
+  ReactNode, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import isEqual from 'lodash.isequal';
 import {
-  IconEdit, IconCheck, IconQuestionMark, IconX,
+  IconCheck, IconQuestionMark, IconX,
 } from '@tabler/icons-react';
 import {
   MantineReactTable,
@@ -47,19 +47,35 @@ type BetweenSubjectsCombinationRow = {
 
 const DEFAULT_STAGE_COLOR = DISTINCT_COLOR_PALETTE[0];
 
-function StageColorSwatch({ color, label }: { color: string; label?: string }) {
+function StageColorPopover({
+  children, color, label, onChange, onClick, opened,
+}: {
+  children: ReactNode;
+  color: string;
+  label: string;
+  onChange: (opened: boolean) => void;
+  onClick: () => void;
+  opened: boolean;
+}) {
   return (
-    <div
-      aria-label={label}
-      style={{
-        width: 14,
-        height: 14,
-        flex: '0 0 auto',
-        backgroundColor: color,
-        border: '1px solid var(--mantine-color-default-border)',
-        borderRadius: 4,
-      }}
-    />
+    <Popover onChange={onChange} opened={opened} position="bottom-start" shadow="md">
+      <Popover.Target>
+        <Tooltip label="Change color" disabled={opened}>
+          <ActionIcon size="sm" aria-label={label} onClick={onClick} variant="default">
+            <div
+              style={{
+                width: 14,
+                height: 14,
+                backgroundColor: color,
+                border: '1px solid var(--mantine-color-default-border)',
+                borderRadius: 4,
+              }}
+            />
+          </ActionIcon>
+        </Tooltip>
+      </Popover.Target>
+      <Popover.Dropdown>{children}</Popover.Dropdown>
+    </Popover>
   );
 }
 
@@ -1082,50 +1098,38 @@ export function StageManagementItem({ studyId, studyConfig }: { studyId: string;
                 </Table.Td>
                 <Table.Td>
                   <Group gap="xs" wrap="nowrap">
-                    <StageColorSwatch color={stage.color} label={`${stage.stageName} color`} />
-                    <Text size="sm">{stage.stageName}</Text>
-                    <Popover
+                    <StageColorPopover
+                      color={stage.color}
+                      label={`Change color for stage ${stage.stageName}`}
                       onChange={(opened) => {
                         if (!opened && editingIndex === index) {
                           handleCancelEdit();
                         }
                       }}
+                      onClick={() => handleEditStage(index)}
                       opened={editingIndex === index}
-                      position="bottom-start"
-                      shadow="md"
                     >
-                      <Popover.Target>
-                        <ActionIcon
-                          size="sm"
-                          aria-label={`Edit color for stage ${stage.stageName}`}
-                          onClick={() => handleEditStage(index)}
-                          variant="subtle"
-                        >
-                          <IconEdit size={16} />
-                        </ActionIcon>
-                      </Popover.Target>
-                      <Popover.Dropdown>
-                        <Stack gap="xs">
-                          <StageColorPicker
-                            label={`Color for stage ${stage.stageName}`}
-                            onChange={setEditingStageColor}
-                            value={editingStageColor}
-                          />
-                          <Group justify="flex-end">
-                            <Button
-                              color="green"
-                              onClick={() => handleSaveEdit(stage.stageName)}
-                              size="xs"
-                            >
-                              Save
-                            </Button>
-                            <Button color="gray" onClick={handleCancelEdit} size="xs" variant="default">
-                              Cancel
-                            </Button>
-                          </Group>
-                        </Stack>
-                      </Popover.Dropdown>
-                    </Popover>
+                      <Stack gap="xs">
+                        <StageColorPicker
+                          label={`Color for stage ${stage.stageName}`}
+                          onChange={setEditingStageColor}
+                          value={editingStageColor}
+                        />
+                        <Group justify="flex-end">
+                          <Button
+                            color="green"
+                            onClick={() => handleSaveEdit(stage.stageName)}
+                            size="xs"
+                          >
+                            Save
+                          </Button>
+                          <Button color="gray" onClick={handleCancelEdit} size="xs" variant="default">
+                            Cancel
+                          </Button>
+                        </Group>
+                      </Stack>
+                    </StageColorPopover>
+                    <Text size="sm">{stage.stageName}</Text>
                   </Group>
                 </Table.Td>
                 <Table.Td>
@@ -1170,26 +1174,15 @@ export function StageManagementItem({ studyId, studyConfig }: { studyId: string;
                     size="xs"
                     style={{ flex: 1, minWidth: 0 }}
                   />
-                  <Popover
+                  <StageColorPopover
+                    color={newStageColor}
+                    label="Choose color for new stage"
                     onChange={setNewStageColorOpened}
+                    onClick={() => setNewStageColorOpened((opened) => !opened)}
                     opened={newStageColorOpened}
-                    position="bottom-start"
-                    shadow="md"
                   >
-                    <Popover.Target>
-                      <ActionIcon
-                        size="sm"
-                        aria-label="Choose color for new stage"
-                        onClick={() => setNewStageColorOpened((opened) => !opened)}
-                        variant="default"
-                      >
-                        <StageColorSwatch color={newStageColor} />
-                      </ActionIcon>
-                    </Popover.Target>
-                    <Popover.Dropdown>
-                      <StageColorPicker label="Color for new stage" onChange={setNewStageColor} value={newStageColor} />
-                    </Popover.Dropdown>
-                  </Popover>
+                    <StageColorPicker label="Color for new stage" onChange={setNewStageColor} value={newStageColor} />
+                  </StageColorPopover>
                   <ActionIcon
                     size="sm"
                     aria-label="Save new stage"

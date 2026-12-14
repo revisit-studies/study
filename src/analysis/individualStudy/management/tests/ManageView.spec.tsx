@@ -425,12 +425,12 @@ describe('ManageView', () => {
       render(<StageManagementItem studyId="test-study" />);
     });
     expect(screen.queryByRole('columnheader', { name: 'Edit' })).toBeNull();
-    const editBtn = screen.getByRole('button', { name: 'Edit color for stage DEFAULT' });
+    const editBtn = screen.getByRole('button', { name: 'Change color for stage DEFAULT' });
     await act(async () => { fireEvent.click(editBtn); });
     expect(screen.getByLabelText('Color for stage DEFAULT')).toBeDefined();
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
     await act(async () => { fireEvent.click(cancelBtn); });
-    expect(screen.getByRole('button', { name: 'Edit color for stage DEFAULT' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Change color for stage DEFAULT' })).toBeDefined();
   });
 
   test('StageManagementItem saves only the stage color then refreshes', async () => {
@@ -438,7 +438,7 @@ describe('ManageView', () => {
     await act(async () => {
       render(<StageManagementItem studyId="test-study" />);
     });
-    const editBtn = screen.getByRole('button', { name: 'Edit color for stage DEFAULT' });
+    const editBtn = screen.getByRole('button', { name: 'Change color for stage DEFAULT' });
     await act(async () => { fireEvent.click(editBtn); });
     const saveBtn = screen.getByRole('button', { name: 'Save' });
     await act(async () => { fireEvent.click(saveBtn); });
