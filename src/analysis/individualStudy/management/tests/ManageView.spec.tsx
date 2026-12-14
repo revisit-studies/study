@@ -84,13 +84,6 @@ vi.mock('@mantine/core', () => ({
   }: { disabled?: boolean; onBlur?: () => void; onChange?: (value: number | string) => void; placeholder?: string; value?: number | string; 'aria-label'?: string }) => (
     <input disabled={disabled} aria-label={ariaLabel} placeholder={placeholder} value={value ?? ''} onBlur={onBlur} onChange={(event) => onChange?.(event.currentTarget.value === '' ? '' : Number(event.currentTarget.value))} />
   ),
-  ColorInput: ({
-    value, onChange, 'aria-label': ariaLabel,
-  }: {
-    value?: string;
-    onChange?: (value: string) => void;
-    'aria-label'?: string;
-  }) => <input aria-label={ariaLabel} value={value ?? ''} onChange={(event) => onChange?.(event.currentTarget.value)} />,
   ColorPicker: ({
     value, onChange, 'aria-label': ariaLabel,
   }: {
@@ -535,6 +528,19 @@ describe('ManageView', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
     expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', FIRST_ADDITIONAL_STAGE_COLOR);
     expect(mockStorageEngine!.getStageData).toHaveBeenCalledTimes(2);
+  });
+
+  test('StageManagementItem picks a new stage color from the same palette picker used for editing', async () => {
+    await act(async () => {
+      render(<StageManagementItem studyId="test-study" />);
+    });
+    await act(async () => { fireEvent.click(screen.getByText('Add New Stage')); });
+    expect(screen.queryByLabelText('Color for new stage')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose color for new stage' })); });
+    fireEvent.change(screen.getByLabelText('Color for new stage'), { target: { value: DISTINCT_COLOR_PALETTE[3] } });
+    fireEvent.change(screen.getByPlaceholderText('Enter stage name'), { target: { value: 'NEWSTAGE' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
+    expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', DISTINCT_COLOR_PALETTE[3]);
   });
 
   test('StageManagementItem shows each stage participant count and maximum', async () => {
