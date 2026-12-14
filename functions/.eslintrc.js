@@ -32,5 +32,14 @@ module.exports = {
     'require-jsdoc': 'off',
     'import/prefer-default-export': 'off',
     'no-restricted-syntax': 'off',
+    'import/extensions': ['error', 'ignorePackages', { js: 'never', ts: 'never' }],
   },
+  overrides: [
+    {
+      files: ['src/**/tests/**/*.ts'],
+      rules: {
+        'import/no-extraneous-dependencies': ['error', { devDependencies: true }],
+      },
+    },
+  ],
 };

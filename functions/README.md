@@ -1,5 +1,13 @@
 # Firebase Functions Setup
 
+## What the function does
+
+`convertScreenRecording` runs when a screen recording is uploaded to `<study>/screenRecording/` and transcodes it in place to WebM (VP9/Opus) so it plays in every browser.
+
+- **Status:** the function writes `conversionStatus` custom metadata: `converted` after a successful upload, `failed` when FFmpeg cannot decode the input or the event is older than one hour. The analysis UI hides a recording for up to 15 minutes after upload until a status appears, then falls back to the original file (this also covers projects that do not deploy the function).
+- **Retries:** transient failures (network, quota, 5xx) are retried. Every write uses an `ifGenerationMatch` precondition on the uploaded generation, so a delayed or retried event never overwrites a newer recording.
+- **Resources:** one conversion per instance (`concurrency: 1`), 2 vCPU, 2 GiB memory, 540 s timeout, at most 10 instances. Raise these if long recordings time out.
+
 ## Prerequisites
 
 - [Firebase CLI](https://firebase.google.com/docs/cli) installed and authenticated
