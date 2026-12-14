@@ -1327,7 +1327,7 @@ export interface ResponseFeedback {
 /**
  * The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.
  *
- * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Without an answer, any value in the range is correct. With a numeric answer, a value in the range that differs from the answer is almost correct: it scores as correct and allows progression, but its feedback says "Almost Correct" and reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
+ * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show "Almost Correct" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
  *
  * Here's an example of how to use the Answer interface to define the correct answer to a question:
  *

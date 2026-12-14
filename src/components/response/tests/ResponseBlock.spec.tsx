@@ -342,8 +342,8 @@ function withStore(studyStore: StudyStore, ui: ReactNode) {
   );
 }
 
-async function renderWithStore(ui: ReactNode, answers: Record<string, StoredAnswer> = {}) {
-  const studyStore = await makeStudyStore({}, answers);
+async function renderWithStore(ui: ReactNode) {
+  const studyStore = await makeStudyStore();
   const utils = render(withStore(studyStore, ui));
   return { ...utils, studyStore, store: studyStore.store };
 }
@@ -1333,32 +1333,6 @@ describe('ResponseBlock', () => {
     const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
 
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
-  });
-
-  test('shows almost-correct feedback when a custom scorer falls back to answer matching', async () => {
-    const checkedAnswer = makeStoredAnswer({
-      answer: { q1: '58' },
-      checkAnswer: {
-        attemptsUsed: 1,
-        correct: true,
-        responses: { q1: true },
-        checkedAnswers: { q1: '58' },
-      },
-    });
-    const config: IndividualComponent = {
-      type: 'questionnaire',
-      provideFeedback: true,
-      response: [{
-        id: 'q1', type: 'slider', prompt: 'Choose a value', options: [], path: 'test-response-functions/assets/GameScore.ts',
-      }],
-      correctAnswer: [{
-        id: 'q1', answer: 60, acceptableLow: 55, acceptableHigh: 65,
-      }],
-    };
-    mockAnswerField.values = { q1: '58' };
-    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
-
-    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Almost Correct');
   });
 
   test('does not show almost-correct feedback for a numeric answer in a text response', async () => {

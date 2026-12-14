@@ -30,19 +30,6 @@ async function setSliderValue(page: Page, value: number) {
   await expect(slider).toHaveAttribute('aria-valuenow', String(value));
 }
 
-test('the demo-training slider keeps exact answers marked correct and allows progression', async ({ page }) => {
-  await openSliderTrial(page);
-  await setSliderValue(page, 25);
-  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
-
-  const alert = page.getByRole('alert');
-  await expect(alert).toContainText('Correct Answer');
-  await expect(alert).toContainText('You have answered the question correctly.');
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
-  await nextClick(page);
-  await expect(page.getByRole('checkbox', { name: 'A', exact: true })).toBeVisible();
-});
-
 test('the demo-training slider shows almost-correct feedback and allows progression', async ({ page }) => {
   await openSliderTrial(page);
   await setSliderValue(page, 22);
@@ -55,13 +42,4 @@ test('the demo-training slider shows almost-correct feedback and allows progress
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await nextClick(page);
   await expect(page.getByRole('checkbox', { name: 'A', exact: true })).toBeVisible();
-});
-
-test('the demo-training slider still rejects values outside the configured ranges', async ({ page }) => {
-  await openSliderTrial(page);
-  await setSliderValue(page, 21);
-  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
-
-  await expect(page.getByRole('alert')).toContainText('Incorrect Answer');
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 });

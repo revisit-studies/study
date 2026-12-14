@@ -60,7 +60,7 @@ import {
   resolveParticipantConditions,
 } from '../utils/handleConditionLogic';
 import { StartupErrorScreen } from './StartupErrorScreen';
-import { materializeParticipantConfig, ParticipantConfigValidationError } from '../parser/libraryParser';
+import { materializeParticipantConfig } from '../parser/libraryParser';
 import { useStudyColorMode } from './AppThemeProvider';
 import {
   StartupInteractionProvider,
@@ -658,30 +658,12 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           colorMode: initialColorMode,
         };
 
-        let prevalidatedRuntimeConfig: StudyConfig | undefined;
-        const admissionCondition = resolveParticipantConditions({
-          urlCondition: studyCondition,
-          participantSearchParamCondition: searchParamsObject.condition,
-          allowUrlOverride: resolvedModes.developmentModeEnabled,
-        });
-
         let participantSession = await storageEngine.initializeParticipantSession(
           searchParamsObject,
           activeConfig,
           initialMetadata,
           participantId || urlParticipantId,
-          {
-            modesDocument: resolvedModes,
-            sequenceArray,
-            validateSequence: (sequence) => {
-              const assignedSequence = filterSequenceByCondition(sequence, admissionCondition);
-              prevalidatedRuntimeConfig = materializeParticipantConfig(
-                activeConfig,
-                assignedSequence.parameters || {},
-                assignedSequence,
-              );
-            },
-          },
+          { modesDocument: resolvedModes, sequenceArray },
         );
 
         if (!isCurrentStartup()) return;
@@ -703,8 +685,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           };
         }
         let participantConfig = activeConfig;
-        const isArchivedConfig = participantSession.participantConfigHash !== activeHash;
-        if (isArchivedConfig) {
+        if (participantSession.participantConfigHash !== activeHash) {
           participantConfig = getStoredParticipantConfig(
             await storageEngine.getAllConfigsFromHash([participantSession.participantConfigHash], canonicalStudyId),
             participantSession.participantConfigHash,
@@ -726,20 +707,10 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           && !Object.values(participantSession.answers).some((answer) => answer.endTime > 0));
         // Resolve participant-global templates only after loading the participant's persisted
         // sequence, while keeping the canonical config used for hashing unchanged.
-        // A stored config was valid under the answer rules in place when it was
-        // saved, so don't hold a returning participant to today's rules.
-        const runtimeConfig = isArchivedConfig
-          ? materializeParticipantConfig(
-            participantConfig,
-            filteredParticipantSequence.parameters || {},
-            filteredParticipantSequence,
-            false,
-          )
-          : prevalidatedRuntimeConfig ?? materializeParticipantConfig(
-            participantConfig,
-            filteredParticipantSequence.parameters || {},
-            filteredParticipantSequence,
-          );
+        const runtimeConfig = materializeParticipantConfig(
+          participantConfig,
+          filteredParticipantSequence.parameters || {},
+        );
         // Templated paths in this participant's config are only resolved now, and
         // an older participant config may name other files. Scoring, visibility
         // rules and the first trial read study code synchronously, so wait for it.
@@ -854,10 +825,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
       } catch (error) {
         if (!isCurrentStartup()) return;
         console.error('Error initializing user store routing:', error);
-        if (error instanceof ParticipantConfigValidationError) {
-          setActiveConfig((current) => current && ({ ...current, errors: [...(current.errors ?? []), error.issue] }));
-          return;
-        }
         if (
           error instanceof StageCapacityExceededError
           || error instanceof StageNoAvailableConditionsError
@@ -908,7 +875,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           const fallbackConfig = materializeParticipantConfig(
             activeConfig,
             fallbackSequence.parameters || {},
-            fallbackSequence,
           );
 
           const emptyStore = await studyStoreCreator(
@@ -934,10 +900,6 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           setStartupPhase('ready');
         } catch (fallbackError) {
           console.error('Error initializing fallback study store:', fallbackError);
-          if (fallbackError instanceof ParticipantConfigValidationError && isCurrentStartup()) {
-            setActiveConfig((current) => current && ({ ...current, errors: [...(current.errors ?? []), fallbackError.issue] }));
-            return;
-          }
           if (isCurrentStartup()) {
             setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes?.developmentModeEnabled });
             setStartupPhase('error');

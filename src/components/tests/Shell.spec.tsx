@@ -16,7 +16,7 @@ import { generateSequenceArray } from '../../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../../utils/fetchConfig';
 import { makeGlobalConfig, makeStudyConfig } from '../../tests/utils';
 import { studyStoreCreator } from '../../store/store';
-import { filterSequenceByCondition, parseConditionParam } from '../../utils/handleConditionLogic';
+import { parseConditionParam } from '../../utils/handleConditionLogic';
 import { parseStudyConfig } from '../../parser/parser';
 import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityError } from '../../storage/engines/types';
 import { useStudyColorMode } from '../AppThemeProvider';
@@ -295,9 +295,6 @@ describe('Shell', () => {
 
   afterEach(() => {
     cleanup();
-    vi.mocked(filterSequenceByCondition).mockReturnValue({
-      id: 'root', order: 'fixed', components: [], skip: [], orderPath: 'root',
-    });
     vi.useRealTimers();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -803,7 +800,6 @@ describe('Shell', () => {
           dataCollectionEnabled: true,
         },
         sequenceArray: expect.any(Promise),
-        validateSequence: expect.any(Function),
       },
     );
     await expect(mockStorageEngine.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['seq1']);
@@ -1058,7 +1054,7 @@ describe('Shell', () => {
     };
 
     render(<Shell globalConfig={globalConfig} />);
-    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: expect.any(Promise), validateSequence: expect.any(Function) }));
+    await waitFor(() => expect(mockStorageEngine!.initializeParticipantSession).toHaveBeenCalledWith({}, expect.anything(), expect.anything(), undefined, { modesDocument: expect.anything(), sequenceArray: expect.any(Promise) }));
     await expect(mockStorageEngine!.initializeParticipantSession.mock.calls[0][4].sequenceArray).resolves.toEqual(['saved-order']);
     expect(mockStorageEngine!.getOrCreateSequenceArray).toHaveBeenCalledWith(expect.any(String), expect.any(Function));
   });

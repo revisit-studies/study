@@ -32,8 +32,7 @@ export function projectHistoricalGlobalStore(graph: GlobalStoreGraph, nodeId: st
     };
   });
   getActiveGlobalStoreSubmissions(historicalGraph).forEach(({ submission }) => {
-    const answer = structuredClone(submission.answer);
-    answers[answer.identifier] = answer;
+    answers[submission.answer.identifier] = structuredClone(submission.answer);
   });
   return { graph: historicalGraph, answers };
 }

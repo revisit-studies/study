@@ -117,12 +117,6 @@ describe('correctAnswer utilities', () => {
     };
     expect(scoreResponseAnswer(5, undefined, response)).toBe(0.5);
     expect(scoreResponseAnswer('10', undefined, response)).toBe(1);
-    expect(scoreResponseAnswerWithStatus(5, undefined, response)).toEqual({
-      score: 0.5, error: false, scorerResultUsed: true,
-    });
-    expect(scoreResponseAnswerWithStatus('58', {
-      id: 'q', answer: 60, acceptableLow: 55, acceptableHigh: 65,
-    }, { ...response, type: 'slider', options: [] })).toEqual({ score: 1, error: false, scorerResultUsed: false });
   });
 
   test('a validation-only module does not score answers', () => {
@@ -163,12 +157,8 @@ describe('correctAnswer utilities', () => {
       id: 'score', type: 'numerical', prompt: 'Score', path: 'test-response-functions/assets/GameScore.ts', withDontKnow: true,
     };
     const answers = { score: 10, 'score-dontKnow': true };
-    expect(scoreResponseAnswerWithStatus(10, { id: 'score', answer: 10 }, response, answers)).toEqual({
-      score: 0, error: false, scorerResultUsed: false,
-    });
-    expect(scoreResponseAnswerWithStatus(10, undefined, response, answers)).toEqual({
-      score: null, error: false, scorerResultUsed: false,
-    });
+    expect(scoreResponseAnswerWithStatus(10, { id: 'score', answer: 10 }, response, answers)).toEqual({ score: 0, error: false });
+    expect(scoreResponseAnswerWithStatus(10, undefined, response, answers)).toEqual({ score: null, error: false });
   });
 
   test('a study score module can score partial overlap for a built-in checkbox', () => {
@@ -317,6 +307,15 @@ describe('correctAnswer utilities', () => {
       expect(responseAnswerIsAlmostCorrect(50, { id: 'q', acceptableLow: 45, acceptableHigh: 65 })).toBe(false);
       expect(scoreResponseAnswer(45, answer, { id: 'q', type: 'numerical', prompt: '' })).toBe(1);
       expect(scoreResponseAnswer(44, answer, { id: 'q', type: 'numerical', prompt: '' })).toBe(0);
+    });
+
+    test('accepts the answer itself when it resolves outside its range', () => {
+      const answer: Answer = {
+        id: 'q', answer: 30, acceptableLow: 23, acceptableHigh: 25,
+      };
+      expect(scoreResponseAnswer(30, answer, { id: 'q', type: 'numerical', prompt: '' })).toBe(1);
+      expect(responseAnswerIsAlmostCorrect(30, answer)).toBe(false);
+      expect(responseAnswerIsAlmostCorrect(24, answer)).toBe(true);
     });
 
     test('exports the answer together with its range', () => {

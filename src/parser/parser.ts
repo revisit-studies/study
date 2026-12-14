@@ -562,7 +562,7 @@ function verifyCorrectAnswers(
   errors: ParsedConfig<StudyConfig>['errors'],
 ) {
   component.correctAnswer?.forEach((answer, index) => {
-    const validationError = getCorrectAnswerConfigError(answer, true);
+    const validationError = getCorrectAnswerConfigError(answer);
     if (!validationError) return;
     errors.push({
       message: validationError,
@@ -581,13 +581,8 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
   verifyLibraryUsage(studyConfig, errors, warnings, importedLibrariesData);
   errors.push(...verifyGlobalStoreConfig(studyConfig));
 
-  const usedBaseComponents = new Set(Object.values(studyConfig.components).flatMap((component) => (
-    component && 'baseComponent' in component ? [component.baseComponent] : []
-  )));
   Object.entries(studyConfig.baseComponents ?? {}).forEach(([componentName, component]) => {
-    if (!usedBaseComponents.has(componentName)) {
-      verifyCorrectAnswers(`/baseComponents/${componentName}`, component, errors);
-    }
+    verifyCorrectAnswers(`/baseComponents/${componentName}`, component, errors);
     verifyTextResponseConstraints(`/baseComponents/${componentName}`, component, errors, warnings);
     verifyDateTimeResponseConstraints(`/baseComponents/${componentName}`, component, errors, true);
     verifyDropdownResponseConstraints(`/baseComponents/${componentName}`, component, errors);

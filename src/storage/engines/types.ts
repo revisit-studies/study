@@ -193,7 +193,6 @@ export type ParticipantSessionBootstrapData = {
   modesDocument: Record<REVISIT_MODE, boolean> & { stage?: StageData };
   // May still be loading: a returning participant never waits for it.
   sequenceArray: Sequence[] | Promise<Sequence[]>;
-  validateSequence?: (sequence: Sequence) => void;
 };
 
 export interface ConditionData {
@@ -1921,19 +1920,17 @@ export abstract class StorageEngine {
       const participantConfigHash = await hash(JSON.stringify(config));
       const parsedConditions = parseConditionParam(searchParams.condition);
       const conditions = parsedConditions.length > 0 ? parsedConditions : undefined;
-      let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string } | undefined;
+      let sequence: { currentRow: Sequence; creationIndex: number; stage?: string; reservationToken?: string };
       try {
         sequence = await this._getSequence(conditions, {
           modes, stageData, sequenceArray, existingAssignment: existingReservation,
         }, config, participantConfigHash);
-        bootstrapData?.validateSequence?.(sequence.currentRow);
       } catch (error) {
-        // _getSequence writes the sequence assignment before it picks a row, and
-        // validateSequence can reject the row after that. Either failure leaves an
-        // assignment that occupies a stage slot with no participant record for an
-        // admin to reject. Release it here, while the assignment lock is still
-        // held, so the slot stays recoverable.
-        await this.releaseInitialSequenceAssignment(sequence);
+        // _getSequence writes the sequence assignment before it picks a row, so a
+        // later failure leaves an assignment that occupies a stage slot with no
+        // participant record for an admin to reject. Release it here, while the
+        // assignment lock is still held, so the slot stays recoverable.
+        await this.releaseInitialSequenceAssignment();
         throw error;
       }
       const { currentRow, creationIndex } = sequence;

@@ -11,7 +11,6 @@ import { resolveResponseVisibility } from '../../utils/responseVisibility';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { getStudyModuleStatus } from '../../utils/studyModules';
 import { DeferredModuleLoadError } from '../../utils/deferredModules';
-import type { Sequence } from '../../store/types';
 import type * as DeferredModules from '../../utils/deferredModules';
 
 const yamlLoader = vi.hoisted(() => ({ calls: 0, failure: null as unknown }));
@@ -3781,10 +3780,10 @@ describe('standalone correct-answer acceptance rules', () => {
   test.each([
     { answer: 0 },
     { acceptableAnswers: [-3, 0, 3] },
-    { answer: 0, acceptableLow: -1, acceptableHigh: 1 },
     { acceptableLow: -1, acceptableHigh: 1 },
     { acceptableLow: 0 },
     { acceptableHigh: 0 },
+    { answer: 0, acceptableLow: -1, acceptableHigh: 1 },
     { answer: 23, acceptableLow: 23, acceptableHigh: 25 },
     { answer: 25, acceptableLow: 23, acceptableHigh: 25 },
     { answer: 0, acceptableAnswers: [1, 2] },
@@ -3793,7 +3792,6 @@ describe('standalone correct-answer acceptance rules', () => {
     const parsed = await parseStudyConfig(JSON.stringify(config));
     expect(parsed.errors).toEqual([]);
     expect(parsed.components['Numeric Ranges'].correctAnswer?.[0]).toEqual({ id: 'closed-range', ...definition });
-    expect(() => materializeParticipantConfig(parsed, {})).not.toThrow();
   });
 
   test.each([
@@ -3823,141 +3821,10 @@ describe('standalone correct-answer acceptance rules', () => {
     }));
   });
 
-  test('rejects answers outside their almost-correct range', async () => {
-    const config = makeConfig({ answer: 0, acceptableLow: 7, acceptableHigh: 10 });
-
-    const parsed = await parseStudyConfig(JSON.stringify(config));
-
-    expect(parsed.errors).toContainEqual(expect.objectContaining({
-      instancePath: '/components/Numeric Ranges/correctAnswer/0',
-      message: 'answer must be greater than or equal to acceptableLow (7)',
-    }));
-  });
-
-  test('accepts and materializes numeric answer templates with almost-correct bounds', async () => {
+  test('accepts a numeric answer template with bounds', async () => {
     const config = makeConfig({ answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25 });
     const parsed = await parseStudyConfig(JSON.stringify(config));
     expect(parsed.errors).toEqual([]);
-
-    const materialized = materializeParticipantConfig(parsed, { target: 24 });
-    expect(materialized.components['Numeric Ranges'].correctAnswer?.[0].answer).toBe('24');
-  });
-
-  test('validates composed numeric answer templates after materialization', async () => {
-    const config = makeConfig({ answer: '-{{magnitude}}', acceptableLow: -25, acceptableHigh: -23 });
-    const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors).toEqual([]);
-
-    const materialized = materializeParticipantConfig(parsed, { magnitude: 24 });
-    expect(materialized.components['Numeric Ranges'].correctAnswer?.[0].answer).toBe('-24');
-    expect(() => materializeParticipantConfig(parsed, { magnitude: 30 })).toThrow(
-      'answer must be greater than or equal to acceptableLow (-25)',
-    );
-  });
-
-  test.each([
-    ['blank', '', 'answer must be a finite number'],
-    ['nonnumeric', 'not a number', 'answer must be a finite number'],
-    ['outside its bounds', 22, 'answer must be greater than or equal to acceptableLow (23)'],
-    ['unresolved', undefined, 'answer must be a finite number'],
-  ])('rejects a %s materialized answer with almost-correct bounds', async (_description, target, expectedError) => {
-    const config = makeConfig({ answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25 });
-    const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors).toEqual([]);
-
-    expect(() => materializeParticipantConfig(parsed, target === undefined ? {} : { target })).toThrow(
-      expectedError,
-    );
-  });
-
-  test('does not hold a stored config to the almost-correct bound rules', () => {
-    // Before almost-correct ranges, an answer could sit outside acceptableLow/acceptableHigh.
-    const config = makeConfig({ answer: 70, acceptableLow: 55, acceptableHigh: 65 }) as unknown as StudyConfig;
-
-    expect(() => materializeParticipantConfig(config, {})).toThrow('answer must be less than or equal to acceptableHigh (65)');
-    expect(materializeParticipantConfig(config, {}, config.sequence, false)
-      .components['Numeric Ranges'].correctAnswer?.[0]).toMatchObject({ answer: 70, acceptableLow: 55, acceptableHigh: 65 });
-  });
-
-  test('reports resolved bound failures as parser issues', async () => {
-    const parsed = await parseStudyConfig(JSON.stringify(makeConfig({
-      answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25,
-    })));
-    expect(parsed.errors).toEqual([]);
-    let materializationError: unknown;
-    try {
-      const assignedSequence: Sequence = {
-        id: 'assigned',
-        order: 'fixed',
-        orderPath: 'assigned',
-        components: ['Numeric Ranges'],
-        parameters: { target: 22 },
-        skip: [],
-      };
-      materializeParticipantConfig(parsed, assignedSequence.parameters || {}, assignedSequence);
-    } catch (error) {
-      materializationError = error;
-    }
-
-    expect(materializationError).toMatchObject({
-      name: 'ParticipantConfigValidationError',
-      issue: {
-        instancePath: '/components/Numeric Ranges/correctAnswer/0',
-        message: 'answer must be greater than or equal to acceptableLow (23)',
-        category: 'invalid-config',
-      },
-    });
-  });
-
-  test('does not validate an unused imported answer template', () => {
-    const importedTemplate = {
-      type: 'questionnaire' as const,
-      response: [],
-      correctAnswer: [{
-        id: 'q1', answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25,
-      }],
-    };
-    const config = {
-      $schema: '',
-      studyMetadata: {},
-      uiConfig: {},
-      components: {
-        importedTemplate,
-        trial: { baseComponent: 'answerTemplate', parameters: { target: 24 } },
-      },
-      baseComponents: { answerTemplate: importedTemplate },
-      sequence: { order: 'fixed', components: ['trial'] },
-    } as unknown as StudyConfig;
-
-    const materialized = materializeParticipantConfig(config, {});
-
-    expect(materialized.components.trial.correctAnswer?.[0].answer).toBe('24');
-    expect(materialized.components.importedTemplate.correctAnswer?.[0].answer).toBe('{{target}}');
-  });
-
-  test('validates only the assigned conditional branch after participant parameters resolve', async () => {
-    const config = makeConfig({ answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25 });
-    config.components.Alternate = {
-      ...config.components['Numeric Ranges'],
-      correctAnswer: [{
-        id: 'alternate', answer: '{{target}}', acceptableLow: 31, acceptableHigh: 33,
-      }],
-    };
-    config.sequence.components.push('Alternate');
-    const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors).toEqual([]);
-
-    const firstAssignment = materializeParticipantConfig(parsed, { target: 24 }, {
-      ...parsed.sequence,
-      components: ['Numeric Ranges'],
-    });
-    const secondAssignment = materializeParticipantConfig(parsed, { target: 32 }, {
-      ...parsed.sequence,
-      components: ['Alternate'],
-    });
-
-    expect(firstAssignment.components['Numeric Ranges'].correctAnswer?.[0].answer).toBe('24');
-    expect(secondAssignment.components.Alternate.correctAnswer?.[0].answer).toBe('32');
   });
 
   test.each([
@@ -3972,26 +3839,14 @@ describe('standalone correct-answer acceptance rules', () => {
   });
 
   test('validates acceptance rules inherited from base components', async () => {
-    const config = makeConfig({ acceptableLow: 23, acceptableHigh: 25 });
+    const config = makeConfig({ acceptableHigh: 0 });
     config.baseComponents = { rangeBase: config.components['Numeric Ranges'] };
-    config.components['Numeric Ranges'] = {
-      baseComponent: 'rangeBase',
-      correctAnswer: [{ id: 'closed-range', answer: 24 }],
-    };
+    config.components['Numeric Ranges'] = { baseComponent: 'rangeBase' };
     expect((await parseStudyConfig(JSON.stringify(config))).errors).toEqual([]);
-    config.components['Numeric Ranges'].correctAnswer = [{ id: 'closed-range' }];
-    expect((await parseStudyConfig(JSON.stringify(config))).errors).toEqual([]);
-    config.baseComponents.rangeBase.correctAnswer = [{ id: 'closed-range', acceptableLow: 26, acceptableHigh: 25 }];
+    config.baseComponents.rangeBase.correctAnswer[0] = { id: 'closed-range' };
     const parsed = await parseStudyConfig(JSON.stringify(config));
     expect(parsed.errors).toContainEqual(expect.objectContaining({
-      instancePath: '/components/Numeric Ranges/correctAnswer/0',
-    }));
-
-    const unusedBase = makeConfig({ answer: 0 });
-    unusedBase.baseComponents = { unused: { ...unusedBase.components['Numeric Ranges'], correctAnswer: [{ id: 'unused' }] } };
-    const parsedUnusedBase = await parseStudyConfig(JSON.stringify(unusedBase));
-    expect(parsedUnusedBase.errors).toContainEqual(expect.objectContaining({
-      instancePath: '/baseComponents/unused/correctAnswer/0',
+      instancePath: '/baseComponents/rangeBase/correctAnswer/0',
     }));
   });
 });

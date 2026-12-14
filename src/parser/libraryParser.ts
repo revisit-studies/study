@@ -13,8 +13,6 @@ import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../u
 import { PREFIX } from '../utils/Prefix';
 import { getSequenceFlatMapWithInterruptions } from '../utils/getSequenceFlatMap';
 import { memoizeValidator } from './memoizeValidator';
-import { getCorrectAnswerConfigError } from '../utils/correctAnswer';
-import type { Sequence } from '../store/types';
 
 // Compiled on first use; see the note on the study validators in parser.ts.
 const getLibraryValidate = memoizeValidator(() => {
@@ -35,13 +33,6 @@ type SequenceWithImportReference = StudyConfig['sequence'] & {
 type LibraryConfigWithInheritanceMetadata = LibraryConfig & {
   __revisitInheritedComponentMetadata?: Record<string, { baseComponent: string; withSidebar?: boolean }>;
 };
-
-export class ParticipantConfigValidationError extends Error {
-  constructor(readonly issue: ParserErrorWarning) {
-    super(issue.message);
-    this.name = 'ParticipantConfigValidationError';
-  }
-}
 
 function normalizeLibraryMacroReference(reference: string): string {
   let normalizedReference = reference;
@@ -1666,8 +1657,6 @@ export function compileFactorBlocks(
 export function materializeParticipantConfig(
   config: StudyConfig,
   globalParameters: Record<string, unknown>,
-  participantSequence: StudyConfig['sequence'] | Sequence = config.sequence,
-  validateCorrectAnswers = true,
 ): StudyConfig {
   const components = Object.fromEntries(
     Object.entries(config.components).map(([componentId, component]) => {
@@ -1686,23 +1675,6 @@ export function materializeParticipantConfig(
       ];
     }),
   );
-
-  if (!validateCorrectAnswers) return { ...config, components };
-  const instantiatedComponents = new Set(getSequenceFlatMapWithInterruptions(participantSequence));
-  Object.entries(components).forEach(([componentId, component]) => {
-    if (!instantiatedComponents.has(componentId)) return;
-    component.correctAnswer?.forEach((answer, index) => {
-      const validationError = getCorrectAnswerConfigError(answer);
-      if (validationError) {
-        throw new ParticipantConfigValidationError({
-          message: validationError,
-          instancePath: `/components/${componentId}/correctAnswer/${index}`,
-          params: { action: 'Fix the answer and its numeric bounds' },
-          category: 'invalid-config',
-        });
-      }
-    });
-  });
 
   return { ...config, components };
 }

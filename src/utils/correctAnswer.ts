@@ -20,7 +20,7 @@ type ResponseFunctionModule = {
 
 export const RESPONSE_CORRECTNESS_THRESHOLD = 1;
 
-function getCorrectAnswerBoundsError(answer: Answer, allowTemplate = false): string | undefined {
+function getCorrectAnswerBoundsError(answer: Answer): string | undefined {
   const { acceptableLow, acceptableHigh } = answer;
   if (acceptableLow === undefined && acceptableHigh === undefined) return undefined;
   if (acceptableLow !== undefined && !Number.isFinite(acceptableLow)) return 'acceptableLow must be a finite number';
@@ -30,7 +30,8 @@ function getCorrectAnswerBoundsError(answer: Answer, allowTemplate = false): str
   }
 
   if (answer.answer === undefined) return undefined;
-  if (allowTemplate && typeof answer.answer === 'string' && /\{\{\s*[A-Za-z_][\w-]*\s*\}\}/.test(answer.answer)) return undefined;
+  // A templated answer is only known once participant parameters resolve.
+  if (typeof answer.answer === 'string' && /\{\{\s*[A-Za-z_][\w-]*\s*\}\}/.test(answer.answer)) return undefined;
   const numericAnswer = typeof answer.answer === 'number'
     ? Number.isFinite(answer.answer) ? answer.answer : undefined
     : typeof answer.answer === 'string' && answer.answer.trim() !== '' && Number.isFinite(Number(answer.answer))
@@ -42,12 +43,12 @@ function getCorrectAnswerBoundsError(answer: Answer, allowTemplate = false): str
   return undefined;
 }
 
-export function getCorrectAnswerConfigError(answer: Answer, allowTemplate = false): string | undefined {
+export function getCorrectAnswerConfigError(answer: Answer): string | undefined {
   if (answer.answer === undefined && !answer.acceptableAnswers?.length
     && answer.acceptableLow === undefined && answer.acceptableHigh === undefined) {
     return 'A correctAnswer must define an answer, a non-empty acceptableAnswers list, or a numeric bound';
   }
-  return getCorrectAnswerBoundsError(answer, allowTemplate);
+  return getCorrectAnswerBoundsError(answer);
 }
 
 export function answerSnapshotMatches(
@@ -259,14 +260,14 @@ export function responseAnswerIsCorrect(
     matrixQuestionIds: options.matrixQuestionIds,
   }))) return true;
 
-  // Numeric bounds define accepted answers independently of a preferred answer.
-  if (acceptableLow !== undefined || acceptableHigh !== undefined) {
-    if ((typeof responseUserAnswer !== 'number' && typeof responseUserAnswer !== 'string')
-      || String(responseUserAnswer).trim() === '') return false;
+  // Numeric bounds accept in-range values in addition to the answer itself.
+  if ((acceptableLow !== undefined || acceptableHigh !== undefined)
+    && (typeof responseUserAnswer === 'number' || typeof responseUserAnswer === 'string')
+    && String(responseUserAnswer).trim() !== '') {
     const value = Number(responseUserAnswer);
-    return Number.isFinite(value)
+    if (Number.isFinite(value)
       && (acceptableLow === undefined || value >= acceptableLow)
-      && (acceptableHigh === undefined || value <= acceptableHigh);
+      && (acceptableHigh === undefined || value <= acceptableHigh)) return true;
   }
 
   if (responseCorrectAnswer === undefined) return false;
@@ -338,7 +339,7 @@ export function responseAnswerIsAlmostCorrect(
     });
 }
 
-export type ResponseAnswerScoreResult = { score: number | null; error: boolean; scorerResultUsed: boolean };
+export type ResponseAnswerScoreResult = { score: number | null; error: boolean };
 
 /** Return a score and distinguish a valid ungraded result from a failed scoring configuration. */
 export function scoreResponseAnswerWithStatus(
@@ -351,11 +352,11 @@ export function scoreResponseAnswerWithStatus(
   const customModule = response?.type === 'custom' && response.path ? getCustomResponseModule(response) : null;
   if (response?.path && response.type === 'custom' && !customModule) {
     console.error(`Unable to load custom response module at ${response.path}`);
-    return { score: null, error: true, scorerResultUsed: false };
+    return { score: null, error: true };
   }
   if (response?.path && response.type !== 'custom' && !module) {
     console.error(`Unable to load response module at ${response.path}`);
-    return { score: null, error: true, scorerResultUsed: false };
+    return { score: null, error: true };
   }
   let scoreFunction: ((currentValue: unknown) => unknown) | undefined;
   if (response?.type === 'custom') {
@@ -372,13 +373,13 @@ export function scoreResponseAnswerWithStatus(
     if (module.score) scoreFunction = (currentValue: unknown) => module.score?.(currentValue, values, response, correctAnswer?.answer);
   }
   if (value === undefined) {
-    return { score: correctAnswer ? 0 : null, error: false, scorerResultUsed: false };
+    return { score: correctAnswer ? 0 : null, error: false };
   }
   const scoringValue = normalizeResponseValue(response, value);
   if (!isResponseAnsweredForScoring(response, value, values)) {
     const gradingValue = isResponseDontKnowSelected(response, values) ? null : value;
     if (!correctAnswer) {
-      return { score: null, error: false, scorerResultUsed: false };
+      return { score: null, error: false };
     }
     return {
       score: Number(responseAnswerIsCorrect(
@@ -394,7 +395,6 @@ export function scoreResponseAnswerWithStatus(
         },
       )),
       error: false,
-      scorerResultUsed: false,
     };
   }
   let result: unknown = null;
@@ -402,20 +402,20 @@ export function scoreResponseAnswerWithStatus(
     result = scoreFunction ? scoreFunction(scoringValue) : null;
   } catch (error) {
     console.error(`Validation function at ${response?.path} failed`, error);
-    return { score: null, error: true, scorerResultUsed: false };
+    return { score: null, error: true };
   }
   const resultError = getResponseScoreResultError(result, response?.path ?? 'unknown path');
   if (resultError) {
     console.error(resultError);
-    return { score: null, error: true, scorerResultUsed: false };
+    return { score: null, error: true };
   }
   if (result !== null) {
-    if (typeof result === 'boolean') return { score: Number(result), error: false, scorerResultUsed: true };
-    if (typeof result === 'number') return { score: result, error: false, scorerResultUsed: true };
+    if (typeof result === 'boolean') return { score: Number(result), error: false };
+    if (typeof result === 'number') return { score: result, error: false };
   }
 
   if (!correctAnswer) {
-    return { score: null, error: false, scorerResultUsed: false };
+    return { score: null, error: false };
   }
 
   return {
@@ -432,7 +432,6 @@ export function scoreResponseAnswerWithStatus(
       },
     )),
     error: false,
-    scorerResultUsed: false,
   };
 }
 
