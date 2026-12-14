@@ -19,6 +19,8 @@ import { syncChannel, syncEmitter } from '../../../utils/syncReplay';
 
 let mockColorScheme = 'light';
 let mockSearchParams = new URLSearchParams('participantId=p1');
+let mockIsAnalysis = false;
+let mockStorageEngine: Record<string, ReturnType<typeof vi.fn>> | null = null;
 
 vi.mock('wavesurfer-react', () => ({
   WaveSurfer: vi.fn(({ children }: { children?: ReactNode }) => <div data-testid="wavesurfer">{children}</div>),
@@ -60,7 +62,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('../../../storage/storageEngineHooks', () => ({
-  useStorageEngine: () => ({ storageEngine: null }),
+  useStorageEngine: () => ({ storageEngine: mockStorageEngine }),
 }));
 
 vi.mock('../TaskProvenanceTimeline', () => ({
@@ -68,7 +70,7 @@ vi.mock('../TaskProvenanceTimeline', () => ({
 }));
 
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({
-  useIsAnalysis: () => false,
+  useIsAnalysis: () => mockIsAnalysis,
 }));
 
 vi.mock('../Timer', () => ({
@@ -164,7 +166,13 @@ function makeNode(
 
 const rootNode = makeNode('root');
 
-beforeEach(() => { vi.clearAllMocks(); mockColorScheme = 'light'; mockReplayContext.duration = 0; });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockColorScheme = 'light';
+  mockReplayContext.duration = 0;
+  mockIsAnalysis = false;
+  mockStorageEngine = null;
+});
 afterEach(() => { cleanup(); });
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -620,5 +628,145 @@ describe('AudioProvenanceVis — syncEmitter listeners', () => {
     unmount();
     expect(vi.mocked(syncEmitter.off)).toHaveBeenCalledWith('participantId', expect.any(Function));
     expect(vi.mocked(syncEmitter.off)).toHaveBeenCalledWith('trialOrder', expect.any(Function));
+  });
+});
+
+describe('AudioProvenanceVis — waveform loading', () => {
+  const cachedPeaks = { peaks: [[0.1, -0.2]], duration: 5 };
+  const decodedPeaks = [[0.3, -0.4]];
+
+  function makeWaveSurfer() {
+    return {
+      load: vi.fn(async (_url: string, _peaks?: number[][], _duration?: number) => { }),
+      exportPeaks: vi.fn(() => decodedPeaks),
+      getDuration: vi.fn(() => 4.5),
+      getMediaElement: vi.fn(() => document.createElement('audio')),
+      getWidth: vi.fn(() => 100),
+      seekTo: vi.fn(),
+      on: vi.fn(),
+      empty: vi.fn(),
+      setOptions: vi.fn(),
+    };
+  }
+
+  function makeStorageEngine(overrides: Record<string, ReturnType<typeof vi.fn>> = {}) {
+    return {
+      getAudioUrl: vi.fn().mockResolvedValue('https://example.com/audio.webm'),
+      getWaveformPeaks: vi.fn().mockResolvedValue(null),
+      saveWaveformPeaks: vi.fn().mockResolvedValue(undefined),
+      ...overrides,
+    };
+  }
+
+  async function mountWaveSurfer(waveSurfer: ReturnType<typeof makeWaveSurfer>, answers: Record<string, StoredAnswer> = answersWithTask) {
+    render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { await onMount?.(waveSurfer as unknown as WaveSurferType); });
+  }
+
+  beforeEach(() => {
+    mockIsAnalysis = true;
+    mockSearchParams = new URLSearchParams('participantId=p1');
+  });
+
+  test('decodes the audio and caches its peaks when nothing is cached', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('draws cached peaks without decoding or re-caching the audio', async () => {
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockResolvedValue(cachedPeaks) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledTimes(1);
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', cachedPeaks.peaks, cachedPeaks.duration);
+    expect(waveSurfer.exportPeaks).not.toHaveBeenCalled();
+    expect(mockStorageEngine.saveWaveformPeaks).not.toHaveBeenCalled();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('decodes the audio when loading cached peaks fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockResolvedValue(cachedPeaks) });
+    const waveSurfer = makeWaveSurfer();
+    waveSurfer.load.mockRejectedValueOnce(new Error('bad peaks'));
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenLastCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+    warn.mockRestore();
+  });
+
+  test('decodes the audio when reading the cache fails', async () => {
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockRejectedValue(new Error('read failed')) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('still shows the waveform when caching the peaks fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+    mockStorageEngine = makeStorageEngine({ saveWaveformPeaks: vi.fn().mockRejectedValue(new Error('denied')) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+    await act(async () => { });
+
+    expect(warn).toHaveBeenCalledWith('Failed to cache waveform peaks:', expect.any(Error));
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+    warn.mockRestore();
+  });
+
+  test('shows no waveform for a screen-only recording', async () => {
+    mockStorageEngine = makeStorageEngine({ getAudioUrl: vi.fn().mockResolvedValue(null) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).not.toHaveBeenCalled();
+    expect(waveSurfer.empty).toHaveBeenCalled();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(false);
+  });
+
+  test('reads and caches peaks under the answer asset identifier', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer, {
+      trial_0: makeStoredAnswer({ startTime: 1000, endTime: 6000, assetIdentifier: 'trial_0__attempt_2' }),
+    });
+
+    expect(mockStorageEngine.getAudioUrl).toHaveBeenCalledWith('trial_0__attempt_2', 'p1');
+    expect(mockStorageEngine.getWaveformPeaks).toHaveBeenCalledWith('trial_0__attempt_2', 'p1');
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith(expect.anything(), 'trial_0__attempt_2', 'p1');
+  });
+
+  test('does not cache peaks from a load that was replaced before it finished', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+    let finishLoad!: () => void;
+    waveSurfer.load.mockImplementationOnce(() => new Promise<void>((resolve) => { finishLoad = resolve; }));
+
+    render(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    let firstLoad!: Promise<void> | void;
+    await act(async () => { firstLoad = onMount?.(waveSurfer as unknown as WaveSurferType); });
+    await act(async () => { await onMount?.(null); });
+    await act(async () => { finishLoad(); await firstLoad; });
+
+    expect(mockStorageEngine.saveWaveformPeaks).not.toHaveBeenCalled();
   });
 });

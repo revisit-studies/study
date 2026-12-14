@@ -178,7 +178,7 @@ export function ThinkAloudFooter({
       }
 
       try {
-        const url = await storageEngine.getScreenRecording(assetIdentifier, participantId);
+        const url = await storageEngine.getScreenRecordingUrl(assetIdentifier, participantId);
         setLoadedAsset(setScreenRecording, url);
       } catch {
         if (!cancelled) {
@@ -187,7 +187,7 @@ export function ThinkAloudFooter({
       }
 
       try {
-        const url = await storageEngine.getWebcamRecording(assetIdentifier, participantId);
+        const url = await storageEngine.getWebcamRecordingUrl(assetIdentifier, participantId);
         setLoadedAsset(setWebcamRecording, url);
       } catch {
         if (!cancelled) {
