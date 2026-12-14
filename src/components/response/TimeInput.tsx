@@ -2,7 +2,7 @@ import { TimePicker } from '@mantine/dates';
 import type { FocusEventHandler } from 'react';
 import type { TimeResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
-import { InputLabel, withInfoText } from './InputLabel';
+import { InputLabel, infoTextStyles, withInfoText } from './InputLabel';
 
 type TimeResponseAnswer = {
   value?: string;
@@ -41,6 +41,7 @@ export function TimeResponseInput({
       disabled={disabled}
       label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}
       description={withInfoText(secondaryText, infoText)}
+      styles={infoTextStyles(secondaryText, infoText)}
       radius="md"
       size="md"
       value={value}

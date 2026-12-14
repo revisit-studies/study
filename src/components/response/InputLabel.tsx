@@ -19,6 +19,11 @@ export function withInfoText(description?: ReactNode, infoText?: string) {
   );
 }
 
+// Mantine moves the input down when there is a description, even if it only holds the hidden info text
+export function infoTextStyles(description?: ReactNode, infoText?: string) {
+  return infoText && !description ? { wrapper: { marginTop: 0 } } : undefined;
+}
+
 export function InputLabel({
   prompt,
   required,

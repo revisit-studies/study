@@ -9,7 +9,7 @@ import {
   toPickerDateValue,
 } from '../../utils/dateTimeValidation';
 import classes from './css/Input.module.css';
-import { InputLabel, withInfoText } from './InputLabel';
+import { InputLabel, infoTextStyles, withInfoText } from './InputLabel';
 import { getDateValidationMessage } from './responseValidation';
 
 type DateResponseAnswer = {
@@ -77,6 +77,7 @@ export function DateResponseInput({
         placeholder={placeholder}
         label={label}
         description={withInfoText(secondaryText, infoText)}
+        styles={infoTextStyles(secondaryText, infoText)}
         radius="md"
         size="md"
         value={dateValue}
@@ -105,6 +106,7 @@ export function DateResponseInput({
       placeholder={placeholder}
       label={label}
       description={withInfoText(secondaryText, infoText)}
+      styles={infoTextStyles(secondaryText, infoText)}
       radius="md"
       size="md"
       value={dateValue}

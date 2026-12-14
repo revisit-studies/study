@@ -479,7 +479,7 @@ export function ResponseSwitcher({
       {usesStandaloneDontKnow && (
       <Checkbox
         mt="xs"
-        disabled={isDisabled || buttonResponseLocked}
+        disabled={isDisabled || buttonResponseLocked || capturedReadOnly}
         label="I don't know"
         classNames={{ input: classes.fixDisabled, label: classes.fixDisabledLabel, icon: classes.fixDisabledIcon }}
         {...dontKnowCheckbox}

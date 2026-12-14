@@ -1,7 +1,7 @@
 import { NumberInput } from '@mantine/core';
 import { NumericalResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
-import { InputLabel, withInfoText } from './InputLabel';
+import { InputLabel, infoTextStyles, withInfoText } from './InputLabel';
 
 export function NumericInput({
   response,
@@ -36,6 +36,7 @@ export function NumericInput({
       placeholder={placeholder}
       label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} requiredInLabel={false} />}
       description={withInfoText(secondaryText, infoText)}
+      styles={infoTextStyles(secondaryText, infoText)}
       radius="md"
       size="md"
       {...answer}
