@@ -48,3 +48,7 @@ jobs:
 
       - name: Unit tests
         run: yarn test
+
+      # The runner is Linux x64, like the deployed runtime, so this checks the binary that ships.
+      - name: Check FFmpeg encoders
+        run: yarn check:ffmpeg

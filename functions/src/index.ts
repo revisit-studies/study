@@ -1,6 +1,6 @@
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
 import * as admin from 'firebase-admin';
-import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import ffmpegPath from 'ffmpeg-static';
 import ffmpeg from 'fluent-ffmpeg';
 import { parse as hjsonParse } from 'hjson';
 import { handleScreenRecordingFinalized } from './convertScreenRecording';
@@ -9,7 +9,10 @@ const firebaseConfig = hjsonParse(process.env.VITE_FIREBASE_CONFIG ?? '{}');
 const BUCKET: string = firebaseConfig.storageBucket;
 
 admin.initializeApp();
-ffmpeg.setFfmpegPath(ffmpegInstaller.path);
+if (!ffmpegPath) {
+  throw new Error('ffmpeg-static has no FFmpeg binary for this platform');
+}
+ffmpeg.setFfmpegPath(ffmpegPath);
 
 export const convertScreenRecording = onObjectFinalized(
   {
