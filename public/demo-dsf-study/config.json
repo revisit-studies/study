@@ -55,10 +55,22 @@
         "dataContext",
         "assignedFormats"
       ]
+    },
+    "taskType": [
+      "reading",
+      "authoring",
+      "modifying"
+    ],
+    "trialCondition": {
+      "action": "cross",
+      "factors": [
+        "contextFormatAssignments",
+        "taskType"
+      ]
     }
   },
   "baseComponents": {
-    "reading": {
+    "taskComponent": {
       "type": "react-component",
       "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
       "nextButtonLocation": "belowStimulus",
@@ -66,32 +78,8 @@
       "parameters": {
         "dataContext": "{{dataContext}}",
         "format": "{{serializationFormat}}",
-        "taskType": "reading",
-        "taskId": "reading"
-      }
-    },
-    "authoring": {
-      "type": "react-component",
-      "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "nextButtonLocation": "belowStimulus",
-      "response": [],
-      "parameters": {
-        "dataContext": "{{dataContext}}",
-        "format": "{{serializationFormat}}",
-        "taskType": "authoring",
-        "taskId": "authoring"
-      }
-    },
-    "modifying": {
-      "type": "react-component",
-      "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "nextButtonLocation": "belowStimulus",
-      "response": [],
-      "parameters": {
-        "dataContext": "{{dataContext}}",
-        "format": "{{serializationFormat}}",
-        "taskType": "modifying",
-        "taskId": "modifying"
+        "taskType": "{{trialCondition}}",
+        "taskId": "{{trialCondition}}"
       }
     }
   },
@@ -147,12 +135,8 @@
       {
         "type": "factor",
         "id": "contextFormatAssignments",
-        "factor": "contextFormatAssignments",
-        "components": [
-          "reading",
-          "authoring",
-          "modifying"
-        ]
+        "factor": "trialCondition",
+        "components": "taskComponent"
       },
       "reflection"
     ]
