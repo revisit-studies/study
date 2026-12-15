@@ -243,13 +243,16 @@ test('full-width buttons wrap to fit available rows and center incomplete rows',
           : optionCount >= 7 && index === 0
             ? 'Averylongunbrokenbuttonlabelthatmustwrap'
             : `Option ${index + 1}`;
-      const key = !shortLabels && optionCount >= 7 && index === 0
-        ? 'PageDown'
-        : !shortLabels && optionCount === 10 && index === 1
-          ? 'Shift+Alt+ArrowRight'
-          : includeArrowKey && index === 0
-            ? 'ArrowLeft'
-            : undefined;
+      // Avoid r/o/y/g/b, which the demo's color buttons already map in this component.
+      const key = shortLabels && optionCount === 14
+        ? '1234567890qwet'[index]
+        : !shortLabels && optionCount >= 7 && index === 0
+          ? 'PageDown'
+          : !shortLabels && optionCount === 10 && index === 1
+            ? 'Shift+Alt+ArrowRight'
+            : includeArrowKey && index === 0
+              ? 'ArrowLeft'
+              : undefined;
       return { label, value: `value-${index + 1}`, key };
     });
     await route.fulfill({ response: result, json: config });
@@ -406,6 +409,28 @@ test('full-width buttons wrap to fit available rows and center incomplete rows',
     const tops = [...new Set(elements.map((element) => Math.round(element.getBoundingClientRect().top)))].sort();
     return tops.map((top) => elements.filter((element) => Math.round(element.getBoundingClientRect().top) === top).length);
   })).toEqual([2, 2, 2, 2, 2]);
+
+  // More than ten options still load, wrap into even rows in display order, and respond to clicks and shortcuts.
+  optionCount = 14;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await resetClientStudyState(page);
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(buttons).toHaveCount(14);
+  const labelsByRow = () => buttons.evaluateAll((elements) => {
+    const tops = [...new Set(elements.map((element) => Math.round(element.getBoundingClientRect().top)))].sort((a, b) => a - b);
+    return tops.map((top) => elements
+      .filter((element) => Math.round(element.getBoundingClientRect().top) === top)
+      .map((element) => element.querySelector('.mantine-Text-root')!.textContent)
+      .join(''));
+  });
+  await expect.poll(labelsByRow).toEqual(['ABCDEFG', 'HIJKLMN']);
+  await page.setViewportSize({ width: 500, height: 900 });
+  await expect.poll(labelsByRow).toEqual(['ABCDE', 'FGHIJ', 'KLMN']);
+  await buttons.nth(13).click();
+  await expect(buttons.nth(13)).toBeChecked();
+  await page.keyboard.press('q');
+  await expect(buttons.nth(10)).toBeChecked();
   optionCount = 2;
   includeArrowKey = true;
   await resetClientStudyState(page);
