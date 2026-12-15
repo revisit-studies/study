@@ -1,6 +1,21 @@
 /* eslint-disable no-await-in-loop */
-import { test, expect } from '@playwright/test';
+import {
+  test, expect, Locator, Page,
+} from '@playwright/test';
 import { resetClientStudyState } from './utils';
+
+// Width available to a question's field: the box minus the accent rule and its padding.
+const contentWidth = (locator: Locator) => locator.evaluate((element) => {
+  const style = getComputedStyle(element);
+  return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+});
+
+// Space between the content edge and each column block, and the space a centered 880px column would have.
+const columnSpace = (page: Page) => page.locator('.main .study-content').evaluate((content) => {
+  const { left, width } = content.getBoundingClientRect();
+  const blocks = [...content.querySelectorAll('.responseBlock-belowStimulus, .stimulus, .responseBlock-actions')];
+  return { blocks: blocks.map((block) => Math.round(block.getBoundingClientRect().left - left)), centered: Math.round((width - 880) / 2) };
+});
 
 test.beforeEach(async ({ page }) => {
   await resetClientStudyState(page);
@@ -29,13 +44,10 @@ test('form blocks and stimulus center within the available space and allow study
   const stimulus = main.locator('.stimulus');
   const actions = main.locator('.responseBlock-actions');
   const next = main.getByRole('button', { name: 'Next', exact: true });
-  const sidebar = page.locator('.responseBlock-sidebar');
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
   await expect(form).toHaveCSS('width', '880px');
   await expect(stimulus).toHaveCSS('width', '880px');
   await expect(actions).toHaveCSS('width', '880px');
-  await expect(form).toHaveCSS('padding-left', '40px');
-  await expect(sidebar).toHaveCSS('padding-left', '0px');
   for (const element of [form, stimulus]) {
     const centered = await element.evaluate((block) => {
       const mainBounds = block.closest('.main')!.getBoundingClientRect();
@@ -56,9 +68,8 @@ test('form blocks and stimulus center within the available space and allow study
 
   await page.goto('/demo-form-elements/reviewer-Next%20Button%20Alignment');
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
-  await expect(actions).toHaveCSS('padding-left', '40px');
   const leftEdges = await Promise.all([
-    form.evaluate((block) => block.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(block).paddingLeft)),
+    form.evaluate((block) => block.getBoundingClientRect().left),
     next.evaluate((button) => button.getBoundingClientRect().left),
   ]);
   expect(Math.abs(leftEdges[0] - leftEdges[1])).toBeLessThanOrEqual(1);
@@ -67,9 +78,72 @@ test('form blocks and stimulus center within the available space and allow study
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(form).toHaveCSS('width', '728px');
-  const padding = await form.evaluate((block) => Number.parseFloat(getComputedStyle(block).paddingLeft));
-  expect(padding).toBeGreaterThanOrEqual(16);
-  expect(padding).toBeLessThan(40);
+});
+
+test('an open sidebar caps the space left of the centered column on wide screens', async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await page.route('**/demo-form-elements/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.uiConfig.withSidebar = true;
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(page.locator('.main')).toHaveAttribute('data-sidebar-open', 'true');
+  await expect.poll(async () => (await columnSpace(page)).blocks).toEqual([120, 120, 120]);
+});
+
+test('without a sidebar, wide screens keep the column centered', async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(page.locator('.main')).toHaveAttribute('data-sidebar-open', 'false');
+  await expect.poll(async () => {
+    const { blocks, centered } = await columnSpace(page);
+    return blocks.map((space) => space - centered);
+  }).toEqual([0, 0, 0]);
+});
+
+test('questions share the markdown edge and carry an accent rule that text does not', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/demo-form-elements/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.components.Introduction.instruction = 'An instruction above the stimulus.';
+    config.components.Introduction.instructionLocation = 'aboveStimulus';
+    config.components.Introduction.response = [
+      {
+        id: 'intro-note', type: 'textOnly', location: 'belowStimulus', prompt: 'A note between the stimulus and the questions.',
+      },
+      { id: 'intro-divider', type: 'divider', location: 'belowStimulus' },
+      {
+        id: 'intro-age', type: 'shortText', location: 'belowStimulus', prompt: 'How old are you?',
+      },
+    ];
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-form-elements/reviewer-Introduction');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+
+  const main = page.locator('.main');
+  const stimulus = main.locator('.stimulus.markdown');
+  const instruction = main.locator('.stimulus-instruction');
+  const note = main.locator('#intro-note');
+  const divider = main.locator('#intro-divider');
+  const question = main.locator('#intro-age');
+  await expect(question.getByRole('textbox')).toBeVisible();
+
+  await expect(question).toHaveCSS('border-left-width', '3px');
+  for (const nonQuestion of [note, divider]) {
+    await expect(nonQuestion).toHaveCSS('border-left-width', '0px');
+  }
+  await expect.poll(async () => {
+    const [stimulusLeft, ...lefts] = await Promise.all(
+      [stimulus, instruction, note, question].map((element) => element.evaluate((node) => Math.round(node.getBoundingClientRect().left))),
+    );
+    return lefts.map((left) => left - stimulusLeft);
+  }).toEqual([0, 0, 0]);
 });
 
 test('wide matrix choices stay scrollable inside the form', async ({ page }) => {
@@ -96,12 +170,12 @@ test('default answer widths leave questions and long text full width', async ({ 
   await expect(page.locator('#q-numerical input[type="text"]')).toHaveCSS('width', '150px');
   await expect(page.locator('#q-short-text input')).toHaveCSS('width', '280px');
   await expect(page.locator('#q-dropdown .mantine-Input-wrapper')).toHaveCSS('width', '280px');
-  const widths = await page.locator('#q-long-text').evaluate((response) => ({
-    response: response.getBoundingClientRect().width,
+  const longText = page.locator('#q-long-text');
+  const widths = await longText.evaluate((response) => ({
     field: response.querySelector('textarea')!.getBoundingClientRect().width,
     numericalQuestion: document.querySelector('#q-numerical')!.getBoundingClientRect().width,
   }));
-  expect(widths.field).toBeCloseTo(widths.response, 0);
+  expect(widths.field).toBeCloseTo(await contentWidth(longText), 0);
   expect(widths.numericalQuestion).toBeGreaterThan(240);
 });
 
@@ -123,7 +197,9 @@ test('compact multiselect avoids an idle blank row and supports searching, wrapp
   const response = page.locator('#default-dropdown-multiselect');
   const wrapper = response.locator('.mantine-Input-wrapper');
   const search = response.locator('input:not([type="hidden"])');
-  await expect(wrapper).toHaveCSS('width', '280px');
+  await expect(response).toHaveCSS('width', '280px');
+  const fieldWidth = await contentWidth(response);
+  await expect.poll(() => wrapper.evaluate((field) => field.getBoundingClientRect().width)).toBeCloseTo(fieldWidth, 0);
   await expect(response.locator('.mantine-Pill-label')).toHaveText(['Line']);
   await expect(search).not.toBeFocused();
   await expect(search).toHaveCSS('opacity', '0');
@@ -176,11 +252,11 @@ test('full responses fit the form column while explicit widths remain scrollable
   await page.goto('/demo-form-elements/reviewer-Form%20Elements');
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
   for (const id of ['q-slider', 'q-likert', 'q-multi-satisfaction', 'multi-custom']) {
-    await expect(page.locator(`#${id}`)).toHaveCSS('width', '800px');
+    await expect(page.locator(`#${id}`)).toHaveCSS('width', '880px');
   }
   for (const id of ['q-long-text', 'q-numerical']) {
     await expect(page.locator(`#${id}`)).toHaveCSS('width', '1800px');
-    await expect(page.locator(`#${id} .mantine-Input-wrapper`)).toHaveCSS('width', '1800px');
+    await expect(page.locator(`#${id} .mantine-Input-wrapper`)).toHaveCSS('width', `${await contentWidth(page.locator(`#${id}`))}px`);
     const wrapper = page.locator(`#${id}`).locator('..');
     expect(await wrapper.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
   }
@@ -197,7 +273,7 @@ test('full responses fit the form column while explicit widths remain scrollable
   expect(unrelatedWidth).toBe(1800);
 
   await page.goto('/demo-form-elements/reviewer-Custom%20Response');
-  await expect(page.locator('#custom-response-demo')).toHaveCSS('width', '800px');
+  await expect(page.locator('#custom-response-demo')).toHaveCSS('width', '880px');
 });
 
 for (const example of [
