@@ -771,7 +771,7 @@ export abstract class StorageEngine {
    * that can merge field by field should override it and skip the lock.
    */
   protected async _updateModesFields(studyId: string, fields: Partial<RuntimeStudySettings>): Promise<void> {
-    await this.updateModesWithLock(studyId, (modes) => {
+    await this.updateModes(studyId, (modes) => {
       const updatedModes: Record<string, unknown> = { ...modes };
       Object.entries(fields).forEach(([field, value]) => {
         if (value === undefined) {
@@ -786,13 +786,16 @@ export abstract class StorageEngine {
 
   // Returns the settings with either the existing stage or the newly stored default.
   protected async _initializeDefaultStage(studyId: string, defaultStage: StageData): Promise<RuntimeStudySettings> {
-    return this.updateModesWithLock(studyId, (modes) => (modes.stage ? modes : { ...modes, stage: defaultStage }));
+    return this.updateModes(studyId, (modes) => (modes.stage ? modes : { ...modes, stage: defaultStage }));
   }
 
-  private async updateModesWithLock(studyId: string, update: (modes: RuntimeStudySettings) => RuntimeStudySettings) {
+  protected async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
     return this._runWithLock('study-settings', async () => {
       const modes = await this._readModesForUpdate(studyId);
-      const settings = update(modes);
+      const settings = await update(modes);
       if (settings === modes) return modes;
       if (shouldValidateAutoTimeoutStage(modes, settings)) {
         assertAutoTimeoutStageSupported(await this.getAllSequenceAssignments(studyId), settings.stage?.currentStage.stageName ?? 'DEFAULT');
@@ -1628,8 +1631,17 @@ export abstract class StorageEngine {
     const state = await this.getStageAllocation(stage.stageName, keys, modes.dataCollectionEnabled && betweenSubjects.length === 0
       ? { configHash: participantConfigHash, sequenceCount: sequences.length } : undefined);
     if (JSON.stringify(stage.conditionKeys) !== JSON.stringify(keys)) {
-      if (stage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) assertAppendOnlyConditions(stage.conditionKeys || [], keys);
-      await this._updateModesFields(this.studyId, { stage: applyStageUpdates(stageData, stage.stageName, { conditionKeys: keys }) });
+      // The designer may have switched stages since startup read the settings.
+      await this.updateModes(this.studyId, async (settings) => {
+        const storedStageData = settings.stage;
+        const storedStage = storedStageData?.allStages.find((item) => item.stageName === stage.stageName);
+        if (!storedStageData || !storedStage) throw new Error(`Stage ${stage.stageName} not found`);
+        if (JSON.stringify(storedStage.conditionKeys) === JSON.stringify(keys)) return settings;
+        if (storedStage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) {
+          assertAppendOnlyConditions(storedStage.conditionKeys, keys);
+        }
+        return { ...settings, stage: applyStageUpdates(storedStageData, stage.stageName, { conditionKeys: keys }) };
+      });
     }
     const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, modes.dataCollectionEnabled);
     if (!modes.dataCollectionEnabled) return { currentRow: eligible[Math.floor(Math.random() * eligible.length)], creationIndex: 1 };

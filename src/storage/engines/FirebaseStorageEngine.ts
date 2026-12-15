@@ -1196,8 +1196,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     });
   }
 
-  protected override async _initializeDefaultStage(studyId: string, defaultStage: StageData): Promise<RuntimeStudySettings> {
-    const modes = await this.updateModesAtomically(studyId, (current) => (current.stage ? current : { ...current, stage: defaultStage }));
+  protected override async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
+    const modes = await this.updateModesAtomically(studyId, (current) => update(current as RuntimeStudySettings));
     return cleanupModes(modes) as RuntimeStudySettings;
   }
 

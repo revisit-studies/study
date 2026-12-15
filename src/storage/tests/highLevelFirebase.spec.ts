@@ -2368,6 +2368,34 @@ describe.each([
     }
   });
 
+  test('startup with data collection off preserves a stage activated after default initialization', async () => {
+    const designer: StorageEngine = new FirebaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    await designer.setMode(studyId, 'dataCollectionEnabled', false);
+    expect((await designer.getModes(studyId)).stage).toBeUndefined();
+
+    const readSequences = storageEngine.getSequenceArray.bind(storageEngine);
+    const sequenceRead = vi.spyOn(storageEngine, 'getSequenceArray').mockImplementationOnce(async (...args) => {
+      const sequences = await readSequences(...args);
+      expect((await designer.getModes(studyId)).stage?.currentStage.stageName).toBe('DEFAULT');
+      await designer.setCurrentStage(studyId, 'LIVE', '#123456', 3);
+      return sequences;
+    });
+
+    try {
+      const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining');
+      expect(participant.sequence).toBeDefined();
+      expect(await storageEngine.getSequenceAssignment(studyId, participant.participantId)).toBeNull();
+      const { currentStage, allStages } = await designer.getStageData(studyId);
+      expect(currentStage).toEqual({ stageName: 'LIVE', color: '#123456' });
+      expect(allStages.find((stage) => stage.stageName === 'LIVE')).toMatchObject({ color: '#123456', maxParticipants: 3 });
+      expect(allStages.find((stage) => stage.stageName === 'DEFAULT')?.conditionKeys).toEqual(['[]']);
+    } finally {
+      sequenceRead.mockRestore();
+    }
+  });
+
   test('the first completion check sees a completion committed by another tab', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
     const other = new FirebaseStorageEngine(true);
