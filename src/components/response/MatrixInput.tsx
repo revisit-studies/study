@@ -218,9 +218,11 @@ export function MatrixInput({
   const columns = hasRightQuestionLabels ? 'auto 1fr auto' : 'auto 1fr';
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const questionColumnRef = useRef<HTMLDivElement>(null);
   const [columnMinWidth, setColumnMinWidth] = useState(0);
   const [hiddenLeft, setHiddenLeft] = useState(false);
   const [hiddenRight, setHiddenRight] = useState(false);
+  const [questionColumnWidth, setQuestionColumnWidth] = useState(0);
 
   // Answer columns share one width so headers stay aligned with the separate radio/checkbox rows.
   // Size them to the widest header's unbreakable content so labels only wrap between words; wider matrices scroll.
@@ -242,22 +244,24 @@ export function MatrixInput({
     return () => document.fonts?.removeEventListener('loadingdone', measureColumns);
   }, [_choices]);
 
-  // Track which edges have columns scrolled out of view so participants can tell more options exist.
+  // Track which edges have columns scrolled out of view so participants can tell more options exist,
+  // and the sticky question column's width so focus scrolling keeps controls out from under it.
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return undefined;
-    const updateHiddenEdges = () => {
+    const updateScrollState = () => {
       setHiddenLeft(scroller.scrollLeft > 1);
       setHiddenRight(scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
+      setQuestionColumnWidth(Math.ceil(questionColumnRef.current?.getBoundingClientRect().width ?? 0));
     };
-    const observer = new ResizeObserver(updateHiddenEdges);
+    const observer = new ResizeObserver(updateScrollState);
     observer.observe(scroller);
     if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
-    scroller.addEventListener('scroll', updateHiddenEdges, { passive: true });
-    updateHiddenEdges();
+    scroller.addEventListener('scroll', updateScrollState, { passive: true });
+    updateScrollState();
     return () => {
       observer.disconnect();
-      scroller.removeEventListener('scroll', updateHiddenEdges);
+      scroller.removeEventListener('scroll', updateScrollState);
     };
   }, []);
   const stickyQuestionColumn: CSSProperties = {
@@ -290,7 +294,7 @@ export function MatrixInput({
       )}
       {/* Horizontal margin sits outside the scroll region so the sticky question column doesn't shift when scrolling. */}
       <div style={{ position: 'relative', marginInline: 'var(--mantine-spacing-sm)' }}>
-        <div ref={scrollRef} data-matrix-scroll-region style={{ overflowX: 'auto' }}>
+        <div ref={scrollRef} data-matrix-scroll-region style={{ overflowX: 'auto', scrollPaddingLeft: questionColumnWidth }}>
           <Box
             className="matrix-grid"
             style={{
@@ -305,6 +309,7 @@ export function MatrixInput({
 
             {/* Empty Square */}
             <div
+              ref={questionColumnRef}
               style={{
                 ...stickyQuestionColumn,
                 borderBottom: '1px solid var(--mantine-color-default-border)',

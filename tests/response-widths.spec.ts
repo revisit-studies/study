@@ -203,6 +203,25 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
     return label.left - element.getBoundingClientRect().left;
   })).toBeLessThanOrEqual(1);
   await expect(scrollHint).toBeVisible();
+  // Keyboard focus never lands underneath the sticky question column.
+  const focusedControlIsUncovered = () => page.evaluate(() => {
+    const focused = document.activeElement!;
+    const bounds = focused.getBoundingClientRect();
+    return document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) === focused;
+  });
+  const firstRowCheckboxes = matrix.locator(':scope > div').nth(3).locator(':scope > div').first()
+    .getByRole('checkbox');
+  await firstRowCheckboxes.last().focus();
+  for (let step = 0; step < 9; step += 1) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(firstRowCheckboxes.nth(8 - step)).toBeFocused();
+    await expect.poll(focusedControlIsUncovered).toBe(true);
+  }
+  for (let step = 0; step < 9; step += 1) {
+    await page.keyboard.press('Tab');
+    await expect(firstRowCheckboxes.nth(step + 1)).toBeFocused();
+    await expect.poll(focusedControlIsUncovered).toBe(true);
+  }
   const lastColumnAlignment = await matrix.evaluate((element) => {
     const headers = element.querySelectorAll('[data-matrix-header-cell]');
     const header = headers[headers.length - 1].getBoundingClientRect();
@@ -427,6 +446,12 @@ test('full-width buttons wrap to fit available rows and center incomplete rows',
   await expect.poll(labelsByRow).toEqual(['ABCDEFG', 'HIJKLMN']);
   await page.setViewportSize({ width: 500, height: 900 });
   await expect.poll(labelsByRow).toEqual(['ABCDE', 'FGHIJ', 'KLMN']);
+  const shortLastRowOffset = await buttons.evaluateAll((elements) => {
+    const gridBounds = elements[0].parentElement!.getBoundingClientRect();
+    const lastRow = elements.slice(10).map((element) => element.getBoundingClientRect());
+    return Math.abs((lastRow[0].left + lastRow[lastRow.length - 1].right) / 2 - (gridBounds.left + gridBounds.right) / 2);
+  });
+  expect(shortLastRowOffset).toBeLessThanOrEqual(1);
   await buttons.nth(13).click();
   await expect(buttons.nth(13)).toBeChecked();
   await page.keyboard.press('q');
