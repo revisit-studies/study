@@ -3,6 +3,7 @@ import {
   nextClick,
   openStudyFromLanding,
   resetClientStudyState,
+  waitForLiveFirstStep,
 } from './utils';
 
 async function hasAnswerPersistedInIndexedDb(page: Page, answerIdentifier: string) {
@@ -116,6 +117,7 @@ test('preserves non-dynamic routes when navigating directly', async ({ page }) =
   await openStudyFromLanding(page, 'Snippets', 'Dynamic Blocks');
 
   await expect(page.getByText(/sample study.*dynamic blocks/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
 
   const introPath = new URL(page.url()).pathname;
   const introSegments = introPath.split('/').filter(Boolean);
