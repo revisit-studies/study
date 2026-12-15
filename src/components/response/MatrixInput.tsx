@@ -223,6 +223,7 @@ export function MatrixInput({
   const [hiddenLeft, setHiddenLeft] = useState(false);
   const [hiddenRight, setHiddenRight] = useState(false);
   const [questionColumnWidth, setQuestionColumnWidth] = useState(0);
+  const [pinQuestionColumn, setPinQuestionColumn] = useState(true);
 
   // Answer columns share one width so headers stay aligned with the separate radio/checkbox rows.
   // Size them to the widest header's unbreakable content so labels only wrap between words; wider matrices scroll.
@@ -246,13 +247,17 @@ export function MatrixInput({
 
   // Track which edges have columns scrolled out of view so participants can tell more options exist,
   // and the sticky question column's width so focus scrolling keeps controls out from under it.
+  // Only pin the question column when at least one answer column still fits beside it; otherwise it would cover every answer.
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return undefined;
     const updateScrollState = () => {
       setHiddenLeft(scroller.scrollLeft > 1);
       setHiddenRight(scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
-      setQuestionColumnWidth(Math.ceil(questionColumnRef.current?.getBoundingClientRect().width ?? 0));
+      const questionWidth = questionColumnRef.current?.getBoundingClientRect().width ?? 0;
+      const answerColumnWidth = headerRef.current?.querySelector('[data-matrix-header-cell]')?.getBoundingClientRect().width ?? 0;
+      setPinQuestionColumn(scroller.clientWidth - questionWidth >= answerColumnWidth);
+      setQuestionColumnWidth(Math.ceil(questionWidth));
     };
     const observer = new ResizeObserver(updateScrollState);
     observer.observe(scroller);
@@ -264,13 +269,13 @@ export function MatrixInput({
       scroller.removeEventListener('scroll', updateScrollState);
     };
   }, []);
-  const stickyQuestionColumn: CSSProperties = {
+  const stickyQuestionColumn: CSSProperties = pinQuestionColumn ? {
     position: 'sticky',
     left: 0,
     zIndex: 2,
     backgroundColor: 'var(--mantine-color-body)',
     boxShadow: hiddenLeft ? '6px 0 6px -4px rgba(0, 0, 0, 0.2)' : undefined,
-  };
+  } : {};
   return (
     <>
       {prompt.length > 0 && (
@@ -294,7 +299,7 @@ export function MatrixInput({
       )}
       {/* Horizontal margin sits outside the scroll region so the sticky question column doesn't shift when scrolling. */}
       <div style={{ position: 'relative', marginInline: 'var(--mantine-spacing-sm)' }}>
-        <div ref={scrollRef} data-matrix-scroll-region style={{ overflowX: 'auto', scrollPaddingLeft: questionColumnWidth }}>
+        <div ref={scrollRef} data-matrix-scroll-region style={{ overflowX: 'auto', scrollPaddingLeft: pinQuestionColumn ? questionColumnWidth : undefined }}>
           <Box
             className="matrix-grid"
             style={{

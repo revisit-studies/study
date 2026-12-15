@@ -148,10 +148,11 @@ test('questions share the markdown edge and carry an accent rule that text does 
 
 test('matrix choices fit when possible and scroll inside the form when needed', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  let withStudySidebar = false;
   await page.route('**/demo-form-elements/config.json', async (route) => {
     const result = await route.fetch();
     const config = await result.json();
-    config.uiConfig.withSidebar = false;
+    config.uiConfig.withSidebar = withStudySidebar;
     config.components['Form Elements'].response.find((response: { id: string }) => response.id === 'multi-custom').answerOptions = Array.from({ length: 10 }, (_, index) => ({
       label: `Choice ${index + 1} label`,
       value: `choice-${index + 1}`,
@@ -243,6 +244,18 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
   await expect(matrixHeaderCells).toHaveCount(10);
   await matrix.getByRole('checkbox').first().check();
   await expect(matrix.getByRole('checkbox').first()).toBeChecked();
+
+  // With the study sidebar open on a narrow window, pinned labels would cover every answer, so they scroll away instead.
+  withStudySidebar = true;
+  await page.setViewportSize({ width: 500, height: 900 });
+  await resetClientStudyState(page);
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(scrollHint).toBeVisible();
+  await firstRowCheckboxes.first().check();
+  await expect(firstRowCheckboxes.first()).toBeChecked();
+  await firstRowCheckboxes.last().check();
+  await expect(firstRowCheckboxes.last()).toBeChecked();
 });
 
 test('full-width buttons wrap to fit available rows and center incomplete rows', async ({ page }) => {
@@ -286,7 +299,7 @@ test('full-width buttons wrap to fit available rows and center incomplete rows',
     [10, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]],
   ] as const) {
     optionCount = count;
-    await page.setViewportSize({ width: count === 10 ? 200 : count === 6 ? 400 : 500, height: 900 });
+    await page.setViewportSize({ width: count === 10 ? 200 : count === 6 ? 340 : 500, height: 900 });
     await resetClientStudyState(page);
     await page.goto('/demo-form-elements/reviewer-Form%20Elements');
     await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
