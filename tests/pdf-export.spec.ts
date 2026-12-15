@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
-  nextClick, openStudyFromLanding, resetClientStudyState, waitForLiveFirstStep,
+  advanceStudyStep, nextClick, openStudyFromLanding, resetClientStudyState, waitForLiveFirstStep,
 } from './utils';
 
 function extractJpegImages(pdf: Uint8Array) {
@@ -332,7 +332,7 @@ test('captures same-origin iframe contents in the PDF', async ({ page }, testInf
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await nextClick(page);
-  await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();
+  await expect(page.getByText('Click on the largest bar.')).toBeVisible();
   await expect(page.frameLocator('iframe').locator('svg rect')).toHaveCount(7);
 
   await page.getByRole('button', { name: 'Study actions' }).click();
@@ -579,11 +579,18 @@ test('uses portrait for long components and fits them on a single PDF page', asy
 test('reports external website components as unsupported instead of downloading an incomplete PDF', async ({ page }) => {
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
-  await nextClick(page);
-  await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();
-  await page.locator('input[data-path="html-response"]').fill('2');
-  await nextClick(page);
-  await expect(page.locator('iframe[src^="https://www.revisit.dev"]')).toBeVisible();
+  const bars = page.frameLocator('#root iframe').locator('rect.bar');
+  await advanceStudyStep(page);
+  await expect(page.getByText('Click on the largest bar.')).toBeVisible();
+  await bars.nth(3).click();
+  await expect(page.getByRole('main').getByText('1.3', { exact: true })).toBeVisible();
+  await advanceStudyStep(page);
+  await expect(page.getByText('Click on the smallest bar.')).toBeVisible();
+  await bars.nth(6).click();
+  await expect(page.getByRole('main').getByText('-0.3', { exact: true })).toBeVisible();
+  await page.locator('[data-question-id="majority"]').getByRole('radio', { name: 'Positive' }).check();
+  await advanceStudyStep(page);
+  await expect(page.locator('iframe[src^="https://ourworldindata.org/grapher/"]')).toBeVisible();
   let downloaded = false;
   page.on('download', () => { downloaded = true; });
 
