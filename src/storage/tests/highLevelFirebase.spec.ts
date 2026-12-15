@@ -526,6 +526,31 @@ describe.each([
     await expect(storageEngine.setStageDesiredParticipants(studyId, 'DEFAULT', assignment!.betweenSubjectsCombinationKey!, 1, {})).resolves.toBeUndefined();
   });
 
+  test('two simultaneous factor links cannot overbook a combination', async () => {
+    const config: StudyConfig = {
+      ...configSimple,
+      uiConfig: { ...configSimple.uiConfig, numSequences: 4 },
+      factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+      betweenSubjects: ['fontSize', 'theme'],
+    };
+    await storageEngine.setSequenceArray(generateSequenceArray(config));
+    await storageEngine.setCurrentStage(studyId, 'LIMITED', '#00AAFF', 4);
+    const second = new TestEngine(true);
+    await second.connect();
+    await second.initializeStudyDb(studyId);
+    const link = { fontSize: 'large', theme: 'dark' };
+    const admissions = await Promise.allSettled([
+      storageEngine.initializeParticipantSession(link, config, participantMetadata, 'first'),
+      second.initializeParticipantSession(link, config, participantMetadata, 'second'),
+    ]);
+    const joined = admissions.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    expect(joined).toHaveLength(1);
+    expect(joined[0].sequence.parameters).toMatchObject(link);
+    const denied = admissions.find((result) => result.status === 'rejected');
+    expect(denied?.reason).toMatchObject({ name: 'RequestedFactorsUnavailableError' });
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(1);
+  });
+
   test('policy changes racing admission never lower the cap below committed reservations', async () => {
     await storageEngine.setCurrentStage(studyId, 'LIMITED', '#00AAFF', 2);
     const second = new FirebaseStorageEngine(true);

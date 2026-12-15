@@ -18,7 +18,8 @@ import { makeGlobalConfig, makeStudyConfig } from '../../tests/utils';
 import { studyStoreCreator } from '../../store/store';
 import { parseConditionParam } from '../../utils/handleConditionLogic';
 import { parseStudyConfig } from '../../parser/parser';
-import { StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityError } from '../../storage/engines/types';
+import { InvalidBetweenSubjectsLinkError } from '../../utils/betweenSubjectsUrl';
+import { RequestedFactorsUnavailableError, StageCapacityExceededError, StageOnlyDisabledConditionsHaveCapacityError } from '../../storage/engines/types';
 import { useStudyColorMode } from '../AppThemeProvider';
 import type { ParticipantMetadata } from '../../store/types';
 import { StudyModuleLoadError } from '../../utils/studyModules';
@@ -1078,6 +1079,24 @@ describe('Shell', () => {
     await waitFor(() => expect(getByText('Study full')).toBeDefined(), { timeout: 3000 });
     expect(getByText(/no more participants can join the LIMITED stage/i)).toBeDefined();
     expect(queryByTestId('routing')).toBeNull();
+    consoleSpy.mockRestore();
+  });
+
+  test.each([
+    [new InvalidBetweenSubjectsLinkError('fontSize'), 'Invalid study link', /invalid value for the factor "fontSize"/],
+    [new RequestedFactorsUnavailableError(), 'Enrollment unavailable', /no more participants can join with the factor values/i],
+  ])('explains factor link enrollment errors', async (error, heading, message) => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
+    vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
+    mockStorageEngine = {
+      ...makeStartupEngine(),
+      initializeParticipantSession: vi.fn().mockRejectedValue(error),
+    };
+    const view = render(<Shell globalConfig={globalConfig} />);
+
+    expect(await view.findByRole('heading', { name: heading })).toBeDefined();
+    expect(view.getByText(message)).toBeDefined();
+    expect(view.queryByTestId('routing')).toBeNull();
     consoleSpy.mockRestore();
   });
 

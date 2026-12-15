@@ -1,5 +1,5 @@
 import {
-  Anchor, AppShell, Badge, Box, Button, Card, Container, Flex, Grid, Image, MultiSelect, Popover, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
+  Anchor, AppShell, Badge, Box, Button, Card, Container, Flex, Grid, Image, MultiSelect, Popover, Select, SimpleGrid, Skeleton, TableOfContents, Text, Title, Tooltip,
   useComputedColorScheme, VisuallyHidden,
 } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
@@ -34,6 +34,7 @@ import { AppHeader } from '../analysis/interface/AppHeader';
 import classes from './ConfigSwitcher.module.css';
 import { isTabVisible, useLandingPreferences } from '../utils/landingPreferences';
 import { useStudyStorageReady } from './StartupContext';
+import { getBetweenSubjectsUrlOptions } from '../utils/betweenSubjectsUrl';
 
 const DEFAULT_TAB_LABEL = 'Studies';
 const STUDY_FULL_STATUS = 'Reached Participant Limit, Study Full';
@@ -250,8 +251,21 @@ function ValidStudyCard({
   }), [config.studyRules, isBrowserAllowed, isDeviceAllowed, isDisplayAllowed, isInputAllowed]);
 
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
+  const [selectedFactors, setSelectedFactors] = useState(new Map<string, string>());
+  const factorOptions = useMemo(() => getBetweenSubjectsUrlOptions(config), [config]);
+  const factorLinks = useMemo(() => {
+    if (!factorOptions.length) return [];
+    const combinations = factorOptions.reduce<[string, string][][]>((rows, { name, options }) => (
+      rows.flatMap((row) => options.map(({ value }): [string, string][] => [...row, [name, value]]))
+    ), [[]]);
+    return combinations.map((row) => ({
+      query: new URLSearchParams(row).toString(),
+      label: row.map(([name, value]) => `${name}=${value}`).join(', '),
+    }));
+  }, [factorOptions]);
   const [copyResult, setCopyResult] = useState<{
-    condition: string;
+    description: string;
+    link: string;
     status: 'pending' | 'copied' | 'failed';
   } | null>(null);
   useEffect(() => {
@@ -260,8 +274,8 @@ function ValidStudyCard({
     return () => window.clearTimeout(timer);
   }, [copyResult]);
 
-  async function copyConditionLink(condition: string, link: string) {
-    const request = { condition, status: 'pending' as const };
+  async function copyStudyLink(description: string, link: string) {
+    const request = { description, link, status: 'pending' as const };
     setCopyResult(request);
     let status: 'copied' | 'failed';
     try {
@@ -271,7 +285,7 @@ function ValidStudyCard({
       status = 'failed';
     }
     // A slower clipboard request must never announce the outcome of a newer one.
-    setCopyResult((current) => (current === request ? { condition, status } : current));
+    setCopyResult((current) => (current === request ? { description, link, status } : current));
   }
 
   const conditionParticipantCounts = participantSummary?.conditionCounts;
@@ -289,9 +303,25 @@ function ValidStudyCard({
     ]
   ), [conditions, conditionParticipantCounts, canViewAnalytics, defaultConditionOptionValue]);
 
-  const studyHref = selectedConditions.length > 0
-    ? `${PREFIX}${url}?condition=${selectedConditions.map(encodeURIComponent).join(',')}`
-    : `${PREFIX}${url}`;
+  const studyQuery = [
+    selectedConditions.length ? `condition=${selectedConditions.map(encodeURIComponent).join(',')}` : '',
+    new URLSearchParams([...selectedFactors]).toString(),
+  ].filter(Boolean).join('&');
+  const studyHref = `${PREFIX}${url}${studyQuery ? `?${studyQuery}` : ''}`;
+  const studyLinks = [
+    {
+      title: 'Condition links (select to copy)',
+      links: conditions.map((condition) => ({
+        query: new URLSearchParams({ condition }).toString(),
+        label: condition,
+        description: `condition ${condition}`,
+      })),
+    },
+    {
+      title: 'Factor links (select to copy)',
+      links: factorLinks.map(({ query, label }) => ({ query, label, description: `factor values ${label}` })),
+    },
+  ];
 
   const showWarnings = canViewAnalytics && config.warnings.length > 0;
   const isFull = currentMode === STUDY_FULL_STATUS;
@@ -407,39 +437,37 @@ function ValidStudyCard({
 
       <Box mt="auto" />
 
-      {conditions.length > 0 && (
-      <Flex direction="column" gap={4} mt="sm">
-        <Text size="xs" fw={500} c="dimmed">Condition links (select to copy):</Text>
-        <Flex direction="row" align="center" gap={6} wrap="wrap">
-          {conditions.map((condition) => {
-            const conditionUrl = new URL(`${PREFIX}${url}`, window.location.origin);
-            conditionUrl.searchParams.set('condition', condition);
-            const conditionUrlString = conditionUrl.toString();
-            const copied = copyResult?.status === 'copied' && copyResult.condition === condition;
-
-            return (
-              <Tooltip key={condition} label={copied ? 'Copied!' : 'Copy URL'}>
-                <Badge
-                  component="button"
-                  type="button"
-                  size="xs"
-                  variant="light"
-                  aria-label={`Copy study link for condition ${condition}`}
-                  rightSection={copied ? <IconCheck size={12} aria-hidden /> : <IconCopy size={12} aria-hidden />}
-                  onClick={() => copyConditionLink(condition, conditionUrlString)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  {condition}
-                </Badge>
-              </Tooltip>
-            );
-          })}
+      {studyLinks.filter(({ links }) => links.length > 0).map(({ title, links }) => (
+        <Flex key={title} direction="column" gap={4} mt="sm">
+          <Text size="xs" fw={500} c="dimmed">{title}</Text>
+          <Flex direction="row" align="center" gap={6} wrap="wrap">
+            {links.map(({ query, label, description }) => {
+              const link = new URL(`${PREFIX}${url}?${query}`, window.location.origin).toString();
+              const copied = copyResult?.status === 'copied' && copyResult.link === link;
+              return (
+                <Tooltip key={query} label={copied ? 'Copied!' : 'Copy URL'}>
+                  <Badge
+                    component="button"
+                    type="button"
+                    size="xs"
+                    variant="light"
+                    aria-label={`Copy study link for ${description}`}
+                    rightSection={copied ? <IconCheck size={12} aria-hidden /> : <IconCopy size={12} aria-hidden />}
+                    onClick={() => copyStudyLink(description, link)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    {label}
+                  </Badge>
+                </Tooltip>
+              );
+            })}
+          </Flex>
         </Flex>
-        {/* Announces only after the clipboard write settles, so success is never reported before it happens. */}
+      ))}
+      {(conditions.length > 0 || factorLinks.length > 0) && (
         <VisuallyHidden role="status">
-          {copyResult && copyResult.status !== 'pending' && `${copyResult.status === 'copied' ? 'Copied' : 'Could not copy'} study link for condition ${copyResult.condition}`}
+          {copyResult && copyResult.status !== 'pending' && `${copyResult.status === 'copied' ? 'Copied' : 'Could not copy'} study link for ${copyResult.description}`}
         </VisuallyHidden>
-      </Flex>
       )}
 
       <Flex gap={6} wrap="wrap" mt="sm">
@@ -475,6 +503,26 @@ function ValidStudyCard({
             miw={0}
           />
         )}
+        {factorOptions.map(({ name, options }) => (
+          <Select
+            key={name}
+            aria-label={`Study factor ${name}`}
+            placeholder={`Any ${name}`}
+            data={options.map(({ value }) => value)}
+            value={selectedFactors.get(name) ?? null}
+            onChange={(value) => setSelectedFactors((current) => {
+              const next = new Map(current);
+              if (value === null) next.delete(name);
+              else next.set(name, value);
+              return next;
+            })}
+            clearable
+            clearButtonProps={{ 'aria-label': `Clear study factor ${name}` }}
+            size="xs"
+            flex="1 1 8.5rem"
+            miw={0}
+          />
+        ))}
         <Button component="a" href={studyHref} size="xs" px={8} flex="1 0 max-content" leftSection={<IconListCheck size={19} aria-hidden />}>
           Go to Study
         </Button>

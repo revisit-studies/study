@@ -13,7 +13,9 @@ The study config defines two factors:
 
 **Within-subjects trials.** The factor `stroopConditions` uses the `cross` action on `color` twice, which produces all 25 ordered pairs of word and ink color. Five pairs match and 20 don't. The `as` field names the two values of each pair `word` and `inkColor`. A [factor block](https://revisit.dev/docs/typedoc/interfaces/FactorBlock/) in the sequence turns each pair into one trial and shows the trials in random order.
 
-**Between-subjects factor.** `fontSize` is listed under `betweenSubjects`, so each participant is assigned one font size for the whole study. Font size is varied only to show how between-subjects factors work.
+**Between-subjects factor.** `fontSize` is listed under `betweenSubjects`, so each participant is assigned one font size for the whole study. Open a study link ending in `?fontSize=48px` to assign that level to a new participant. The study card provides links for both levels. In studies with multiple between-subjects factors, each parameter pins one factor and the remaining factors are assigned automatically. Stage limits and disabled combinations still apply.
+
+Plain values such as `?size=24` work when they match one level. If a factor has both the number `24` and the text `24`, use the link from the study card or write `?size=number:24` or `?size=string:24` to choose explicitly.
 
 **One Markdown file for every trial.** Each trial is a copy of the `stroopTrial` base component, a [Markdown component](https://revisit.dev/docs/typedoc/interfaces/MarkdownComponent/). Its file contains the placeholders `\{{word}}`, `\{{inkColor}}` and `\{{fontSize}}`, and reVISit fills them in with the trial's values. An inline `style` attribute applies the ink color and font size.
 

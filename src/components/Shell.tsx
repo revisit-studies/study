@@ -46,8 +46,10 @@ import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { encryptIndex } from '../utils/encryptDecryptIndex';
 import { parseStudyConfig } from '../parser/parser';
+import { InvalidBetweenSubjectsLinkError } from '../utils/betweenSubjectsUrl';
 import { hash } from '../storage/engines/utils/storageEngineHelpers';
 import {
+  RequestedFactorsUnavailableError,
   StageCapacityExceededError,
   StageNoAvailableConditionsError,
   StageOnlyDisabledConditionsHaveCapacityError,
@@ -332,7 +334,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
   // When the study config finished loading, for the participant's load timing.
   const configLoadedAtRef = useRef<number | undefined>(undefined);
   const [stageEntryError, setStageEntryError] = useState<
-    StageCapacityExceededError | StageNoAvailableConditionsError | StageOnlyDisabledConditionsHaveCapacityError | null
+    StageCapacityExceededError | StageNoAvailableConditionsError | StageOnlyDisabledConditionsHaveCapacityError | InvalidBetweenSubjectsLinkError | RequestedFactorsUnavailableError | null
   >(null);
   const canonicalStudyId = useMemo(() => {
     if (routeStudyId === '__revisit-widget') {
@@ -829,6 +831,8 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           error instanceof StageCapacityExceededError
           || error instanceof StageNoAvailableConditionsError
           || error instanceof StageOnlyDisabledConditionsHaveCapacityError
+          || error instanceof RequestedFactorsUnavailableError
+          || error instanceof InvalidBetweenSubjectsLinkError
         ) {
           if (isCurrentStartup()) {
             setStageEntryError(error);
@@ -1014,6 +1018,13 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           : undefined}
         onResetSession={resetSession}
       />
+    );
+  } else if (stageEntryError instanceof InvalidBetweenSubjectsLinkError || stageEntryError instanceof RequestedFactorsUnavailableError) {
+    content = (
+      <Center style={{ height: '80vh', flexDirection: 'column', textAlign: 'center' }}>
+        <Title order={2}>{stageEntryError instanceof InvalidBetweenSubjectsLinkError ? 'Invalid study link' : 'Enrollment unavailable'}</Title>
+        <Text mt="md">{stageEntryError.message}</Text>
+      </Center>
     );
   } else if (stageEntryError) {
     content = (
