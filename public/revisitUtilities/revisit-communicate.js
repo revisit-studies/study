@@ -163,16 +163,22 @@
   };
 
   let focusObserver;
-  const reportFocus = () => {
-    if (!focusObserver) return;
+  const reportFocus = (observer, timestamp, focused) => {
+    if (observer !== focusObserver) return;
     sendMessage('FOCUS_STATE', {
-      token: focusObserver.token,
-      focused: document.hasFocus(),
+      token: observer.token,
+      timestamp,
+      focused,
       nestedFrame: document.activeElement?.localName === 'iframe',
-    }, focusObserver.origin);
+    }, observer.origin);
   };
   const onFocusChanged = () => {
-    if (focusObserver) queueMicrotask(reportFocus);
+    const observer = focusObserver;
+    if (!observer) return;
+    const timestamp = Date.now();
+    const focused = document.hasFocus();
+    // Wait for activeElement to settle while preserving the time and state of the event.
+    queueMicrotask(() => reportFocus(observer, timestamp, focused));
   };
   window.addEventListener('focus', onFocusChanged);
   window.addEventListener('blur', onFocusChanged);
@@ -183,7 +189,7 @@
         && typeof data.message?.token === 'string') {
       if (data.message.enabled === true) {
         focusObserver = { token: data.message.token, origin: e.origin === 'null' ? '*' : e.origin };
-        reportFocus();
+        reportFocus(focusObserver, Date.now(), document.hasFocus());
       } else if (data.message.enabled === false && focusObserver?.token === data.message.token) {
         focusObserver = undefined;
       }
@@ -330,6 +336,10 @@
     false
   );
   window.addEventListener('pagehide', (event) => {
+    if (focusObserver) {
+      sendMessage('FOCUS_TRACKING_ENDED', { token: focusObserver.token }, focusObserver.origin);
+      focusObserver = undefined;
+    }
     if (globalStoreUpdater) sendMessage('GLOBAL_STORE_UPDATER', { documentId, enabled: false });
     if (!event.persisted) {
       disposeManagedTrracks();
