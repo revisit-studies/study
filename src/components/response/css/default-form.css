@@ -5,12 +5,10 @@
   margin-inline: auto;
 }
 
-:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) {
-  padding-inline: clamp(16px, 3vw, 40px);
-}
-
-:where(.responseBlock-actions[data-alignment="left"]) {
-  padding-left: clamp(16px, 3vw, 40px);
+/* Questions share the stimulus edge; the accent rule, not an indent, sets them apart from text. */
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) :where(.response:not(.response--textOnly, .response--divider)) {
+  border-left: 3px solid var(--mantine-primary-color-filled);
+  padding-left: 16px;
 }
 
 :where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) > div {
