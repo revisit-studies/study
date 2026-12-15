@@ -26,7 +26,6 @@ import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromA
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
 import { useWindowEvents } from './useWindowEvents';
-import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { useIsAnalysis } from './useIsAnalysis';
@@ -36,11 +35,7 @@ import {
 } from '../../utils/correctAnswer';
 import { getApplicableCorrectAnswers, resolveResponseVisibility } from '../../utils/responseVisibility';
 import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
-import {
-  conditionIsTriggered,
-  getConditionTargetIndex,
-  getStoredAnswersForSkipEvaluation,
-} from '../../utils/skipConditions';
+import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../../utils/skipConditions';
 import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
@@ -410,14 +405,6 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       }
 
       windowEvents.current.splice(0, currentWindowEvents.length);
-      let nextStep = currentStep + 1;
-      let skipped = false;
-
-      // Traverse through the sequence to find the block the current component is in
-      const blocksForStep = findBlockForStep(sequence, currentStep);
-
-      // If the current component is in a block that has a skip block (or is nested in a block that has a skip block), we need to check if the skip block should be triggered
-      const hasSkipBlock = blocksForStep !== null && (blocksForStep.some((block) => block.currentBlock.skip && block.currentBlock.skip.length > 0));
 
       // Get the answers with the new answer added, since above is dispatching and async, but we need it synchronously
       const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers);
@@ -432,25 +419,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         };
       }
 
-      // Check if the skip block should be triggered
-      if (hasSkipBlock) {
-        const skipConditions = [
-          ...blocksForStep.flatMap((block) => (block.currentBlock.skip ? block.currentBlock.skip.map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: currentStep })) : [])),
-        ];
-
-        // Loop over all conditions, use `.some()` to stop early if the condition is met
-        skipConditions.some((condition) => {
-          if (conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, committedValues)) {
-            const targetIndex = getConditionTargetIndex(condition, sequence, participantSequence);
-            if (targetIndex !== null) {
-              nextStep = targetIndex;
-              skipped = true;
-            }
-            return true;
-          }
-          return false;
-        });
-      }
+      const skipTarget = getSkipTargetStep(currentStep, sequence, participantSequence, answersForSkipEvaluation, studyConfig, committedValues);
+      const skipped = skipTarget !== null;
+      const nextStep = skipTarget ?? currentStep + 1;
 
       navigated = true;
       if (funcIndex && !skipped) {

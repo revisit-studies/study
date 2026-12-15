@@ -397,7 +397,7 @@ test('requires confirmation for each unverified share and saves the confirmation
   }).toBe('participant-confirmed');
 });
 
-test('records intentional edits and opens a saved question after reload without sharing', async ({ page }) => {
+test('records intentional edits and resumes past a saved question after reload without sharing', async ({ page }) => {
   await page.route(`**/${studyId}/config.json`, async (route) => {
     const config = await (await route.fetch()).json();
     config.components.follow_up = {
@@ -451,10 +451,13 @@ test('records intentional edits and opens a saved question after reload without 
   await expect.poll(() => readClip(editedAsset)).not.toBeNull();
   expect(await readClip(firstAsset)).not.toBeNull();
 
+  const followUpUrl = page.url();
+  // Reopening the submitted task resumes at the next unanswered task before any share prompt.
   await page.goto(recordedTaskUrl);
-  await expect(answer).toBeDisabled();
+  await expect(followUp).toBeVisible();
+  await expect(page).toHaveURL(followUpUrl);
   await expect(share).toHaveCount(0);
-  await advanceStudyStep(page, undefined, followUp);
+  await expect(answer).toHaveCount(0);
   expect(await assetKey()).toBe(editedAsset);
 });
 

@@ -1,11 +1,15 @@
-import { ReactNode } from 'react';
+import { ReactNode, useRef } from 'react';
 import { useParams } from 'react-router';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
 import { ResourceNotFound } from '../ResourceNotFound';
+import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useFlatSequence, useStoreSelector } from '../store/store';
-import { parseStepIndex } from '../utils/encryptDecryptIndex';
+import { encryptIndex, parseStepIndex } from '../utils/encryptDecryptIndex';
 import { findFuncBlock } from '../utils/getSequenceFlatMap';
+import { NavigateWithParams } from '../utils/NavigateWithParams';
+import { compareTrialPositions, getResumePosition } from '../utils/resumePosition';
+import { useStudyId } from './utils';
 
 export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const { index, funcIndex } = useParams();
@@ -13,6 +17,12 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const studyConfig = useStudyConfig();
   const flatSequence = useFlatSequence();
   const answers = useStoreSelector((state) => state.answers);
+  const sequence = useStoreSelector((state) => state.sequence);
+  const developmentModeEnabled = useStoreSelector((state) => state.modes.developmentModeEnabled);
+  const isAnalysis = useIsAnalysis();
+  const studyId = useStudyId();
+  // Resume applies when a participant enters the study, not to in-app navigation such as Next or Previous.
+  const resumeChecked = useRef(false);
 
   if (startupInteractionBlocked) {
     // Assignment-dependent bounds must wait, but descendants still need safe URL indices.
@@ -64,6 +74,21 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
     }
   }
 
-  if (isValid) return children;
-  return <ResourceNotFound email={studyConfig.uiConfig.contactEmail} />;
+  if (!isValid) return <ResourceNotFound email={studyConfig.uiConfig.contactEmail} />;
+
+  const step = index === undefined ? null : parseStepIndex(index);
+  if (step !== null && !resumeChecked.current) {
+    // Redirect before a submitted or skipped trial, or its permission prompts, can render.
+    // Global store studies keep their own history navigation.
+    if (!studyConfig.globalVariables && !isAnalysis && !developmentModeEnabled) {
+      const resume = getResumePosition(answers, sequence, flatSequence, studyConfig);
+      const current = { step, funcIndex: funcIndex === undefined ? undefined : parseStepIndex(funcIndex)! };
+      if (resume && compareTrialPositions(current, resume) < 0) {
+        const resumeFuncIndex = resume.funcIndex === undefined ? '' : `/${encryptIndex(resume.funcIndex)}`;
+        return <NavigateWithParams to={`/${studyId}/${encryptIndex(resume.step)}${resumeFuncIndex}`} replace />;
+      }
+    }
+    resumeChecked.current = true;
+  }
+  return children;
 }

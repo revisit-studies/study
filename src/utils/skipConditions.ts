@@ -7,7 +7,7 @@ import type {
 import type { CheckAnswerState, Sequence, StoredAnswer } from '../store/types';
 import { compareResponseValues, hasResponseScorer, isResponseScorerUnavailable } from './correctAnswer';
 import { componentAnswersAreCorrect } from './componentCorrectness';
-import { findIndexOfBlock } from './getSequenceFlatMap';
+import { findBlockForStep, findIndexOfBlock } from './getSequenceFlatMap';
 import { studyComponentToIndividualComponent } from './handleComponentInheritance';
 import { parseTrialOrder } from './parseTrialOrder';
 
@@ -153,4 +153,19 @@ export function conditionIsTriggered(
 
   return (condition.condition === 'numCorrect' && numCorrect === condition.value)
     || (condition.condition === 'numIncorrect' && numIncorrect === condition.value);
+}
+
+/** Returns where the first triggered skip condition sends a submitted step, or null to continue in order. */
+export function getSkipTargetStep(
+  step: number,
+  sequence: Sequence,
+  flatSequence: string[],
+  answersForSkipEvaluation: Record<string, SkipEvaluationAnswer>,
+  studyConfig: StudyConfig,
+  store?: GlobalStoreValues,
+) {
+  const triggered = (findBlockForStep(sequence, step) ?? [])
+    .flatMap((block) => (block.currentBlock.skip ?? []).map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: step })))
+    .find((condition) => conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, store));
+  return triggered ? getConditionTargetIndex(triggered, sequence, flatSequence) : null;
 }
