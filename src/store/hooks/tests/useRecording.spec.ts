@@ -1187,7 +1187,7 @@ describe('useRecording pause recording', () => {
     });
   });
 
-  async function startPausableCapture() {
+  async function startPausableCapture(clickToRecord = false) {
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: true,
@@ -1197,6 +1197,7 @@ describe('useRecording pause recording', () => {
       currentComponentHasAudioRecording: true,
       currentComponentHasWebcamRecording: true,
       currentComponentAllowsPauseRecording: true,
+      currentComponentHasClickToRecord: clickToRecord,
     };
     const screenStream = new MockMediaStream();
     const webcamStream = new MockMediaStream();
@@ -1237,6 +1238,19 @@ describe('useRecording pause recording', () => {
     expect(trackStates()[2]).toBe(false);
 
     act(() => { result.current.setIsRecordingPaused(false); });
+    expect(trackStates()[2]).toBe(true);
+  });
+
+  test('requires a fresh press after pausing during push-to-talk', async () => {
+    const { result, trackStates } = await startPausableCapture(true);
+    act(() => { result.current.setIsMuted(false); });
+    expect(trackStates()[2]).toBe(true);
+
+    act(() => { result.current.setIsRecordingPaused(true); });
+    act(() => { result.current.setIsRecordingPaused(false); });
+    expect(trackStates()[2]).toBe(false);
+
+    act(() => { result.current.setIsMuted(false); });
     expect(trackStates()[2]).toBe(true);
   });
 

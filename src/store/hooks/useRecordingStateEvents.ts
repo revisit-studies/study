@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { RecordingState, RecordingStateEvent } from '../types';
 import type { WindowEventsRef } from './useWindowEvents';
 
@@ -48,7 +48,7 @@ export function getRecordingStateChanges(
 }
 
 /**
- * Logs recording state changes into the current trial's window events so analysts can see them on the replay timeline.
+ * Logs recording state changes into the current trial's window events.
  * Each trial starts with an event for any state that is already paused or muted, then logs every change.
  */
 export function useRecordingStateEvents(
@@ -62,7 +62,7 @@ export function useRecordingStateEvents(
     hasRecording, hasAudioRecording, isRecordingPaused, allowPauseRecording, isMuted, clickToRecord,
   } = state;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) {
       logged.current = null;
       return;
@@ -79,8 +79,14 @@ export function useRecordingStateEvents(
     };
 
     if (logged.current?.identifier !== identifier) {
-      // The mute and pause state are reset for the new trial in the same render cycle, so log the state the trial
-      // starts in rather than the possibly stale values seen on this first run.
+      // Previous and asynchronous submission can leave unsaved recording events in the shared
+      // buffer. Those events belong to the departed visit, even if its answer was never saved.
+      const events = windowEvents.current;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        if (events[index][1] === 'recording') events.splice(index, 1);
+      }
+
+      // Mute and pause can still have the previous visit's values on this first render.
       const initial = getInitialRecordingState(snapshot);
       push(getRecordingStateChanges({ paused: false, muted: false }, initial));
       logged.current = { identifier, ...initial };

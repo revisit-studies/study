@@ -120,7 +120,32 @@ describe('useRecordingStateEvents', () => {
     const { rerender, states } = setUp({ isRecordingPaused: true });
     rerender({ identifier: 'trial_1', state: { ...baseState, isRecordingPaused: true, allowPauseRecording: false }, enabled: true });
     rerender({ identifier: 'trial_1', state: { ...baseState, isRecordingPaused: false, allowPauseRecording: false }, enabled: true });
-    expect(states()).toEqual(['paused']);
+    expect(states()).toEqual([]);
+  });
+
+  test('drops the abandoned visit’s events before logging a carried pause', () => {
+    const { rerender, windowEvents } = setUp({}, 'trial_b');
+    vi.setSystemTime(2000);
+    rerender({ identifier: 'trial_b', state: { ...baseState, isRecordingPaused: true }, enabled: true });
+
+    vi.setSystemTime(3000);
+    rerender({ identifier: 'trial_a', state: { ...baseState, isRecordingPaused: true }, enabled: true });
+    expect(windowEvents.current).toEqual([[3000, 'recording', 'paused']]);
+  });
+
+  test('keeps events for a failed submission retry and drops late events when navigation succeeds', () => {
+    const { rerender, windowEvents } = setUp();
+    vi.setSystemTime(2000);
+    rerender({ identifier: 'trial_0', state: { ...baseState, isRecordingPaused: true }, enabled: true });
+    const submission = windowEvents.current.slice();
+    vi.setSystemTime(3000);
+    rerender({ identifier: 'trial_0', state: baseState, enabled: true });
+    expect(windowEvents.current).toEqual([[2000, 'recording', 'paused'], [3000, 'recording', 'resumed']]);
+
+    // Successful submission removes its snapshot before navigating.
+    windowEvents.current.splice(0, submission.length);
+    rerender({ identifier: 'trial_1', state: baseState, enabled: true });
+    expect(windowEvents.current).toEqual([]);
   });
 
   test('logs nothing while disabled, then starts fresh', () => {

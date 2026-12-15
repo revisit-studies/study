@@ -72,11 +72,7 @@ vi.mock('../../../store/hooks/useIsAnalysis', () => ({
 }));
 
 vi.mock('../Timer', () => ({
-  Timer: () => <div data-testid="timer" />,
-}));
-
-vi.mock('../../../utils/humanReadableDuration', () => ({
-  youtubeReadableDuration: (ms: number) => String(ms),
+  Timer: ({ children }: { children?: ReactNode }) => <svg data-testid="timer">{children}</svg>,
 }));
 
 vi.mock('../../../store/hooks/useEvent', () => ({
@@ -168,7 +164,7 @@ function makeNode(
 
 const rootNode = makeNode('root');
 
-beforeEach(() => { vi.clearAllMocks(); mockColorScheme = 'light'; });
+beforeEach(() => { vi.clearAllMocks(); mockColorScheme = 'light'; mockReplayContext.duration = 0; });
 afterEach(() => { cleanup(); });
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -413,6 +409,58 @@ describe('AudioProvenanceVis', () => {
     expect(waveform.setOptions).toHaveBeenLastCalledWith({ waveColor: DEFAULT_THEME.colors.gray[7], progressColor: DEFAULT_THEME.colors.blue[7] });
     expect(waveform.load).not.toHaveBeenCalled();
     expect(waveform.destroy).not.toHaveBeenCalled();
+  });
+
+  test('shades pause and mute intervals at their trial-relative positions', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [999, 'recording', 'paused'],
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'paused'],
+          [2500, 'recording', 'paused'],
+          [3000, 'recording', 'unmuted'],
+          [4000, 'recording', 'resumed'],
+          [6001, 'recording', 'paused'],
+        ],
+      }),
+    };
+    const {
+      getByRole, getByText, queryAllByRole, rerender,
+    } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const pause = getByRole('img', { name: 'Recordings paused from 00:01 to 00:03' });
+    expect(pause.getAttribute('x')).toBe('112');
+    expect(pause.getAttribute('width')).toBe('184');
+    expect(getByText('Paused').getAttribute('x')).toBe('204');
+    const mute = getByRole('img', { name: 'Microphone muted from 0s to 00:02' });
+    expect(mute.getAttribute('x')).toBe('20');
+    expect(mute.getAttribute('width')).toBe('184');
+    expect(queryAllByRole('img')).toHaveLength(2);
+
+    rerender(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    expect(queryAllByRole('img')).toHaveLength(0);
+  });
+
+  test('shades an open pause through trial end and ignores an unmatched resume', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1100, 'recording', 'resumed'],
+          [3000, 'recording', 'paused'],
+        ],
+      }),
+    };
+    const { getByRole, queryAllByRole } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const pause = getByRole('img', { name: 'Recordings paused from 00:02 to 00:05' });
+    expect(pause.getAttribute('x')).toBe('204');
+    expect(pause.getAttribute('width')).toBe('276');
+    expect(queryAllByRole('img')).toHaveLength(1);
   });
 
   test('does not load a stale task that is absent from the participant answers', async () => {

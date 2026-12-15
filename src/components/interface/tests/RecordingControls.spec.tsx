@@ -213,6 +213,23 @@ describe('RecordingControls', () => {
     expect(mockedRecordingContext.setIsRecordingPaused).toHaveBeenCalledWith(false);
   });
 
+  test('swaps both video icons to their slashed variants while paused', async () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isWebcamRecording: true };
+    const { rerender } = renderControls();
+    const panel = await openPanel();
+
+    expect(panel.querySelector('.tabler-icon-screen-share')).toBeTruthy();
+    expect(panel.querySelector('.tabler-icon-video')).toBeTruthy();
+
+    mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
+    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+
+    expect(screen.getByTestId('recording-icon-screen').classList.contains('tabler-icon-screen-share-off')).toBe(true);
+    expect(screen.getByTestId('recording-icon-webcam').classList.contains('tabler-icon-video-off')).toBe(true);
+    expect(panel.querySelector('.tabler-icon-screen-share-off')).toBeTruthy();
+    expect(panel.querySelector('.tabler-icon-video-off')).toBeTruthy();
+  });
+
   test('pulses the header button border only while paused', () => {
     const { rerender } = renderControls();
     expect(headerButton().className).not.toMatch(/pausedPulse/);

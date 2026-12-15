@@ -1,11 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { StudyConfig } from '../src/parser/types';
 import {
   advanceStudyStep, disableDevelopmentMode, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
 } from './utils';
 
 const studyId = 'demo-entire-screen-recording';
 const taskId = 'recorded_task_2';
-type CaptureWindow = Window & { stopTestShare?: () => void; testShareTrack?: MediaStreamTrack };
+type CaptureWindow = Window & {
+  stopTestShare?: () => void;
+  testShareTrack?: MediaStreamTrack;
+  testMicTrack?: MediaStreamTrack;
+};
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -35,6 +40,138 @@ test.beforeEach(async ({ page }) => {
       return stream;
     };
   });
+});
+
+async function openRecordingTrial(page: Page, configure: (config: StudyConfig) => void) {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    config.uiConfig.allowPauseRecording = true;
+    config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task'] };
+    configure(config);
+    await route.fulfill({ json: config });
+  });
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if (constraints?.video) {
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d')?.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.captureStream();
+      }
+      const audioContext = new AudioContext();
+      const { stream } = audioContext.createMediaStreamDestination();
+      const [track] = stream.getAudioTracks();
+      (window as CaptureWindow).testMicTrack ??= track;
+      return stream;
+    };
+  });
+
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const share = page.getByRole('button', { name: 'Share entire monitor' });
+  await advanceStudyStep(page, undefined, share);
+  await share.click();
+  await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+}
+
+async function openRecordingControls(page: Page) {
+  await page.getByRole('button', { name: /Show recording controls$/ }).click({ timeout: 5000 });
+  const panel = page.getByRole('dialog', { name: 'Recording controls' });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+test('keeps Pause and Resume visible in a short viewport with both previews', async ({ page }) => {
+  await openRecordingTrial(page, (config) => { config.uiConfig.recordWebcam = true; });
+  await page.setViewportSize({ width: 1000, height: 440 });
+  const panel = await openRecordingControls(page);
+  await expect(panel.getByLabel('Screen preview')).toBeVisible();
+  await expect(panel.getByLabel('Webcam preview')).toBeVisible();
+
+  const pause = panel.getByRole('button', { name: 'Pause all recordings' });
+  await expect(pause).toBeInViewport({ ratio: 1 });
+  await pause.click();
+  const resume = panel.getByRole('button', { name: 'Resume all recordings' });
+  await expect(resume).toBeInViewport({ ratio: 1 });
+  await resume.click();
+  await expect.poll(() => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled)).toBe(true);
+});
+
+test('keeps Resume available when the next recorded trial hides the title bar', async ({ page }) => {
+  await openRecordingTrial(page, (config) => {
+    config.components.second_task = { ...config.components.recorded_task, showTitleBar: false };
+    config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task', 'second_task'] };
+  });
+  const trackEnabled = () => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled);
+  const panel = await openRecordingControls(page);
+  await panel.getByRole('button', { name: 'Pause all recordings' }).click();
+  await expect.poll(trackEnabled).toBe(false);
+  await panel.getByRole('button', { name: 'Hide recording controls' }).click();
+  await page.getByRole('textbox', { name: 'Answer:' }).fill('4');
+  await advanceStudyStep(page);
+  await expect(page.getByRole('banner')).toHaveCount(0);
+  await expect.poll(trackEnabled).toBe(false);
+
+  const headerlessPanel = await openRecordingControls(page);
+  await headerlessPanel.getByRole('button', { name: 'Resume all recordings' }).click();
+  await expect.poll(trackEnabled).toBe(true);
+});
+
+test('requires a fresh push-to-talk hold after pausing during a hold', async ({ page }) => {
+  await openRecordingTrial(page, (config) => {
+    config.uiConfig.recordAudio = true;
+    config.uiConfig.clickToRecord = true;
+  });
+  const microphoneEnabled = () => page.evaluate(() => (window as CaptureWindow).testMicTrack?.enabled);
+  const panel = await openRecordingControls(page);
+  const holdMic = page.getByRole('button', { name: 'Click and hold to unmute microphone' });
+  await expect.poll(microphoneEnabled).toBe(false);
+  await holdMic.hover();
+  await page.mouse.down();
+  await expect.poll(microphoneEnabled).toBe(true);
+  await panel.getByRole('button', { name: 'Pause all recordings' }).press('Space');
+  await expect.poll(microphoneEnabled).toBe(false);
+  await page.mouse.up();
+
+  await panel.getByRole('button', { name: 'Resume all recordings' }).click();
+  await expect(holdMic).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled)).toBe(true);
+  await expect.poll(microphoneEnabled).toBe(false);
+  await holdMic.hover();
+  await page.mouse.down();
+  await expect.poll(microphoneEnabled).toBe(true);
+  await page.mouse.up();
+  await expect.poll(microphoneEnabled).toBe(false);
+});
+
+test('keeps recording events from an abandoned trial out of the previous trial', async ({ page }) => {
+  await openRecordingTrial(page, (config) => {
+    config.components.second_task = { ...config.components.recorded_task, previousButton: true };
+    config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task', 'second_task'] };
+  });
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await answer.fill('4');
+  await advanceStudyStep(page, undefined, previous);
+
+  const panel = await openRecordingControls(page);
+  await panel.getByRole('button', { name: 'Pause all recordings' }).click();
+  await panel.getByRole('button', { name: 'Resume all recordings' }).click();
+  await panel.getByRole('button', { name: 'Hide recording controls' }).click();
+  await advanceStudyStep(page, () => previous.click());
+  await expect(answer).toBeVisible();
+  await answer.fill('5');
+  await advanceStudyStep(page, undefined, previous);
+
+  const firstTrialId = 'recorded_task_1';
+  const readFirstTrial = () => readParticipantRecording(page, studyId, firstTrialId);
+  await expect.poll(async () => (await readFirstTrial())?.answer).toEqual({ answer: 5 });
+  const participantId = (await readFirstTrial())?.participantId;
+  const saved = await readStoredValue<{ answers: Record<string, { windowEvents: [number, string, unknown][] }> }>(
+    page,
+    `dev-${studyId}/participants/${participantId}_participantData`,
+  );
+  expect(saved?.answers[firstTrialId].windowEvents.filter(([, type]) => type === 'recording')).toEqual([]);
 });
 
 test('rejects a window share, blocks on reload, and preserves an interrupted recording', async ({ page }) => {

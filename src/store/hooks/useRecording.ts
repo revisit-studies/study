@@ -97,7 +97,7 @@ export function useRecording() {
   const [isMuted, setIsMuted] = useState(false);
   // Pausing keeps every recorder running but disables the capture tracks,
   // so video records black frames and audio records silence without breaking the timeline.
-  const [isRecordingPaused, setIsRecordingPaused] = useState(false);
+  const [isRecordingPaused, setRecordingPaused] = useState(false);
   const isRecordingPausedRef = useRef(isRecordingPaused);
   isRecordingPausedRef.current = isRecordingPaused;
   const analysisAudioStream = useRef<MediaStream | null>(null);
@@ -190,6 +190,14 @@ export function useRecording() {
     [identifier],
   );
 
+  const setIsRecordingPaused = useCallback((paused: boolean) => {
+    if (paused && currentComponentHasClickToRecord) {
+      // Pausing removes the push-to-talk button, which can still own pointer capture.
+      setIsMuted(true);
+    }
+    setRecordingPaused(paused);
+  }, [currentComponentHasClickToRecord]);
+
   useLayoutEffect(() => {
     setIsMuted(currentComponentHasClickToRecord);
   }, [currentComponentHasClickToRecord, identifier]);
@@ -214,7 +222,7 @@ export function useRecording() {
     if (webcamVideoRef.current) {
       webcamVideoRef.current.srcObject = null;
     }
-    setIsRecordingPaused(false);
+    setRecordingPaused(false);
     setIsScreenCapturing(false);
     setEntireScreenConfirmation(null);
     setIsAudioCapturing(false);
@@ -790,7 +798,7 @@ export function useRecording() {
   // Resume automatically when the participant reaches a component that does not allow pausing.
   useEffect(() => {
     if (!currentComponentAllowsPauseRecording) {
-      setIsRecordingPaused(false);
+      setRecordingPaused(false);
     }
   }, [currentComponentAllowsPauseRecording]);
 

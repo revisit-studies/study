@@ -21,14 +21,16 @@ import {
   IconPlayerRecordFilled,
   IconPointFilled,
   IconScreenShare,
+  IconScreenShareOff,
   IconVideo,
+  IconVideoOff,
 } from '@tabler/icons-react';
 import {
-  useCallback, useEffect, useRef, useState, type ReactNode, type RefObject,
+  useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject,
 } from 'react';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { RecordingAudioWaveform } from './RecordingAudioWaveform';
-import { useDraggablePosition } from './useDraggablePosition';
+import { useDraggablePosition, VIEWPORT_MARGIN } from './useDraggablePosition';
 import classes from './RecordingControls.module.css';
 
 export const PANEL_WIDTH = 280;
@@ -127,10 +129,29 @@ export function RecordingControls() {
 
   const [opened, setOpened] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const attachPanel = useCallback((element: HTMLDivElement | null) => {
+    panelRef.current = element;
+    setPanel(element);
+  }, []);
   const {
     position, setPosition, clamp, handleProps,
   } = useDraggablePosition(panelRef);
+
+  useLayoutEffect(() => {
+    if (!panel) return undefined;
+    const keepPanelInView = () => setPosition((current) => {
+      if (!current) return current;
+      const next = clamp(current);
+      return next.x === current.x && next.y === current.y ? current : next;
+    });
+
+    keepPanelInView();
+    const observer = new ResizeObserver(keepPanelInView);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [clamp, panel, setPosition]);
 
   const hasActiveRecording = isScreenRecording || isWebcamRecording || isAudioRecording;
   const isAudioActivelyRecording = isAudioRecording && !isMuted && !isRecordingPaused;
@@ -138,6 +159,8 @@ export function RecordingControls() {
     isScreenRecording, isWebcamRecording, isAudioActivelyRecording, isRecordingPaused,
   });
   const activeColor = isRecordingPaused ? 'gray' : 'red';
+  const ScreenIcon = isRecordingPaused ? IconScreenShareOff : IconScreenShare;
+  const WebcamIcon = isRecordingPaused ? IconVideoOff : IconVideo;
   const [showPausedReminder, setShowPausedReminder] = useState(false);
 
   useEffect(() => {
@@ -154,7 +177,8 @@ export function RecordingControls() {
       // Open the panel right under the header button the first time. Afterwards, keep where the participant dragged it.
       const rect = anchorRef.current?.getBoundingClientRect();
       if (rect) {
-        setPosition(clamp({ x: rect.right - PANEL_WIDTH, y: rect.bottom + PANEL_GAP }, { width: PANEL_WIDTH, height: 0 }));
+        const width = Math.min(PANEL_WIDTH, window.innerWidth - 2 * VIEWPORT_MARGIN);
+        setPosition(clamp({ x: rect.right - width, y: rect.bottom + PANEL_GAP }, { width, height: 0 }));
       }
     }
     setOpened(!opened);
@@ -201,8 +225,8 @@ export function RecordingControls() {
         >
           <Group gap={4} wrap="nowrap">
             {isRecordingPaused ? <IconPlayerPauseFilled style={ICON_STYLE} /> : <IconPointFilled style={ICON_STYLE} />}
-            {isScreenRecording && <IconScreenShare style={ICON_STYLE} data-testid="recording-icon-screen" />}
-            {isWebcamRecording && <IconVideo style={ICON_STYLE} data-testid="recording-icon-webcam" />}
+            {isScreenRecording && <ScreenIcon style={ICON_STYLE} aria-hidden data-testid="recording-icon-screen" />}
+            {isWebcamRecording && <WebcamIcon style={ICON_STYLE} aria-hidden data-testid="recording-icon-webcam" />}
             {isAudioRecording && (isAudioActivelyRecording
               ? <IconMicrophone style={ICON_STYLE} data-testid="recording-icon-audio" />
               : <IconMicrophoneOff style={ICON_STYLE} data-testid="recording-icon-audio" />)}
@@ -215,7 +239,8 @@ export function RecordingControls() {
         <Transition mounted={opened && !!position} transition="pop-top-right" duration={150}>
           {(transitionStyles) => (
             <Paper
-              ref={panelRef}
+              ref={attachPanel}
+              className={classes.panel}
               role="dialog"
               aria-label="Recording controls"
               shadow="md"
@@ -226,7 +251,8 @@ export function RecordingControls() {
                 position: 'fixed',
                 left: position?.x,
                 top: position?.y,
-                width: PANEL_WIDTH,
+                width: `min(${PANEL_WIDTH}px, calc(100vw - ${2 * VIEWPORT_MARGIN}px))`,
+                maxHeight: `calc(100dvh - ${2 * VIEWPORT_MARGIN}px)`,
                 zIndex: 300,
               }}
             >
@@ -249,7 +275,7 @@ export function RecordingControls() {
                 <CloseButton size="sm" aria-label="Hide recording controls" onClick={() => setOpened(false)} />
               </Group>
               <Divider />
-              <Stack p="sm" gap={6}>
+              <Stack p="sm" gap={6} className={classes.panelContent}>
                 {isWebcamRecording && (
                   <LivePreview
                     streamRef={webcamMediaStream}
@@ -269,10 +295,10 @@ export function RecordingControls() {
                   />
                 )}
                 {isScreenRecording && (
-                  <StatusRow icon={<IconScreenShare style={ICON_STYLE} />} label="Screen">{recordingStatus}</StatusRow>
+                  <StatusRow icon={<ScreenIcon style={ICON_STYLE} aria-hidden />} label="Screen">{recordingStatus}</StatusRow>
                 )}
                 {isWebcamRecording && (
-                  <StatusRow icon={<IconVideo style={ICON_STYLE} />} label="Webcam">{recordingStatus}</StatusRow>
+                  <StatusRow icon={<WebcamIcon style={ICON_STYLE} aria-hidden />} label="Webcam">{recordingStatus}</StatusRow>
                 )}
                 {isAudioRecording && (
                   <StatusRow
@@ -282,9 +308,10 @@ export function RecordingControls() {
                     {audioStatus}
                   </StatusRow>
                 )}
-                {allowPauseRecording && (
+              </Stack>
+              {allowPauseRecording && (
+                <Box p="sm" pt={4} className={classes.panelFooter}>
                   <Button
-                    mt={4}
                     fullWidth
                     variant={isRecordingPaused ? 'filled' : 'light'}
                     color={isRecordingPaused ? 'red' : 'gray'}
@@ -294,8 +321,8 @@ export function RecordingControls() {
                   >
                     {isRecordingPaused ? 'Resume all recordings' : 'Pause all recordings'}
                   </Button>
-                )}
-              </Stack>
+                </Box>
+              )}
             </Paper>
           )}
         </Transition>

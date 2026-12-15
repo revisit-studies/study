@@ -86,6 +86,8 @@ vi.mock('../interface/AppAside', () => ({
   AppAside: () => <div data-testid="app-aside" />,
 }));
 
+vi.mock('../interface/RecordingControls', () => ({ RecordingControls: () => null }));
+
 vi.mock('../interface/AppHeader', () => ({
   AppHeader: ({
     isExportingPdf,
@@ -275,6 +277,7 @@ vi.mock('react-router', () => ({
 
 vi.mock('@mantine/core', () => ({
   useComputedColorScheme: () => 'light',
+  Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ActionIcon: ({
     'aria-label': ariaLabel, children,
   }: { 'aria-label'?: string; children: ReactNode }) => (

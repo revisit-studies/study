@@ -1,3 +1,23 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.panelContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panelContent > * {
+  flex-shrink: 0;
+}
+
+.panelFooter,
+.dragHandle {
+  flex-shrink: 0;
+}
+
 .dragHandle {
   cursor: grab;
   touch-action: none;
