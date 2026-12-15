@@ -323,10 +323,6 @@ vi.mock('@tabler/icons-react', () => ({
   IconFileTypePdf: () => null,
 }));
 
-vi.mock('lodash.debounce', () => ({
-  default: (fn: (...args: unknown[]) => unknown) => fn,
-}));
-
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('StepRenderer', () => {
@@ -707,8 +703,10 @@ describe('StepRenderer', () => {
     await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledTimes(2));
   });
 
-  test('window event listeners fire debounced callbacks', async () => {
+  test('registers window event listeners and records visibility transitions immediately', async () => {
     const addSpy = vi.spyOn(window, 'addEventListener');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    vi.useFakeTimers();
     await act(async () => render(<StepRenderer />));
 
     // Verify that event listeners were registered for tracked events
@@ -717,8 +715,6 @@ describe('StepRenderer', () => {
     expect(registeredEvents).toContain('mousemove');
     expect(registeredEvents).toContain('scroll');
 
-    // Fire each tracked window/document event so the debounce callbacks (which
-    // now call through immediately thanks to the lodash.debounce mock) are covered.
     window.dispatchEvent(new Event('focus', { bubbles: true }));
     window.dispatchEvent(new InputEvent('input', { data: 'x' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
@@ -728,9 +724,50 @@ describe('StepRenderer', () => {
     window.dispatchEvent(new Event('resize'));
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 3, clientY: 4 }));
     window.dispatchEvent(new Event('scroll'));
+    visibility.mockReturnValue('hidden');
+    vi.setSystemTime(1000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility.mockReturnValue('visible');
+    vi.setSystemTime(1010);
     document.dispatchEvent(new Event('visibilitychange'));
 
+    expect(gamepadMocks.events!.current.filter((event) => event[1] === 'visibility')).toEqual([
+      [1000, 'visibility', 'hidden'],
+      [1010, 'visibility', 'visible'],
+    ]);
+
     addSpy.mockRestore();
+  });
+
+  test('records document focus changes and ignores focus moves within the study', async () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { getByRole, unmount } = await act(async () => render(
+      <>
+        <StepRenderer />
+        <input aria-label="Study response" />
+      </>,
+    ));
+    const events = gamepadMocks.events!.current;
+    const focusEvents = () => events.filter((event) => event[1] === 'windowfocus');
+    fireEvent.blur(getByRole('textbox', { name: 'Study response' }));
+    fireEvent.blur(window); // An iframe can trigger window blur while the document still has focus.
+    fireEvent.focus(window);
+    expect(focusEvents()).toEqual([]);
+
+    hasFocus.mockReturnValue(false);
+    fireEvent.blur(window);
+    fireEvent.blur(window);
+    hasFocus.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(focusEvents()).toEqual([
+      [expect.any(Number), 'windowfocus', 'blurred'],
+      [expect.any(Number), 'windowfocus', 'focused'],
+    ]);
+
+    unmount();
+    hasFocus.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(focusEvents()).toHaveLength(2);
   });
 
   test('cleanup removes all event listeners on unmount', async () => {
@@ -750,16 +787,19 @@ describe('StepRenderer', () => {
     ));
     const card = getByRole('radio', { name: 'Left' });
     card.focus();
+    vi.useFakeTimers();
     fireEvent.keyDown(card, { key: 'ArrowDown' });
 
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('down', 'keyboard');
     const events = gamepadMocks.events!.current;
+    act(() => vi.advanceTimersByTime(100));
     expect(events.filter((event) => event[1] === 'keydown')).toEqual([
       [expect.any(Number), 'keydown', 'ArrowDown'],
     ]);
 
     unmount();
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    act(() => vi.advanceTimersByTime(100));
     expect(events.filter((event) => event[1] === 'keydown')).toHaveLength(1);
   });
 

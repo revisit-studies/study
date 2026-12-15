@@ -30,6 +30,7 @@ import { FirebaseStorageEngine } from '../../storage/engines/FirebaseStorageEngi
 import { useAsync } from '../../store/hooks/useAsync';
 import { useAuth } from '../../store/hooks/useAuth';
 import { getCleanedDuration } from '../../utils/getCleanedDuration';
+import { getOutOfFocusDuration, hasTabCapture } from '../../utils/windowFocus';
 import { getCorrectAnswerDisplayValue, getSavedScoresForAnswer } from '../../utils/correctAnswer';
 import { showNotification } from '../../utils/notifications';
 import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
@@ -56,6 +57,8 @@ const OPTIONAL_COMMON_PROPS = [
   'correctAnswer',
   'duration',
   'cleanedDuration',
+  'cleanedDurationStatus',
+  'outOfFocusDuration',
   'meta',
   'transcript',
   'startTime',
@@ -95,6 +98,8 @@ const OPTIONAL_PROPERTY_DESCRIPTIONS: Record<OptionalProperty, string> = {
   correctAnswer: 'Adds the expected answer, list of accepted answers, or allowed number range used to check each answer, when provided.',
   duration: 'Adds the time from the start to the end of each task, in milliseconds (1,000 milliseconds = 1 second).',
   cleanedDuration: 'Adds task time after subtracting recorded periods when the study page was hidden, for example when another tab was open. Values are in milliseconds; -1 means the time is unavailable or invalid.',
+  cleanedDurationStatus: 'Explains why cleaned duration is unavailable. Tab capture can keep the study marked visible when a participant switches tabs.',
+  outOfFocusDuration: 'Adds the time in milliseconds that the study window lacked focus during a trial with tab capture. This can include clicks in the address bar.',
   meta: 'Adds extra information the Study Designer attached to each task, such as a category or difficulty label.',
   transcript: 'Adds a written transcript of the audio recorded for each task, when available.',
   startTime: 'Adds the date and time each task started, in UTC (the same time zone for everyone).',
@@ -210,6 +215,10 @@ function participantDataToRows(
 
       const duration = trialAnswer.endTime === -1 ? undefined : trialAnswer.endTime - trialAnswer.startTime;
       const cleanedDuration = getCleanedDuration(trialAnswer);
+      const outOfFocusDuration = properties.includes('outOfFocusDuration')
+        ? getOutOfFocusDuration(trialAnswer.windowEvents)
+        : undefined;
+      const cleanedDurationStatus = hasTabCapture(trialAnswer.windowEvents) ? 'tab capture' : 'unavailable';
 
       const answersToLoopOver = Object.keys(trialAnswer.answer).length === 0 ? { '': undefined } : trialAnswer.answer;
       const rows = Object.entries(answersToLoopOver).map(([key, value]) => {
@@ -290,6 +299,12 @@ function participantDataToRows(
         }
         if (properties.includes('cleanedDuration')) {
           tidyRow.cleanedDuration = cleanedDuration;
+        }
+        if (properties.includes('cleanedDurationStatus') && cleanedDuration === -1) {
+          tidyRow.cleanedDurationStatus = cleanedDurationStatus;
+        }
+        if (outOfFocusDuration !== undefined) {
+          tidyRow.outOfFocusDuration = outOfFocusDuration;
         }
         if (properties.includes('meta')) {
           tidyRow.meta = completeComponent?.meta ? JSON.stringify(completeComponent.meta, null, 2) : undefined;
@@ -469,6 +484,8 @@ export function DownloadTidy({
     'correctAnswer',
     'duration',
     'cleanedDuration',
+    'cleanedDurationStatus',
+    'outOfFocusDuration',
   ]);
 
   const { storageEngine } = useStorageEngine();

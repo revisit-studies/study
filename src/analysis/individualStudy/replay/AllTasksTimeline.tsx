@@ -14,6 +14,7 @@ import { getComponentAnswerStatus } from '../../../utils/componentCorrectness';
 import { getCorrectAnswerDisplayValue } from '../../../utils/correctAnswer';
 import { parseConditionParam } from '../../../utils/handleConditionLogic';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
+import { getWindowFocusIntervals } from '../../../utils/windowFocus';
 import {
   compareReplayAnswerEntries,
   orderedReplayAnswerEntries,
@@ -291,6 +292,17 @@ export function AllTasksTimeline({
     });
   }, [xScale, maxHeight, participantData.answers, timelineMode]);
 
+  const outOfFocus = useMemo(() => {
+    if (timelineMode === 'uniform') return [];
+    return Object.entries(participantData.answers || {}).flatMap(([identifier, answer]) => (
+      getWindowFocusIntervals(answer.windowEvents).map(([start, end], index) => (
+        <Tooltip withinPortal key={`${identifier}-focus-${index}`} label="Study out of focus">
+          <rect aria-label="Study out of focus" x={xScale(start)} width={Math.max(0, xScale(end) - xScale(start))} y={maxHeight - 12} height={5} fill="var(--mantine-color-blue-filled)" />
+        </Tooltip>
+      ))
+    ));
+  }, [xScale, maxHeight, participantData.answers, timelineMode]);
+
   const hoveredTask = tasks.find((task) => task.identifier === hoveredTaskIdentifier);
 
   return (
@@ -332,6 +344,7 @@ export function AllTasksTimeline({
         {tasks.map((t) => t.line)}
         {tasks.filter((t) => t.identifier !== hoveredTaskIdentifier).map((t) => t.label)}
         {browsedAway}
+        {outOfFocus}
         {hoveredTask?.label}
       </svg>
     </Box>

@@ -42,11 +42,12 @@ import {
   getStoredAnswersForSkipEvaluation,
 } from '../../utils/skipConditions';
 import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
+import { getVisitWindowEvents } from '../../utils/windowFocus';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
-    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording, getVisitEntireScreenVerification,
+    studyHasScreenRecording, requiresScreenCapture, hasActiveScreenCapture, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab,
     isWaitingForAudioRecording, getTaskTime = Date.now,
   } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
@@ -112,7 +113,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     [funcIndex, currentStep],
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startTime = useMemo(() => visitStartedAt ?? Date.now(), [funcIndex, currentStep]);
+  const [startTime, initialFocus] = useMemo(() => [visitStartedAt ?? Date.now(), document.hasFocus() ? 'focused' : 'blurred'] as const, [funcIndex, currentStep]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const taskStartTime = useMemo(() => visitStartedAt ?? getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
@@ -289,6 +290,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       // Get current window events. Splice empties the array and returns the removed elements, which handles clearing the array
       windowEvents.flushPending?.();
       const currentWindowEvents = windowEvents.current.slice();
+      const visitWindowEvents = getVisitWindowEvents(currentWindowEvents, startTime, endTime, initialFocus, !!isCapturingTab?.());
 
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
@@ -303,7 +305,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         answer: answerToPersist,
         startTime: savesNewVisit ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
         endTime: Math.max(storedAnswer.endTime, endTime),
-        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
+        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...visitWindowEvents],
         timedOut: !collectData,
         responseSubmitAttempted,
         checkAnswer: submissionCheckAnswer,
@@ -472,7 +474,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isScreenShareBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked() || !!isWaitingForAudioRecording,

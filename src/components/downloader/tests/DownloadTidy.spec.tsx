@@ -551,6 +551,31 @@ describe('getTableData', () => {
     expect(tableData.rows.find((row) => row.responseId === 'windowEvents')).toBeUndefined();
   });
 
+  test('exports focus duration and flags visibility-based timing during tab capture', async () => {
+    const participant = makeParticipant();
+    participant.answers.testComponent_0 = {
+      ...participant.answers.testComponent_0,
+      startTime: 100,
+      endTime: 300,
+      windowEvents: [
+        [100, 'windowfocus', 'focused'],
+        [150, 'windowfocus', 'blurred'],
+        [200, 'windowfocus', 'focused'],
+        [300, 'tabcapture', 'browser'],
+        [300, 'windowfocus', 'visit-end'],
+      ],
+    };
+    const table = await getTableData(
+      ['duration', 'cleanedDuration', 'cleanedDurationStatus', 'outOfFocusDuration'],
+      [participant],
+      makeStorageEngine({ 'hash-1': configSimple }),
+      'test-study',
+    );
+    expect(table.rows[0]).toEqual(expect.objectContaining({
+      duration: 200, cleanedDuration: -1, cleanedDurationStatus: 'tab capture', outOfFocusDuration: 50,
+    }));
+  });
+
   test('exports empty answer rows and selected window event counts', async () => {
     const participant = makeParticipant({
       answers: {

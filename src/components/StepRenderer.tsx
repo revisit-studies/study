@@ -91,7 +91,10 @@ export function StepRenderer({
   const isCompleted = useStoreSelector((state) => state.completed);
   const isSubmittingFinal = useStoreSelector((state) => state.isSubmittingFinal);
 
-  const screenRecording = useRecording();
+  const recordTabCapture = useCallback(() => {
+    windowEvents.current.push([Date.now(), 'tabcapture', 'browser']);
+  }, [windowEvents]);
+  const screenRecording = useRecording(recordTabCapture);
   const replay = useReplay();
   const identifier = useCurrentIdentifier();
 
@@ -175,11 +178,22 @@ export function StepRenderer({
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Visibility change
-    const visibilityListener = debounce(() => {
+    const visibilityListener = () => {
       windowEvents.current.push([Date.now(), 'visibility', document.visibilityState]);
-    }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
+    };
+
+    let hasFocus = document.hasFocus();
+    const windowFocusListener = (event: FocusEvent) => {
+      if (event.target !== event.currentTarget) return;
+      const focused = document.hasFocus();
+      if (focused === hasFocus) return;
+      hasFocus = focused;
+      windowEvents.current.push([Date.now(), 'windowfocus', focused ? 'focused' : 'blurred']);
+    };
 
     window.addEventListener('focus', focusListener, true);
+    window.addEventListener('focus', windowFocusListener);
+    window.addEventListener('blur', windowFocusListener);
     window.addEventListener('input', inputListener as () => void);
     // Record shortcuts even when response controls stop propagation.
     window.addEventListener('keydown', keydownListener, true);
@@ -193,6 +207,8 @@ export function StepRenderer({
 
     return () => {
       window.removeEventListener('focus', focusListener, true);
+      window.removeEventListener('focus', windowFocusListener);
+      window.removeEventListener('blur', windowFocusListener);
       window.removeEventListener('input', inputListener as () => void);
       window.removeEventListener('keydown', keydownListener, true);
       window.removeEventListener('keyup', keyupListener);

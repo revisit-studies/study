@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { StudyConfig } from '../src/parser/types';
+import type { StoredAnswer } from '../src/store/types';
 import {
   advanceStudyStep, disableDevelopmentMode, readParticipantRecording, readStoredValue, waitForStudyEndMessage,
 } from './utils';
@@ -72,6 +73,67 @@ async function openRecordingTrial(page: Page, configure: (config: StudyConfig) =
   await advanceStudyStep(page, undefined, share);
   await share.click();
   await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+}
+
+for (const surface of ['monitor', 'browser'] as const) {
+  test(`saves attention events when submitting immediately after returning during ${surface} capture`, async ({ page }) => {
+    if (surface === 'browser') {
+      await page.route(`**/${studyId}/config.json`, async (route) => {
+        const config: StudyConfig = await (await route.fetch()).json();
+        config.uiConfig.requireEntireScreen = false;
+        await route.fulfill({ json: config });
+      });
+    }
+    await disableDevelopmentMode(page, studyId);
+    await page.goto(`/${studyId}`);
+    const share = page.getByRole('button', { name: surface === 'monitor' ? 'Share entire monitor' : 'Start Recording', exact: true });
+    await advanceStudyStep(page, undefined, share);
+    await page.evaluate((displaySurface) => sessionStorage.setItem('test-display-surface', displaySurface), surface);
+    await share.click();
+    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
+    const answer = page.getByRole('textbox', { name: 'Answer:' });
+    await advanceStudyStep(page, () => continueButton.click(), answer);
+    await answer.fill('4');
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await expect(next).toBeEnabled();
+
+    await advanceStudyStep(page, () => next.evaluate((button, displaySurface) => {
+      if (displaySurface === 'monitor') {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Reflect.deleteProperty(document, 'visibilityState');
+      } else {
+        Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+        window.dispatchEvent(new FocusEvent('blur'));
+        Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+        window.dispatchEvent(new FocusEvent('focus'));
+        Reflect.deleteProperty(document, 'hasFocus');
+      }
+      button.click();
+    }, surface));
+    await waitForStudyEndMessage(page);
+
+    await expect.poll(async () => {
+      const participant = await readParticipantRecording(page, studyId, taskId);
+      if (!participant) return undefined;
+      const saved = await readStoredValue<{ answers: Record<string, StoredAnswer> }>(
+        page,
+        `dev-${studyId}/participants/${participant.participantId}_participantData`,
+      );
+      const events = saved?.answers[taskId].windowEvents ?? [];
+      if (surface === 'monitor') {
+        return events.filter((event) => event[1] === 'visibility').map((event) => event[2]).slice(-2);
+      }
+      return {
+        focus: events.filter((event) => event[1] === 'windowfocus').map((event) => event[2]).slice(-3),
+        captured: events.some((event) => event[1] === 'tabcapture'),
+      };
+    }).toEqual(surface === 'monitor'
+      ? ['hidden', 'visible']
+      : { focus: ['blurred', 'focused', 'visit-end'], captured: true });
+  });
 }
 
 async function openRecordingControls(page: Page) {
