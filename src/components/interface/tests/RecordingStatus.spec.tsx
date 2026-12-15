@@ -181,6 +181,47 @@ describe('RecordingStatus', () => {
     expect(html).not.toContain('Warning: Not Recording');
   });
 
+  test.each([
+    [true, 'screen'],
+    [true, 'webcam'],
+    [false, 'screen'],
+    [false, 'webcam'],
+  ] as const)('with Development Mode %s, hides an earlier %s error on a task that does not record it', (developmentModeEnabled, medium) => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      screenRecordingError: 'Recording permission denied',
+      captureErrorMedium: medium,
+    };
+    const { container } = render(<RecordingStatus developmentModeEnabled={developmentModeEnabled} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  test.each(['screen', 'webcam'] as const)('keeps an earlier %s error for the next task that records it', (medium) => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      screenRecordingError: 'Recording permission denied',
+      captureErrorMedium: medium,
+      currentComponentHasScreenRecording: medium === 'screen',
+      currentComponentHasWebcamRecording: medium === 'webcam',
+    };
+    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+    expect(getByRole('alert').parentElement?.getAttribute('data-tooltip')).toBe('Recording permission denied');
+  });
+
+  test.each([
+    ['$screen-recording.components.screenRecordingPermission', 'screen'],
+    ['$webcam-recording.components.webcamRecordingPermission', 'webcam'],
+  ] as const)('shows a %s permission failure on its permission page', (component, medium) => {
+    mockedCurrentComponent = component;
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      screenRecordingError: 'Recording permission denied',
+      captureErrorMedium: medium,
+    };
+    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+    expect(getByRole('alert').textContent).toBe('Recording error');
+  });
+
   test('shows disabled mic state when audio permission is denied before recording starts', () => {
     mockedRecordingContext = {
       ...mockedRecordingContext,
@@ -337,6 +378,7 @@ describe('RecordingStatus', () => {
     test('uses a warning pill for recording failures in Development Mode', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
+        currentComponentHasScreenRecording: true,
         screenRecordingError: 'Recording permission denied',
         captureErrorMedium: 'screen',
       };
@@ -350,6 +392,7 @@ describe('RecordingStatus', () => {
     test('shows a recording error badge and a red screen icon with the full message in screen studies', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
+        currentComponentHasScreenRecording: true,
         studyHasScreenRecording: true,
         studyHasWebcamRecording: true,
         screenRecordingError: 'Recording permission denied',
@@ -368,6 +411,7 @@ describe('RecordingStatus', () => {
     test('shows a failed webcam on the webcam even when the screen is shared', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
+        currentComponentHasWebcamRecording: true,
         studyHasScreenRecording: true,
         studyHasWebcamRecording: true,
         isScreenCapturing: true,

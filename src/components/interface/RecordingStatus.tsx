@@ -112,8 +112,11 @@ export function RecordingStatus({ developmentModeEnabled }: { developmentModeEna
     && audioStatus === 'idle'
     && currentComponent !== '__dynamicLoading';
   const microphoneError = showAudioStatus && audioStatus === 'denied' ? audioRecordingError : null;
-  const screenError = captureErrorMedium === 'screen' ? screenRecordingError : null;
-  const webcamError = captureErrorMedium === 'webcam' ? screenRecordingError : null;
+  // A capture error stays in state for the next task that needs that medium, so only show it where it applies.
+  const screenError = captureErrorMedium === 'screen' && (currentComponentHasScreenRecording || isRecordingPermissionPage)
+    ? screenRecordingError : null;
+  const webcamError = captureErrorMedium === 'webcam' && (currentComponentHasWebcamRecording || isRecordingPermissionPage)
+    ? screenRecordingError : null;
   // Click-to-record pages wait visibly; elsewhere only the first prompt is slow enough to show.
   const isWaitingForMicrophone = showAudioStatus && audioStatus === 'pending'
     && (clickToRecord || (isAudioRequestPending && !isMicrophonePermissionGranted));
