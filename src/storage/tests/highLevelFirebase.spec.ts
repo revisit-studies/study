@@ -2343,6 +2343,31 @@ describe.each([
     expect((await storageEngine.getModes(studyId)).stage?.currentStage.stageName).toBe('LIVE');
   });
 
+  test('admission preserves a stage activated after it reads settings without a stage', async () => {
+    const designer = new FirebaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    const readModes = storageEngine.getModes.bind(storageEngine);
+    const admissionRead = vi.spyOn(storageEngine, 'getModes').mockImplementationOnce(async (id) => {
+      const snapshot = await readModes(id);
+      expect(snapshot.stage).toBeUndefined();
+      await designer.setCurrentStage(studyId, 'LIVE', '#123456', 3);
+      return snapshot;
+    });
+
+    try {
+      const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining');
+      expect(await designer.getStageData(studyId)).toMatchObject({
+        currentStage: { stageName: 'LIVE', color: '#123456' },
+        allStages: expect.arrayContaining([expect.objectContaining({ stageName: 'LIVE', color: '#123456', maxParticipants: 3 })]),
+      });
+      expect(participant.stage).toBe('LIVE');
+      expect(await storageEngine.getSequenceAssignment(studyId, 'joining')).toMatchObject({ stage: 'LIVE' });
+    } finally {
+      admissionRead.mockRestore();
+    }
+  });
+
   test('the first completion check sees a completion committed by another tab', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
     const other = new FirebaseStorageEngine(true);
