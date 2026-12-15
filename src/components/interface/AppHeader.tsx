@@ -203,7 +203,7 @@ export function AppHeader({
 
         <Flex align="center" justify="flex-end" gap="xs" miw={0} style={{ flex: '1 1 0' }}>
           <Group className={classes.recordingStatuses} wrap="nowrap" gap="xs">
-            <RecordingStatus developmentModeEnabled={developmentModeEnabled} />
+            <RecordingStatus developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled={dataCollectionEnabled} />
             {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
             {showDefaultFirebaseWarning && (
             <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>

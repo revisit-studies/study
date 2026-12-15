@@ -104,7 +104,7 @@ describe('RecordingStatus', () => {
   });
 
   test('renders nothing when no recording status applies', () => {
-    const { container } = render(<RecordingStatus developmentModeEnabled={false} />);
+    const { container } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
     expect(container.innerHTML).toBe('');
   });
 
@@ -115,11 +115,11 @@ describe('RecordingStatus', () => {
       isMuted: true,
       isSpeakingWhileMuted: true,
     };
-    const { rerender } = render(<RecordingStatus developmentModeEnabled={false} />);
+    const { rerender } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
     expect(showNotification).toHaveBeenCalledWith({ title: 'You are muted', message: 'Muted warning', color: 'red' });
 
     mockedRecordingContext = { ...mockedRecordingContext, isSpeakingWhileMuted: false };
-    rerender(<RecordingStatus developmentModeEnabled={false} />);
+    rerender(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
     expect(hideNotification).toHaveBeenCalledWith('notification-id');
   });
 
@@ -130,7 +130,7 @@ describe('RecordingStatus', () => {
       currentComponentHasWebcamRecording: medium === 'webcam',
       currentComponentHasAudioRecording: medium === 'audio',
     };
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).toContain('Warning: Not Recording');
   });
 
@@ -139,7 +139,7 @@ describe('RecordingStatus', () => {
     mockedRecordingContext.showDevelopmentRecordingError = false;
     mockedRecordingContext.screenRecordingError = 'Recording permission denied';
     mockedRecordingContext.captureErrorMedium = 'screen';
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).not.toContain('Warning: Not Recording');
   });
 
@@ -148,7 +148,7 @@ describe('RecordingStatus', () => {
     mockedRecordingContext.currentComponentHasScreenRecording = true;
     mockedRecordingContext.screenRecordingError = 'Recording permission denied';
     mockedRecordingContext.captureErrorMedium = 'screen';
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).not.toContain('Warning: Not Recording');
   });
 
@@ -159,7 +159,7 @@ describe('RecordingStatus', () => {
       isScreenCapturing: true,
       hasActiveScreenCapture: () => false,
     };
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).toContain('Warning: Not Recording');
   });
 
@@ -172,7 +172,7 @@ describe('RecordingStatus', () => {
       hasActiveScreenCapture: () => true,
       isMicrophonePermissionGranted: true,
     };
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).not.toContain('Warning: Not Recording');
   });
 
@@ -183,17 +183,34 @@ describe('RecordingStatus', () => {
       audioStatus: 'pending',
       isAudioRequestPending: true,
     };
-    const { container, rerender } = render(<RecordingStatus developmentModeEnabled />);
+    const { container, rerender } = render(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(container.textContent).not.toContain('Warning: Not Recording');
     expect(recordingStatuses(container)).toEqual(['Waiting for microphone permission']);
 
     mockedRecordingContext = { ...mockedRecordingContext, isAudioRequestPending: false };
-    rerender(<RecordingStatus developmentModeEnabled />);
+    rerender(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(container.textContent).toContain('Warning: Not Recording');
   });
 
+  test('does not warn about missing recording in Demo Mode, where nothing records', () => {
+    mockedRecordingContext.currentComponentHasScreenRecording = true;
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled={false} />);
+    expect(html).not.toContain('Warning: Not Recording');
+  });
+
+  test('still shows recording errors in Demo Mode', () => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      currentComponentHasScreenRecording: true,
+      screenRecordingError: 'Recording permission denied',
+      captureErrorMedium: 'screen',
+    };
+    const { getByRole } = render(<RecordingStatus developmentModeEnabled dataCollectionEnabled={false} />);
+    expect(getByRole('status').parentElement?.getAttribute('data-tooltip')).toContain('Recording permission denied');
+  });
+
   test('does not show a recording warning on a task that does not request it', () => {
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
     expect(html).not.toContain('Warning: Not Recording');
   });
 
@@ -208,7 +225,7 @@ describe('RecordingStatus', () => {
       screenRecordingError: 'Recording permission denied',
       captureErrorMedium: medium,
     };
-    const { container } = render(<RecordingStatus developmentModeEnabled={developmentModeEnabled} />);
+    const { container } = render(<RecordingStatus developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled />);
     expect(container.innerHTML).toBe('');
   });
 
@@ -220,7 +237,7 @@ describe('RecordingStatus', () => {
       currentComponentHasScreenRecording: medium === 'screen',
       currentComponentHasWebcamRecording: medium === 'webcam',
     };
-    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
     expect(getByRole('alert').parentElement?.getAttribute('data-tooltip')).toBe('Recording permission denied');
   });
 
@@ -234,7 +251,7 @@ describe('RecordingStatus', () => {
       screenRecordingError: 'Recording permission denied',
       captureErrorMedium: medium,
     };
-    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+    const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
     expect(getByRole('alert').textContent).toBe('Recording error');
   });
 
@@ -247,7 +264,7 @@ describe('RecordingStatus', () => {
       audioStatus: 'denied',
     };
 
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     // The error text is rendered directly in a <p> element
     expect(html).toContain('Microphone permission denied');
@@ -261,7 +278,7 @@ describe('RecordingStatus', () => {
       audioStatus: 'pending',
     };
 
-    const { container } = render(<RecordingStatus developmentModeEnabled={false} />);
+    const { container } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(recordingStatuses(container)).toEqual(['Waiting for microphone permission']);
   });
@@ -273,7 +290,7 @@ describe('RecordingStatus', () => {
       audioStatus: 'denied',
     };
 
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).not.toContain('Microphone error');
     expect(html).not.toContain('Microphone permission denied');
@@ -287,7 +304,7 @@ describe('RecordingStatus', () => {
       audioStatus: 'denied',
     };
 
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Microphone permission denied');
   });
@@ -305,7 +322,7 @@ describe('RecordingStatus', () => {
         audioStatus: 'recording',
       };
 
-      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(html).toContain('data-testid="recording-controls"');
       expect(html).not.toContain(audioOffLabel);
@@ -321,7 +338,7 @@ describe('RecordingStatus', () => {
         isScreenRecording: true,
       };
 
-      const { container, getByRole, getByTestId } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, getByRole, getByTestId } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(recordingStatuses(container)).toEqual([audioOffLabel]);
       expect(getByTestId('recording-controls').compareDocumentPosition(getByRole('img', { name: audioOffLabel })))
@@ -335,7 +352,7 @@ describe('RecordingStatus', () => {
         isMicrophonePermissionGranted: true,
       };
 
-      const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(getByRole('img', { name: audioOffLabel })).toBeDefined();
     });
@@ -350,7 +367,7 @@ describe('RecordingStatus', () => {
         isScreenRecording: true,
       };
 
-      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(html).toContain('data-testid="recording-controls"');
       expect(html).not.toContain(audioOffLabel);
@@ -364,7 +381,7 @@ describe('RecordingStatus', () => {
         isMicrophonePermissionGranted: true,
       };
 
-      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(html).not.toContain(audioOffLabel);
     });
@@ -376,7 +393,7 @@ describe('RecordingStatus', () => {
         isMicrophonePermissionGranted: false,
       };
 
-      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+      const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(html).not.toContain(audioOffLabel);
     });
@@ -385,7 +402,7 @@ describe('RecordingStatus', () => {
   describe('recording status icons', () => {
     test('shows a warning when required recording was skipped without raising an error', () => {
       mockedRecordingContext.currentComponentHasScreenRecording = true;
-      const { getByRole } = render(<RecordingStatus developmentModeEnabled />);
+      const { getByRole } = render(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
       const warning = getByRole('status');
       expect(warning.textContent).toBe('Warning: Not Recording');
       expect(warning.parentElement?.getAttribute('data-tooltip')).toContain('participants cannot continue a task');
@@ -398,7 +415,7 @@ describe('RecordingStatus', () => {
         screenRecordingError: 'Recording permission denied',
         captureErrorMedium: 'screen',
       };
-      const { getByRole, queryByRole } = render(<RecordingStatus developmentModeEnabled />);
+      const { getByRole, queryByRole } = render(<RecordingStatus developmentModeEnabled dataCollectionEnabled />);
       const warning = getByRole('status');
       expect(warning.textContent).toBe('Warning: Not Recording');
       expect(warning.parentElement?.getAttribute('data-tooltip')).toContain('Recording permission denied');
@@ -415,7 +432,7 @@ describe('RecordingStatus', () => {
         captureErrorMedium: 'screen',
       };
 
-      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       const badge = getByRole('alert');
       expect(badge.textContent).toBe('Recording error');
@@ -435,7 +452,7 @@ describe('RecordingStatus', () => {
         captureErrorMedium: 'webcam',
       };
 
-      const { container } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(recordingStatuses(container)).toEqual([
         'Your screen is not being recorded on this page',
@@ -453,7 +470,7 @@ describe('RecordingStatus', () => {
         audioStatus: 'denied',
       };
 
-      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(getByRole('alert').textContent).toBe('Recording error');
       expect(recordingStatuses(container)).toEqual(['Microphone error: Microphone permission denied']);
@@ -468,12 +485,12 @@ describe('RecordingStatus', () => {
         isAudioRequestPending: true,
       };
 
-      const { container, rerender } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, rerender } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
       expect(recordingStatuses(container)).toEqual(['Waiting for microphone permission']);
 
       // Later tasks start almost instantly once permission is granted, so they do not flash the waiting icon.
       mockedRecordingContext = { ...mockedRecordingContext, isMicrophonePermissionGranted: true };
-      rerender(<RecordingStatus developmentModeEnabled={false} />);
+      rerender(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
       expect(recordingStatuses(container)).toEqual([]);
     });
 
@@ -486,7 +503,7 @@ describe('RecordingStatus', () => {
         isMicrophonePermissionGranted: true,
       };
 
-      const { container } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       const icons = [...container.querySelectorAll('[role="img"][aria-label]')].filter((element) => element.tagName !== 'IMG');
       expect(icons.map((icon) => icon.getAttribute('tabindex'))).toEqual(['0', '0']);
@@ -501,7 +518,7 @@ describe('RecordingStatus', () => {
         audioStatus: 'denied',
       };
 
-      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, getByRole } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(getByRole('alert').parentElement?.getAttribute('data-tooltip')).toBe('Microphone permission denied');
       expect(recordingStatuses(container)).toEqual(['Microphone error: Microphone permission denied']);
@@ -516,7 +533,7 @@ describe('RecordingStatus', () => {
         isWebcamCapturing: true,
       };
 
-      const { container, queryByText } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, queryByText } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(recordingStatuses(container)).toEqual([
         'Your screen is not being recorded on this page',
@@ -540,7 +557,7 @@ describe('RecordingStatus', () => {
         audioStatus: 'recording',
       };
 
-      const { container, getByTestId } = render(<RecordingStatus developmentModeEnabled={false} />);
+      const { container, getByTestId } = render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
       expect(getByTestId('recording-controls')).toBeDefined();
       expect(recordingStatuses(container)).toEqual([]);
@@ -550,7 +567,7 @@ describe('RecordingStatus', () => {
   test('renders the recording controls in the header', () => {
     mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: true };
 
-    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} />);
+    const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('data-testid="recording-controls"');
   });
@@ -565,7 +582,7 @@ describe('RecordingStatus', () => {
       isRecordingPaused: true,
     };
 
-    render(<RecordingStatus developmentModeEnabled={false} />);
+    render(<RecordingStatus developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(screen.queryByRole('button', { name: 'Click and hold to unmute microphone' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Microphone pending' })).toBeTruthy();

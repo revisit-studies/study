@@ -71,7 +71,13 @@ function MediaStatusIcon({ status, label, icon }: { status: MediaStatus; label: 
  * Recording errors, inactive or waiting media, push-to-talk, and the active recording controls.
  * Mounted in the header, or beside the study actions when the title bar is hidden.
  */
-export function RecordingStatus({ developmentModeEnabled }: { developmentModeEnabled: boolean }) {
+export function RecordingStatus({
+  developmentModeEnabled,
+  dataCollectionEnabled,
+}: {
+  developmentModeEnabled: boolean;
+  dataCollectionEnabled: boolean;
+}) {
   const currentComponent = useCurrentComponent();
   const {
     isScreenRecording,
@@ -126,7 +132,8 @@ export function RecordingStatus({ developmentModeEnabled }: { developmentModeEna
   const screenStatus = getMediaStatus(screenError, isScreenRecording, isScreenCapturing);
   const webcamStatus = getMediaStatus(webcamError, isWebcamRecording, isWebcamCapturing);
   const isTerminalPage = currentComponent === 'end' || currentComponent.startsWith('__');
-  const missingDevelopmentRecording = developmentModeEnabled && !isTerminalPage && (
+  // Nothing records without data collection, and the Demo Mode badge already says so.
+  const missingDevelopmentRecording = developmentModeEnabled && dataCollectionEnabled && !isTerminalPage && (
     (currentComponentHasScreenRecording && !hasActiveScreenCapture())
     || (currentComponentHasWebcamRecording && !isWebcamCapturing)
     // Do not flash the warning while the browser asks for the microphone.

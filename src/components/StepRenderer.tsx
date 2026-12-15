@@ -409,7 +409,7 @@ export function StepRenderer({
                   position: 'fixed', right: 10, top: 10, zIndex: 100,
                 }}
               >
-                <RecordingStatus developmentModeEnabled={developmentModeEnabled} />
+                <RecordingStatus developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled={dataCollectionEnabled} />
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
                     <ActionIcon

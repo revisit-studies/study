@@ -148,8 +148,8 @@ vi.mock('../../../utils/useDeviceRules', () => ({
 }));
 
 vi.mock('../RecordingStatus', () => ({
-  RecordingStatus: ({ developmentModeEnabled }: { developmentModeEnabled: boolean }) => (
-    <div data-testid="recording-status" data-development-mode={developmentModeEnabled} />
+  RecordingStatus: ({ developmentModeEnabled, dataCollectionEnabled }: { developmentModeEnabled: boolean; dataCollectionEnabled: boolean }) => (
+    <div data-testid="recording-status" data-development-mode={developmentModeEnabled} data-data-collection={dataCollectionEnabled} />
   ),
 }));
 
@@ -196,9 +196,10 @@ describe('AppHeader', () => {
     cleanup();
   });
 
-  test.each([true, false])('renders recording status in the header with Development Mode %s', (developmentModeEnabled) => {
-    const { getByTestId } = render(<AppHeader developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled />);
-    expect(getByTestId('recording-status').getAttribute('data-development-mode')).toBe(String(developmentModeEnabled));
+  test.each([true, false])('renders recording status in the header with both modes set to %s', (enabled) => {
+    const { getByTestId } = render(<AppHeader developmentModeEnabled={enabled} dataCollectionEnabled={enabled} />);
+    expect(getByTestId('recording-status').getAttribute('data-development-mode')).toBe(String(enabled));
+    expect(getByTestId('recording-status').getAttribute('data-data-collection')).toBe(String(enabled));
   });
 
   test('renders progress bar in normal mode', () => {
