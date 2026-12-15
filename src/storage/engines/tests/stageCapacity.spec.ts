@@ -8,7 +8,7 @@ import { ParticipantMetadata, Sequence } from '../../../store/types';
 import { generateSequenceArray } from '../../../utils/handleRandomSequences';
 import { LocalStorageEngine } from '../LocalStorageEngine';
 import {
-  getStageAllocationFromAssignments, getBetweenSubjectsCombinationKey, getStageParticipantCounts, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, StorageEngine, type SequenceAssignment, type StorageObject, type StorageObjectType,
+  getStageAllocationFromAssignments, getBetweenSubjectsCombinationKey, getStageParticipantCounts, RequestedFactorsUnavailableError, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, StorageEngine, type SequenceAssignment, type StorageObject, type StorageObjectType,
 } from '../types';
 
 const studyId = 'stage-capacity-test';
@@ -93,6 +93,44 @@ describe('stage capacity', () => {
   afterEach(async () => {
     // @ts-expect-error Protected test-only cleanup.
     await storageEngine._testingReset(studyId);
+  });
+
+  test('balances unpinned factors and enforces capacity within the requested combinations', async () => {
+    const factorsConfig: StudyConfig = {
+      ...betweenSubjectsConfig,
+      factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+      betweenSubjects: ['fontSize', 'theme'],
+    };
+    await storageEngine.setSequenceArray(generateSequenceArray(factorsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants: 4 });
+
+    const first = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'first');
+    const second = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'second');
+    expect(first.sequence.parameters?.fontSize).toBe('large');
+    expect(second.sequence.parameters?.fontSize).toBe('large');
+    expect(new Set([first.sequence.parameters?.theme, second.sequence.parameters?.theme])).toEqual(new Set(['light', 'dark']));
+    await expect(storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'third'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(await storageEngine.getSequenceAssignment(studyId, 'third')).toBeNull();
+
+    // Resuming through a different link keeps the original assignment.
+    const resumed = await storageEngine.initializeParticipantSession({ fontSize: 'small' }, factorsConfig, metadata, 'first');
+    expect(resumed.sequence.parameters).toEqual(first.sequence.parameters);
+    const unpinned = await storageEngine.initializeParticipantSession({}, factorsConfig, metadata, 'third');
+    expect(unpinned.sequence.parameters?.fontSize).toBe('small');
+  });
+
+  test('rejects invalid factor values and links to disabled combinations before enrollment', async () => {
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      maxParticipants: 2,
+      disabledBetweenSubjectsCombinations: [getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version'])],
+    });
+    await expect(storageEngine.initializeParticipantSession({ version: 'other' }, betweenSubjectsConfig, metadata, 'invalid'))
+      .rejects.toThrow(/invalid value for the factor "version"/);
+    await expect(storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'disabled'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(0);
   });
 
   test('revalidates a saved maximum when re-enabling a participant limit', async () => {

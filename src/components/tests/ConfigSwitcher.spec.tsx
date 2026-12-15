@@ -61,6 +61,14 @@ vi.mock('@mantine/core', async () => ({
       {data.map(({ value: option, label }) => <option key={option} value={option}>{label}</option>)}
     </select>
   ),
+  Select: ({
+    value, data, onChange, 'aria-label': ariaLabel,
+  }: { value: string | null; data: string[]; onChange: (value: string | null) => void; 'aria-label'?: string }) => (
+    <select aria-label={ariaLabel} value={value ?? ''} onChange={(event) => onChange(event.currentTarget.value || null)}>
+      <option value="">Any</option>
+      {data.map((option) => <option key={option} value={option}>{option}</option>)}
+    </select>
+  ),
   Skeleton: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   rem: (v: number) => `${v}px`,
   Text: ({ children, span, role }: { children: ReactNode; span?: boolean; role?: AriaRole }) => (
@@ -568,6 +576,35 @@ describe('ConfigSwitcher', () => {
       <ConfigSwitcher globalConfig={globalConfig} studyConfigs={studyConfigs} />,
     ));
     expect(container.textContent).toContain('condA');
+  });
+
+  test('copies factor combination links and uses partial overrides alongside URL conditions', async () => {
+    vi.mocked(ConditionLogic.getSequenceConditions).mockReturnValue(['condA']);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText } });
+    const configs = {
+      'test-study': {
+        ...parsedStudyConfig,
+        betweenSubjects: ['fontSize', 'theme'],
+        factors: { fontSize: ['small', 'extra large'], theme: ['light', 'dark'] },
+      },
+    };
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={globalConfig} studyConfigs={configs} />));
+
+    expect(view.getAllByRole('button', { name: /^Copy study link for factor values/ })).toHaveLength(4);
+    await act(async () => fireEvent.click(view.getByRole('button', { name: 'Copy study link for factor values fontSize=extra large, theme=dark' })));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/test-study?fontSize=extra+large&theme=dark`);
+
+    const conditions = view.getByRole('listbox', { name: 'Study conditions' }) as HTMLSelectElement;
+    conditions.options[1].selected = true;
+    fireEvent.change(conditions);
+    fireEvent.change(view.getByRole('combobox', { name: 'Study factor fontSize' }), { target: { value: 'extra large' } });
+    const go = view.getByRole('link', { name: 'Go to Study' });
+    expect(go.getAttribute('href')).toBe('/test-study?condition=condA&fontSize=extra+large');
+    fireEvent.change(view.getByRole('combobox', { name: 'Study factor theme' }), { target: { value: 'dark' } });
+    expect(go.getAttribute('href')).toBe('/test-study?condition=condA&fontSize=extra+large&theme=dark');
+    fireEvent.change(view.getByRole('combobox', { name: 'Study factor fontSize' }), { target: { value: '' } });
+    expect(go.getAttribute('href')).toBe('/test-study?condition=condA&theme=dark');
   });
 
   test('copies condition links from named buttons and announces the copy once it succeeds', async () => {

@@ -27,6 +27,7 @@ import {
   calculateSnapshotParticipantCounts,
 } from './utils/snapshotParticipantCounts';
 import { getStageCombinationTargets } from './utils/stageAllocation';
+import { getSequencesMatchingUrlFactors } from '../../utils/betweenSubjectsUrl';
 
 export interface StoredUser {
   email: string | null,
@@ -148,6 +149,13 @@ export class StageCapacityExceededError extends Error {
   constructor(public readonly stageName: string) {
     super(`The ${stageName} stage has reached its participant limit`);
     this.name = 'StageCapacityExceededError';
+  }
+}
+
+export class RequestedFactorsUnavailableError extends Error {
+  constructor(public readonly retryAfterTimeout = false) {
+    super('No more participants can join with the factor values specified in this link. Please contact the study organizer.');
+    this.name = 'RequestedFactorsUnavailableError';
   }
 }
 
@@ -312,6 +320,34 @@ export function getDesiredParticipantCountsByCombination(
     manuallySpecifiedCounts,
     stage.disabledBetweenSubjectsCombinations,
   );
+}
+
+export function getEligibleStageSequences(
+  config: StudyConfig,
+  searchParams: Record<string, string>,
+  sequences: Sequence[],
+  stage: StageInfo,
+  state: StageAllocation,
+  dataCollectionEnabled: boolean,
+) {
+  const betweenSubjects = config.betweenSubjects || [];
+  const matching = getSequencesMatchingUrlFactors(config, searchParams, sequences);
+  const enabled = (matching ?? sequences).filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
+  if (!enabled.length) {
+    if (matching) throw new RequestedFactorsUnavailableError();
+    throw new StageNoAvailableConditionsError(stage.stageName);
+  }
+  // Targets are calculated across the entire stage, including combinations this link does not select.
+  const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
+  const hasCapacity = (row: Sequence) => !dataCollectionEnabled || !targets
+    || (state.combinationCounts[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)] || 0) < targets[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)];
+  const eligible = enabled.filter(hasCapacity);
+  if (!eligible.length) {
+    if (matching) throw new RequestedFactorsUnavailableError(true);
+    if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
+    throw new StageCapacityExceededError(stage.stageName);
+  }
+  return { eligible, targets };
 }
 
 // Chooses a sequence from the between-subjects condition furthest from its
@@ -1547,6 +1583,7 @@ export abstract class StorageEngine {
     bootstrapData: ModesAndStageData,
     config: StudyConfig,
     participantConfigHash: string,
+    searchParams: Record<string, string> = {},
   ) {
     if (!this.currentParticipantId || !this.studyId) throw new Error('Participant not initialized');
     const { modes, stageData } = bootstrapData;
@@ -1574,16 +1611,7 @@ export abstract class StorageEngine {
     if (modes.dataCollectionEnabled && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) {
       throw new StageCapacityExceededError(stage.stageName);
     }
-    const enabled = sequences.filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
-    if (!enabled.length) throw new StageNoAvailableConditionsError(stage.stageName);
-    const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
-    const hasCapacity = (row: Sequence) => !modes.dataCollectionEnabled || !targets
-      || (state.combinationCounts[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)] || 0) < targets[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)];
-    const eligible = enabled.filter(hasCapacity);
-    if (!eligible.length) {
-      if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
-      throw new StageCapacityExceededError(stage.stageName);
-    }
+    const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, modes.dataCollectionEnabled);
     if (!modes.dataCollectionEnabled) return { currentRow: eligible[Math.floor(Math.random() * eligible.length)], creationIndex: 1 };
     const rowCounts = new Map(sequences.map((row, index) => [row, state.rowCounts[`${participantConfigHash}:${index}`] || 0]));
     const balancedRow = betweenSubjects.length ? getLeastServedSequence(eligible, state.combinationCounts, targets, betweenSubjects, state.count, rowCounts) : undefined;
@@ -1924,7 +1952,7 @@ export abstract class StorageEngine {
       try {
         sequence = await this._getSequence(conditions, {
           modes, stageData, sequenceArray, existingAssignment: existingReservation,
-        }, config, participantConfigHash);
+        }, config, participantConfigHash, searchParams);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
         // later failure leaves an assignment that occupies a stage slot with no
@@ -1995,7 +2023,9 @@ export abstract class StorageEngine {
         // eslint-disable-next-line no-await-in-loop
         initializedParticipant = await admit();
       } catch (error) {
-        if (!(error instanceof StageCapacityExceededError || error instanceof StageOnlyDisabledConditionsHaveCapacityError)) throw error;
+        if (!(error instanceof StageCapacityExceededError
+          || error instanceof StageOnlyDisabledConditionsHaveCapacityError
+          || (error instanceof RequestedFactorsUnavailableError && error.retryAfterTimeout))) throw error;
         // Expired participants are released lazily, so the stage may only be full
         // of them. Release one at a time and retry, so this participant waits only
         // as long as needed, and turn them away once nothing more can be released.
