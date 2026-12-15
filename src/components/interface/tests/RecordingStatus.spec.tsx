@@ -176,6 +176,22 @@ describe('RecordingStatus', () => {
     expect(html).not.toContain('Warning: Not Recording');
   });
 
+  test('waits for an in-flight microphone request before warning in Development Mode', () => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      currentComponentHasAudioRecording: true,
+      audioStatus: 'pending',
+      isAudioRequestPending: true,
+    };
+    const { container, rerender } = render(<RecordingStatus developmentModeEnabled />);
+    expect(container.textContent).not.toContain('Warning: Not Recording');
+    expect(recordingStatuses(container)).toEqual(['Waiting for microphone permission']);
+
+    mockedRecordingContext = { ...mockedRecordingContext, isAudioRequestPending: false };
+    rerender(<RecordingStatus developmentModeEnabled />);
+    expect(container.textContent).toContain('Warning: Not Recording');
+  });
+
   test('does not show a recording warning on a task that does not request it', () => {
     const html = renderToStaticMarkup(<RecordingStatus developmentModeEnabled />);
     expect(html).not.toContain('Warning: Not Recording');

@@ -129,7 +129,8 @@ export function RecordingStatus({ developmentModeEnabled }: { developmentModeEna
   const missingDevelopmentRecording = developmentModeEnabled && !isTerminalPage && (
     (currentComponentHasScreenRecording && !hasActiveScreenCapture())
     || (currentComponentHasWebcamRecording && !isWebcamCapturing)
-    || (currentComponentHasAudioRecording && !isMicrophonePermissionGranted)
+    // Do not flash the warning while the browser asks for the microphone.
+    || (currentComponentHasAudioRecording && !isMicrophonePermissionGranted && !isAudioRequestPending)
   );
   const showRecordingError = (recordingErrors.length > 0 || missingDevelopmentRecording)
     && (!developmentModeEnabled || (!isTerminalPage && showDevelopmentRecordingError));
