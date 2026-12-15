@@ -110,6 +110,10 @@ function getBetweenSubjectsAssignments(config: StudyConfig): BetweenSubjectsAssi
   return combineBetweenSubjectsAssignments(factorLevels);
 }
 
+export function getBetweenSubjectsParameterSets(config: StudyConfig): Record<string, unknown>[] {
+  return getBetweenSubjectsAssignments(config).map(getBetweenSubjectsRuntimeParameters);
+}
+
 function getComponentParameters(
   componentName: string,
   config: StudyConfig,

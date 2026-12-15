@@ -206,7 +206,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
             currentRow: row, creationIndex: own.creationIndex + 1, stage: own.stage, reservationToken,
           };
         }
-        if (isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) throw new StageCapacityExceededError(stage.stageName);
+        if (!betweenSubjects.length && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) throw new StageCapacityExceededError(stage.stageName);
         if (!betweenSubjects.length && !state.hasUnkeyedAssignments && Object.values(state.rowCounts).reduce((total, count) => total + count, 0) !== state.count) {
           // Cache when legacy rows cannot be reconstructed, so each newcomer
           // does not repeat the same full-history scan with timeout disabled.

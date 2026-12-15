@@ -27,7 +27,7 @@ import {
   calculateSnapshotParticipantCounts,
 } from './utils/snapshotParticipantCounts';
 import { getStageCombinationTargets } from './utils/stageAllocation';
-import { getSequencesMatchingUrlFactors } from '../../utils/betweenSubjectsUrl';
+import { getSequencesMatchingUrlFactors, hasBetweenSubjectsUrlParams } from '../../utils/betweenSubjectsUrl';
 
 export interface StoredUser {
   email: string | null,
@@ -152,8 +152,10 @@ export class StageCapacityExceededError extends Error {
   }
 }
 
+type CombinationTimeoutScope = { stageName: string; combinationKeys: Set<string> };
+
 export class RequestedFactorsUnavailableError extends Error {
-  constructor(public readonly retryAfterTimeout = false) {
+  constructor(public readonly timeoutScope?: CombinationTimeoutScope) {
     super('No more participants can join with the factor values specified in this link. Please contact the study organizer.');
     this.name = 'RequestedFactorsUnavailableError';
   }
@@ -332,6 +334,8 @@ export function getEligibleStageSequences(
 ) {
   const betweenSubjects = config.betweenSubjects || [];
   const matching = getSequencesMatchingUrlFactors(config, searchParams, sequences);
+  const stageFull = dataCollectionEnabled && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants;
+  if (stageFull && !matching) throw new StageCapacityExceededError(stage.stageName);
   const enabled = (matching ?? sequences).filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
   if (!enabled.length) {
     if (matching) throw new RequestedFactorsUnavailableError();
@@ -339,11 +343,21 @@ export function getEligibleStageSequences(
   }
   // Targets are calculated across the entire stage, including combinations this link does not select.
   const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
-  const hasCapacity = (row: Sequence) => !dataCollectionEnabled || !targets
-    || (state.combinationCounts[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)] || 0) < targets[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)];
+  const combinationKey = (row: Sequence) => getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects);
+  const limits = dataCollectionEnabled ? targets : undefined;
+  const hasCapacity = (row: Sequence) => {
+    if (!limits) return true;
+    const key = combinationKey(row);
+    return (state.combinationCounts[key] || 0) < limits[key];
+  };
   const eligible = enabled.filter(hasCapacity);
+  if (matching && limits && !eligible.length) {
+    const positiveTargets = new Set(enabled.map(combinationKey).filter((key) => limits[key] > 0));
+    if (!positiveTargets.size) throw new RequestedFactorsUnavailableError();
+    if (!stageFull) throw new RequestedFactorsUnavailableError({ stageName: stage.stageName, combinationKeys: positiveTargets });
+  }
+  if (stageFull) throw new StageCapacityExceededError(stage.stageName);
   if (!eligible.length) {
-    if (matching) throw new RequestedFactorsUnavailableError(true);
     if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
     throw new StageCapacityExceededError(stage.stageName);
   }
@@ -1608,9 +1622,6 @@ export abstract class StorageEngine {
       if (stage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) assertAppendOnlyConditions(stage.conditionKeys || [], keys);
       await this._updateModesFields(this.studyId, { stage: applyStageUpdates(stageData, stage.stageName, { conditionKeys: keys }) });
     }
-    if (modes.dataCollectionEnabled && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) {
-      throw new StageCapacityExceededError(stage.stageName);
-    }
     const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, modes.dataCollectionEnabled);
     if (!modes.dataCollectionEnabled) return { currentRow: eligible[Math.floor(Math.random() * eligible.length)], creationIndex: 1 };
     const rowCounts = new Map(sequences.map((row, index) => [row, state.rowCounts[`${participantConfigHash}:${index}`] || 0]));
@@ -1656,9 +1667,9 @@ export abstract class StorageEngine {
    * gets its own pass, with current settings, once that sweep finishes.
    * Resolves to the number of participants released, at most `limit`.
    */
-  async releaseExpiredAssignments(limit = Infinity): Promise<number> {
+  async releaseExpiredAssignments(limit = Infinity, scope?: CombinationTimeoutScope): Promise<number> {
     const studyId = this.studyId!;
-    const sweep = this.timeoutSweeps.then(() => this.timeoutExpiredAssignments(studyId, limit));
+    const sweep = this.timeoutSweeps.then(() => this.timeoutExpiredAssignments(studyId, limit, scope));
     this.timeoutSweeps = sweep.then(() => undefined, () => undefined);
     return sweep;
   }
@@ -1684,9 +1695,9 @@ export abstract class StorageEngine {
     };
   }
 
-  private async timeoutExpiredAssignments(studyId: string, limit: number): Promise<number> {
+  private async timeoutExpiredAssignments(studyId: string, limit: number, scope?: CombinationTimeoutScope): Promise<number> {
     const { timeoutMinutes, stage } = await this.readTimeoutSettings(studyId);
-    if (timeoutMinutes === undefined) {
+    if (timeoutMinutes === undefined || (scope && scope.stageName !== stage)) {
       return 0;
     }
 
@@ -1697,8 +1708,10 @@ export abstract class StorageEngine {
     // deadline it is compared against has to come from the backend too.
     const serverNow = await this._getServerTimeMs();
     const deadline = serverNow - timeoutMinutes * 60_000;
+    const matchesScope = (assignment: SequenceAssignment) => !scope || scope.combinationKeys.has(assignment.betweenSubjectsCombinationKey ?? '');
     const expiredAssignments = assignments.filter((assignment) => (
       assignment.stage === stage
+      && matchesScope(assignment)
       && consumesCapacity(assignment)
       && assignment.completed === null
       && Number.isFinite(assignment.createdTime)
@@ -1715,7 +1728,7 @@ export abstract class StorageEngine {
       // paying for the timeout write's locks.
       // eslint-disable-next-line no-await-in-loop
       const latest = await this._getSequenceAssignment(assignment.participantId);
-      if (latest && consumesCapacity(latest) && latest.completed === null && latest.stage === stage) {
+      if (latest && matchesScope(latest) && consumesCapacity(latest) && latest.completed === null && latest.stage === stage) {
         // eslint-disable-next-line no-await-in-loop
         const result = await this.releaseExpiredAssignment(studyId, assignment.participantId, serverNow, deadline, { timeoutMinutes, stage });
         if (result === 'stopped') break;
@@ -1938,7 +1951,8 @@ export abstract class StorageEngine {
       const currentStage = stageData.currentStage.stageName;
       autoTimeoutEnabled = modes.dataCollectionEnabled && modes.autoTimeoutMinutes !== undefined;
       const currentStageInfo = stageData.allStages.find((stage) => stage.stageName === currentStage);
-      if (!this.hasAtomicSequenceReservation && modes.dataCollectionEnabled && (!existingReservation || existingReservation.rejected) && currentStageInfo && isStageParticipantLimitEnabled(currentStageInfo)) {
+      if (!this.hasAtomicSequenceReservation && modes.dataCollectionEnabled && (!existingReservation || existingReservation.rejected) && currentStageInfo && isStageParticipantLimitEnabled(currentStageInfo)
+        && !hasBetweenSubjectsUrlParams(config, searchParams)) {
         const stageParticipantCounts = await this.getStageAllocation(currentStage, getConfigConditionKeys(config));
         if (stageParticipantCounts.count >= currentStageInfo.maxParticipants) {
           throw new StageCapacityExceededError(currentStage);
@@ -2023,16 +2037,15 @@ export abstract class StorageEngine {
         // eslint-disable-next-line no-await-in-loop
         initializedParticipant = await admit();
       } catch (error) {
-        if (!(error instanceof StageCapacityExceededError
-          || error instanceof StageOnlyDisabledConditionsHaveCapacityError
-          || (error instanceof RequestedFactorsUnavailableError && error.retryAfterTimeout))) throw error;
+        const timeoutScope = error instanceof RequestedFactorsUnavailableError ? error.timeoutScope : undefined;
+        if (!timeoutScope && !(error instanceof StageCapacityExceededError || error instanceof StageOnlyDisabledConditionsHaveCapacityError)) throw error;
         // Expired participants are released lazily, so the stage may only be full
         // of them. Release one at a time and retry, so this participant waits only
         // as long as needed, and turn them away once nothing more can be released.
         let released = 0;
         try {
           // eslint-disable-next-line no-await-in-loop
-          released = await this.releaseExpiredAssignments(1);
+          released = await this.releaseExpiredAssignments(1, timeoutScope);
         } catch (sweepError) {
           console.warn('Failed to release expired participant allocations:', sweepError);
         }

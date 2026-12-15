@@ -1,5 +1,5 @@
 import {
-  afterEach, beforeEach, describe, expect, test,
+  afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { ParticipantData } from '../../types';
 import testConfigSimple from '../../tests/testConfigSimple.json';
@@ -131,6 +131,47 @@ describe('stage capacity', () => {
     await expect(storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'disabled'))
       .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
     expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(0);
+  });
+
+  test('rejects a zero-target override without running a timeout sweep', async () => {
+    const control = getBetweenSubjectsCombinationKey({ version: 'control' }, ['version']);
+    const treatment = getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version']);
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      participantAssignmentMode: 'manual',
+      manualDesiredParticipantsByCombination: { [control]: 0, [treatment]: 1 },
+    });
+    await storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'unrelated');
+    await storageEngine.setAutoTimeoutMinutes(studyId, 1);
+    const sweep = vi.spyOn(storageEngine, 'releaseExpiredAssignments');
+
+    await expect(storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'zero'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(sweep).not.toHaveBeenCalled();
+  });
+
+  test('only sweeps matching expired assignments when a requested combination is full', async () => {
+    const control = getBetweenSubjectsCombinationKey({ version: 'control' }, ['version']);
+    const treatment = getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version']);
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      maxParticipants: 3,
+      participantAssignmentMode: 'manual',
+      manualDesiredParticipantsByCombination: { [control]: 1, [treatment]: 2 },
+    });
+    // Only the unrelated participant is old enough to expire.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 120_000);
+    try {
+      await storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'unrelated');
+    } finally {
+      clock.mockRestore();
+    }
+    await storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'matching');
+    await storageEngine.setAutoTimeoutMinutes(studyId, 1);
+
+    await expect(storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'blocked'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect((await storageEngine.getSequenceAssignment(studyId, 'unrelated'))?.autoTimedOutAt).toBeUndefined();
   });
 
   test('revalidates a saved maximum when re-enabling a participant limit', async () => {
