@@ -16,6 +16,7 @@ import { OptionLabel } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import { KeyMapper } from './KeyMapper';
 import { getButtonRowSizes } from './buttonLayout';
+import { onLateStyles } from './lateStyles';
 
 const renderSymbol = (symbol: string) => (
   <span
@@ -203,11 +204,11 @@ export function ButtonsInput({
     const observer = new ResizeObserver(updateRows);
     observer.observe(container);
     updateRows();
-    // Web fonts can widen labels without resizing the container.
-    document.fonts?.addEventListener('loadingdone', updateRows);
+    // Fonts and stylesheets can widen labels without resizing the container.
+    const removeLateStyleListeners = onLateStyles(updateRows);
     return () => {
       observer.disconnect();
-      document.fonts?.removeEventListener('loadingdone', updateRows);
+      removeLateStyleListeners();
     };
   }, [orderedOptions]);
 

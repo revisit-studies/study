@@ -16,6 +16,7 @@ import { OptionLabel } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import { getMatrixAnswerOptions, isMatrixDontKnowValue, MATRIX_DONT_KNOW_OPTION } from '../../utils/responseOptions';
 import { AnswerStatus } from '../../utils/correctAnswer';
+import { onLateStyles } from './lateStyles';
 
 function CheckboxComponent({
   _choices,
@@ -240,9 +241,7 @@ export function MatrixInput({
       setColumnMinWidth(Math.ceil(Math.max(0, ...minContentWidths)));
     };
     measureColumns();
-    // Web fonts can widen header words after the first measurement.
-    document.fonts?.addEventListener('loadingdone', measureColumns);
-    return () => document.fonts?.removeEventListener('loadingdone', measureColumns);
+    return onLateStyles(measureColumns);
   }, [_choices]);
 
   // Track which edges have columns scrolled out of view so participants can tell more options exist,

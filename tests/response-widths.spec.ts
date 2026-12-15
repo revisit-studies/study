@@ -201,7 +201,7 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
   // Question labels stay in view while the answer columns scroll beneath them.
   await expect.poll(() => scrollRegion.evaluate((element) => {
     const label = element.querySelector('.matrix-grid')!.children[2].children[0].getBoundingClientRect();
-    return label.left - element.getBoundingClientRect().left;
+    return Math.abs(label.left - element.getBoundingClientRect().left);
   })).toBeLessThanOrEqual(1);
   await expect(scrollHint).toBeVisible();
   // Keyboard focus never lands underneath the sticky question column.
@@ -256,6 +256,43 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
   await expect(firstRowCheckboxes.first()).toBeChecked();
   await firstRowCheckboxes.last().check();
   await expect(firstRowCheckboxes.last()).toBeChecked();
+});
+
+test('matrix columns re-measure when a response stylesheet loads late', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let releaseStylesheet!: () => void;
+  const stylesheetReleased = new Promise<void>((resolve) => { releaseStylesheet = resolve; });
+  await page.route('**/late-matrix.css', async (route) => {
+    await stylesheetReleased;
+    await route.fulfill({ contentType: 'text/css', body: '#multi-custom [data-matrix-header-cell] .mantine-Text-root { font-size: 2.5em !important; }' });
+  });
+  await page.route('**/demo-form-elements/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.uiConfig.withSidebar = false;
+    const matrix = config.components['Form Elements'].response.find((response: { id: string }) => response.id === 'multi-custom');
+    matrix.stylesheetPath = 'late-matrix.css';
+    matrix.answerOptions = Array.from({ length: 10 }, (_, index) => ({ label: `Choice ${index + 1} label`, value: `choice-${index + 1}` }));
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  const headerCells = page.locator('#multi-custom [data-matrix-header-cell]');
+  const headerTextFits = () => headerCells.evaluateAll((cells) => cells.every((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const text = range.getBoundingClientRect();
+    const bounds = cell.getBoundingClientRect();
+    return text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
+  }));
+  const columnWidth = () => headerCells.first().evaluate((cell) => cell.getBoundingClientRect().width);
+  await expect(headerCells).toHaveCount(10);
+  await expect.poll(headerTextFits).toBe(true);
+  const widthBeforeStylesheet = await columnWidth();
+
+  releaseStylesheet();
+  await expect.poll(columnWidth).toBeGreaterThan(widthBeforeStylesheet);
+  await expect.poll(headerTextFits).toBe(true);
 });
 
 test('full-width buttons wrap to fit available rows and center incomplete rows', async ({ page }) => {
