@@ -7,15 +7,18 @@
     <script src="../../revisitUtilities/revisit-communicate.js"></script>
     <script>
       let inkColor;
-      let word;
-      const colors = ["RED", "YELLOW", "GREEN", "BLUE", "BLACK"];
-      const idx = Math.floor(Math.random() * (colors.length - 1));
 
-      // Get data from the config file
-      Revisit.onDataReceive((data) => {
-        word = data.color;
-        inkColor = data.congruence == "neutral" ? word : colors.filter(d => d != word)[idx];
-        
+      // Get the assigned parameters and full factor definitions from the Study Config.
+      Revisit.onDataReceive((data, factorDefinitions) => {
+        const word = data.color;
+        // The bridge can resend trial data when the browser restores this document.
+        if (inkColor === undefined) {
+          const otherColors = factorDefinitions.color.filter(color => color !== word);
+          inkColor = data.congruence === "neutral"
+            ? word
+            : otherColors[Math.floor(Math.random() * otherColors.length)];
+        }
+
         const stimuli = document.querySelector("p#stimuli");
         stimuli.innerHTML = word;
         stimuli.style.color = inkColor;
