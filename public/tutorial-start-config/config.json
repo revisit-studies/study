@@ -1,0 +1,36 @@
+{
+  "$schema": "../../src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "How Study Cards Appear in ReVISit",
+    "version": "development",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-12-15",
+    "description": "A short introduction to how a study config becomes a card on the ReVISit landing page.",
+    "organizations": [
+      "University of Utah",
+      "WPI"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": false,
+    "autoDownloadStudy": false,
+    "withSidebar": false
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "tutorial-start-config/assets/introduction.md",
+      "response": []
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction"
+    ]
+  }
+}
