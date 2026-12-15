@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-11-17",
-    "description": "A demo requiring participants to share an entire monitor during a recorded task.",
+    "description": "A demo requiring participants to share an entire monitor during a recorded task. Learn more about [recording the entire screen](https://revisit.dev/docs/designing-studies/recording/record-screen/#recording-the-entire-screen) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"

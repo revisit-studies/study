@@ -1,6 +1,6 @@
 # Markdown Templating with Factors
 
-This demo shows how [factors](https://revisit.dev/docs/designing-studies/factors/) and [templating](https://revisit.dev/docs/designing-studies/templating/) let one Markdown file serve as the stimulus for every condition of a study.
+This demo shows how [factors](https://revisit.dev/docs/designing-studies/sequences/factors/) and [templating](https://revisit.dev/docs/designing-studies/components/templating/) let one Markdown file serve as the stimulus for every condition of a study.
 
 ## How it works
 
@@ -21,6 +21,6 @@ The next four pages render the same Markdown file, each with a different animal 
 
 ## Learn more
 
-- [Factors](https://revisit.dev/docs/designing-studies/factors/): define conditions and combine them with actions such as `cross`, `zip` and `sample`.
-- [Templating](https://revisit.dev/docs/designing-studies/templating/): use placeholders in component files and configs.
+- [Factors](https://revisit.dev/docs/designing-studies/sequences/factors/): define conditions and combine them with actions such as `cross`, `zip` and `sample`.
+- [Templating](https://revisit.dev/docs/designing-studies/components/templating/): use placeholders in component files and configs.
 - [`cross` and `zip` actions](https://revisit.dev/docs/typedoc/interfaces/FactorCombinationExpression/): reference for combining factors.
