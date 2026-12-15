@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
+import type { Sequence } from '../../store/types';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
-import { conditionIsTriggered, getStoredAnswersForSkipEvaluation } from '../skipConditions';
+import { conditionIsTriggered, getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../skipConditions';
 
 function makeConfig(path?: string) {
   return makeStudyConfig({
@@ -44,4 +45,23 @@ test('an explicitly empty dynamic rule list does not restore template grading du
     trial_0: makeStoredAnswer({ answer: { q: 5 }, correctAnswer: [] }),
   });
   expect(conditionIsTriggered(skipOnIncorrect, answers, makeConfig())).toBe(false);
+});
+
+test('skips to the next occurrence of a repeated component after the triggering step', () => {
+  const sequence: Sequence = {
+    orderPath: 'root',
+    order: 'fixed',
+    skip: [],
+    components: ['intro', {
+      orderPath: 'root-1',
+      order: 'fixed',
+      components: ['gate'],
+      skip: [{
+        name: 'gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'intro',
+      }],
+    }, 'middle', 'intro'],
+  };
+  const answers = getStoredAnswersForSkipEvaluation({ gate_1: makeStoredAnswer({ answer: { q: 'no' } }) });
+
+  expect(getSkipTargetStep(1, sequence, ['intro', 'gate', 'middle', 'intro', 'end'], answers, makeConfig())).toBe(3);
 });

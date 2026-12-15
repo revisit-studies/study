@@ -25,6 +25,8 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const studyId = useStudyId();
   // Resume applies when a participant enters the study, not to in-app navigation such as Next or Previous.
   const resumeChecked = useRef(false);
+  // The dynamic block whose function decides where resume continues, set while it creates or ends an iteration.
+  const resumingBlock = useRef<number | null>(null);
 
   if (startupInteractionBlocked) {
     // Assignment-dependent bounds must wait, but descendants still need safe URL indices.
@@ -84,11 +86,20 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
     if (!isAnalysis && !developmentModeEnabled) {
       const storesAfterSubmission = Object.fromEntries(getActiveGlobalStoreSubmissions(globalStoreGraph)
         .map(({ submission, values }) => [submission.answer.identifier, values]));
-      const resume = getResumePosition(answers, sequence, flatSequence, studyConfig, storesAfterSubmission);
+      // Once the block's function moved past its iterations, the block has ended and resume continues after it.
+      const fromStep = resumingBlock.current !== null && step > resumingBlock.current ? resumingBlock.current + 1 : 0;
+      const resume = getResumePosition(answers, sequence, flatSequence, studyConfig, storesAfterSubmission, fromStep);
       const current = { step, funcIndex: funcIndex === undefined ? undefined : parseStepIndex(funcIndex)! };
-      if (compareTrialPositions(current, resume) < 0) {
+      const currentAnswer = Object.values(answers).find((answer) => answer.trialOrder === `${step}${current.funcIndex === undefined ? '' : `_${current.funcIndex}`}`);
+      // A submitted trial also moves on when an earlier answer change left an unanswered trial before it.
+      if (compareTrialPositions(current, resume) < 0 || (currentAnswer && currentAnswer.endTime > 0)) {
         const resumeFuncIndex = resume.funcIndex === undefined ? '' : `/${encryptIndex(resume.funcIndex)}`;
         return <NavigateWithParams to={`/${studyId}/${encryptIndex(resume.step)}${resumeFuncIndex}`} replace />;
+      }
+      // A dynamic iteration without a task waits for the block's function to create one or end the block.
+      if (current.funcIndex !== undefined && !currentAnswer) {
+        resumingBlock.current = step;
+        return children;
       }
     }
     resumeChecked.current = true;

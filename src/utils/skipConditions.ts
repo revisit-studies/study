@@ -77,17 +77,19 @@ export function getStoredAnswersForSkipEvaluation(answers: Record<string, Stored
   }, {});
 }
 
+/** Resolves a skip target for the step that triggered it; a repeated component resolves to its next occurrence. */
 export function getConditionTargetIndex(
   condition: SkipConditions[number],
   sequence: Sequence,
   flatSequence: string[],
+  triggeringStep: number,
 ) {
   if (condition.to === 'end') {
     const endIndex = flatSequence.indexOf('end');
     return endIndex === -1 ? flatSequence.length : endIndex;
   }
 
-  const targetComponentIndex = flatSequence.indexOf(condition.to);
+  const targetComponentIndex = flatSequence.indexOf(condition.to, triggeringStep + 1);
   if (targetComponentIndex !== -1) {
     return targetComponentIndex;
   }
@@ -167,5 +169,5 @@ export function getSkipTargetStep(
   const triggered = (findBlockForStep(sequence, step) ?? [])
     .flatMap((block) => (block.currentBlock.skip ?? []).map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: step })))
     .find((condition) => conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, store));
-  return triggered ? getConditionTargetIndex(triggered, sequence, flatSequence) : null;
+  return triggered ? getConditionTargetIndex(triggered, sequence, flatSequence, step) : null;
 }

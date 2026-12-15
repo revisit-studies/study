@@ -24,7 +24,7 @@ const studyConfig = makeStudyConfig({
     components: ['intro', { id: 'adaptive', order: 'dynamic', functionPath: 'adaptive.ts' }],
   },
 });
-const sequence: StoreState['sequence'] = {
+const baseSequence: StoreState['sequence'] = {
   orderPath: 'root',
   order: 'fixed',
   skip: [],
@@ -34,6 +34,8 @@ const sequence: StoreState['sequence'] = {
 };
 const renderStudy = vi.fn(() => <div>Study content</div>);
 let answers: StoreState['answers'] = {};
+let flatSequence = ['intro', 'adaptive', 'end'];
+let sequence = baseSequence;
 let config = studyConfig;
 let developmentModeEnabled = false;
 
@@ -42,7 +44,7 @@ vi.mock('../../store/hooks/useStudyConfig', () => ({
 }));
 
 vi.mock('../../store/store', () => ({
-  useFlatSequence: () => ['intro', 'adaptive', 'end'],
+  useFlatSequence: () => flatSequence,
   useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'sequence' | 'modes'>) => unknown) => selector({
     answers,
     sequence,
@@ -74,9 +76,9 @@ function CurrentLocation() {
   return <output>{`${pathname}${search}`}</output>;
 }
 
-function OpenFirstStep() {
+function GoTo({ label, step }: { label: string; step: number }) {
   const navigate = useNavigate();
-  return <button type="button" onClick={() => navigate(`/study/${encryptIndex(0)}`)}>Open first step</button>;
+  return <button type="button" onClick={() => navigate(`/study/${encryptIndex(step)}`)}>{label}</button>;
 }
 
 function LiveStudy({ path }: { path: string }) {
@@ -89,7 +91,8 @@ function LiveStudy({ path }: { path: string }) {
         />
       </Routes>
       <CurrentLocation />
-      <OpenFirstStep />
+      <GoTo label="Open first step" step={0} />
+      <GoTo label="Leave dynamic block" step={2} />
     </MemoryRouter>
   );
 }
@@ -98,9 +101,9 @@ function renderLivePath(path: string) {
   return render(<LiveStudy path={path} />);
 }
 
-function submit(identifier: string, componentName: string, trialOrder: string) {
+function submit(identifier: string, componentName: string, trialOrder: string, endTime = 1) {
   answers[identifier] = makeStoredAnswer({
-    identifier, componentName, trialOrder, endTime: 1,
+    identifier, componentName, trialOrder, endTime,
   });
 }
 
@@ -108,6 +111,8 @@ describe('StudyRouteGuard', () => {
   beforeEach(() => {
     renderStudy.mockClear();
     answers = {};
+    flatSequence = ['intro', 'adaptive', 'end'];
+    sequence = baseSequence;
     config = studyConfig;
     developmentModeEnabled = false;
   });
@@ -209,6 +214,45 @@ describe('StudyRouteGuard', () => {
     expect(screen.getByText('Study content')).toBeTruthy();
   });
 
+  test('moves a submitted trial back to an earlier unanswered trial', async () => {
+    // Previous can change an earlier answer so a trial before a submitted one becomes required.
+    submit('adaptive_1_intro_0', 'intro', '1_0');
+
+    renderLivePath(`${encryptIndex(1)}/${encryptIndex(0)}`);
+
+    expect(await screen.findByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+  });
+
+  describe('after an iteration was resubmitted through Previous', () => {
+    beforeEach(() => {
+      flatSequence = ['intro', 'adaptive', 'outro', 'end'];
+      sequence = { ...baseSequence, components: [...baseSequence.components, 'outro'] };
+      submit('intro_0', 'intro', '0', 1);
+      submit('outro_2', 'intro', '2', 2);
+      submit('adaptive_1_intro_0', 'intro', '1_0', 3);
+    });
+
+    test('continues past submitted trials when the block\'s function ends the block', async () => {
+      renderLivePath(encryptIndex(2));
+      expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(1)}`)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Leave dynamic block' }));
+
+      expect(await screen.findByText(`/study/${encryptIndex(3)}`)).toBeTruthy();
+    });
+
+    test('stops resuming once the block\'s function creates the next task', async () => {
+      const { rerender } = renderLivePath(encryptIndex(2));
+      expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(1)}`)).toBeTruthy();
+      answers.adaptive_1_intro_1 = makeStoredAnswer({ identifier: 'adaptive_1_intro_1', componentName: 'intro', trialOrder: '1_1' });
+      rerender(<LiveStudy path={encryptIndex(2)} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open first step' }));
+
+      expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+    });
+  });
+
   test('resumes global store studies', async () => {
     config = { ...studyConfig, globalVariables: {} };
     submit('intro_0', 'intro', '0');
@@ -229,7 +273,8 @@ describe('StudyRouteGuard', () => {
 
   test('does not redirect in-app navigation back to a submitted trial', () => {
     submit('intro_0', 'intro', '0');
-    renderLivePath(encryptIndex(1));
+    answers.adaptive_1_intro_0 = makeStoredAnswer({ identifier: 'adaptive_1_intro_0', componentName: 'intro', trialOrder: '1_0' });
+    renderLivePath(`${encryptIndex(1)}/${encryptIndex(0)}`);
 
     fireEvent.click(screen.getByRole('button', { name: 'Open first step' }));
 

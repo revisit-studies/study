@@ -166,7 +166,7 @@ export function getSkippedTrialOrders(
       return;
     }
 
-    const targetIndex = getConditionTargetIndex(triggeredCondition, sequence, flatSequence);
+    const targetIndex = getConditionTargetIndex(triggeredCondition, sequence, flatSequence, step);
     if (targetIndex === null || targetIndex <= step + 1) {
       return;
     }

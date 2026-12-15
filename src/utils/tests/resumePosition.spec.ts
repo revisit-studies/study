@@ -43,10 +43,10 @@ const sequence: Sequence = {
 };
 const flatSequence = ['intro', 'gate', 'middle', 'target', 'adaptive', 'outro', 'end'];
 
-function submitted(identifier: string, trialOrder: string, answer: StoredAnswer['answer'] = {}) {
+function submitted(identifier: string, trialOrder: string, answer: StoredAnswer['answer'] = {}, endTime = 1) {
   return {
     [identifier]: makeStoredAnswer({
-      identifier, componentName: identifier.split('_')[0], trialOrder, answer, endTime: 1,
+      identifier, componentName: identifier.split('_')[0], trialOrder, answer, endTime,
     }),
   };
 }
@@ -124,8 +124,76 @@ describe('getResumePosition', () => {
     });
 
     test('moves past the block once a later trial is submitted, ending the study when nothing is left', () => {
-      expect(resume({ ...throughBlock, ...submitted('outro_5', '5') })).toEqual({ step: 6 });
+      expect(resume({ ...throughBlock, ...submitted('outro_5', '5', {}, 2) })).toEqual({ step: 6 });
     });
+
+    test('reopens the block when Previous removed an iteration after a later trial was submitted', () => {
+      const { adaptive_4_middle_1: _removed, ...answers } = throughBlock;
+      expect(resume({
+        ...answers,
+        ...submitted('outro_5', '5', {}, 2),
+        ...submitted('adaptive_4_intro_0', '4_0', {}, 3),
+      })).toEqual({ step: 4, funcIndex: 1 });
+    });
+
+    test('continues after the block from a given step', () => {
+      // The block reopened through Previous, then its function ended it, so resume continues after it.
+      const reopened = { ...throughBlock, ...submitted('outro_5', '5', {}, 2), ...submitted('adaptive_4_middle_1', '4_1', {}, 3) };
+      expect(resume(reopened)).toEqual({ step: 4, funcIndex: 2 });
+      expect(getResumePosition(reopened, sequence, flatSequence, studyConfig, {}, 5)).toEqual({ step: 6 });
+    });
+
+    test('evaluates each iteration with only the answers saved up to it', () => {
+      // A skip rule must not see a later iteration's answer, which did not exist when Next evaluated the earlier one.
+      const dynamicSequence: Sequence = {
+        orderPath: 'root',
+        order: 'fixed',
+        skip: [],
+        components: ['intro', {
+          id: 'adaptive',
+          orderPath: 'root-1',
+          order: 'dynamic',
+          components: [],
+          skip: [
+            {
+              check: 'globalVariable', variable: 'done', comparison: 'equals', value: true, to: 'end',
+            },
+            {
+              name: 'adaptive_1_gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'outro',
+            },
+          ],
+        }, 'outro'],
+      };
+      const answers = {
+        ...submitted('intro_0', '0'),
+        ...submitted('adaptive_1_intro_0', '1_0'),
+        ...submitted('adaptive_1_gate_1', '1_1', { q: 'no' }),
+      };
+
+      expect(getResumePosition(answers, dynamicSequence, ['intro', 'adaptive', 'outro', 'end'], studyConfig, {
+        adaptive_1_intro_0: { done: false },
+        adaptive_1_gate_1: { done: true },
+      })).toEqual({ step: 3 });
+    });
+  });
+
+  test('follows a skip to the next occurrence of a repeated component', () => {
+    const repeatedSequence: Sequence = {
+      orderPath: 'root',
+      order: 'fixed',
+      skip: [],
+      components: ['intro', {
+        orderPath: 'root-1',
+        order: 'fixed',
+        components: ['gate'],
+        skip: [{
+          name: 'gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'intro',
+        }],
+      }, 'intro'],
+    };
+    const answers = { ...submitted('intro_0', '0'), ...submitted('gate_1', '1', { q: 'no' }) };
+
+    expect(getResumePosition(answers, repeatedSequence, ['intro', 'gate', 'intro', 'end'], studyConfig)).toEqual({ step: 2 });
   });
 
   test('ignores answers without a trial order', () => {
