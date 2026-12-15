@@ -67,7 +67,8 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     }
   }
 
-  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>) {
+  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>, studyId?: string) {
+    const studyIdToUse = studyId ?? this.studyId;
     await this.verifyStudyDatabase();
 
     let uploadObject: Blob | Buffer<ArrayBuffer> = new Blob();
@@ -82,7 +83,7 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
 
     const { error } = await this.supabase.storage
       .from('revisit')
-      .upload(`${this.collectionPrefix}${this.studyId}/${prefix}_${type}`, uploadObject, {
+      .upload(`${this.collectionPrefix}${studyIdToUse}/${prefix}_${type}`, uploadObject, {
         upsert: true,
       });
 
@@ -1001,6 +1002,7 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _testingReset(studyId: string) {
+    await this.configRepair;
     // Delete all rows with studyId matching the studyId
     const { error } = await this.supabase
       .from('revisit')

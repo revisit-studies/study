@@ -2,7 +2,6 @@ import { useNavigate, useParams } from 'react-router';
 import {
   useEffect, useMemo, useState,
 } from 'react';
-import { ModuleNamespace } from 'vite/types/hot';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import {
   useFlatSequence, useStoreActions, useStoreDispatch, useStoreSelector,
@@ -15,6 +14,7 @@ import { getComponent } from '../utils/handleComponentInheritance';
 import { getGlobalStoreContextBeforeTrial } from '../store/globalStoreProvenance';
 import { useGlobalStoreSavePending } from '../store/hooks/useGlobalStoreSavePending';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
+import { getStudyModule, useStudyModules } from '../utils/studyModules';
 
 export function useStudyId(): string {
   const { studyId } = useParams();
@@ -40,15 +40,8 @@ export function useCurrentStep() {
   return decrypted;
 }
 
-const modules = import.meta.glob(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: true },
-) as Record<string, ModuleNamespace>;
-
 export function useCurrentComponent(): string {
+  const studyModulesVersion = useStudyModules();
   const savePending = useGlobalStoreSavePending();
   const isAnalysis = useIsAnalysis();
   const { funcIndex } = useParams();
@@ -90,13 +83,13 @@ export function useCurrentComponent(): string {
         return null;
       }
 
-      const reactPath = `../public/${block.functionPath}`;
-      const newFunc = reactPath in modules ? modules[reactPath].default : null;
+      const newFunc = getStudyModule(block.functionPath)?.default as ((params: JumpFunctionParameters<unknown>) => JumpFunctionReturnVal) | undefined;
 
-      return newFunc;
+      return newFunc ?? null;
     }
     return null;
-  }, [currentComponent, currentStep, flatSequence, studyConfig.sequence]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentComponent, currentStep, flatSequence, studyConfig.sequence, studyModulesVersion]);
 
   useEffect(() => {
     if (!startupInteractionBlocked && !savePending && !funcIndex && nextFunc && typeof currentStep === 'number') {
@@ -161,8 +154,11 @@ export function useCurrentComponent(): string {
         }
       }
     }
+  // nextFunc is listed so a dynamic block whose function code arrives after the
+  // first render still generates its component. Its identity only changes when
+  // the block or its code changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startupInteractionBlocked, savePending, globalGraph, currentStep, funcIndex, participantSequence, studyConfig.sequence, savedComponentName, generatedScope, isAnalysis]);
+  }, [startupInteractionBlocked, savePending, globalGraph, currentStep, funcIndex, participantSequence, studyConfig.sequence, savedComponentName, generatedScope, isAnalysis, nextFunc]);
 
   if (typeof currentStep === 'number' && flatSequence[currentStep] === 'end') {
     return 'end';

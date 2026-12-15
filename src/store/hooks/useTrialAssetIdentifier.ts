@@ -6,18 +6,21 @@ import { useStudyConfig } from './useStudyConfig';
 import { useGlobalStoreSavePending } from './useGlobalStoreSavePending';
 
 /** Each recorded entry has its own asset key; accepted provenance retains the reference. */
-export function useTrialAssetIdentifier() {
+export function useTrialAssetIdentifier(studyHasScreenRecording = false) {
   const identifier = useCurrentIdentifier();
   const context = useContext(StudyStoreContext);
-  const enabled = useStudyConfig().globalVariables !== undefined;
+  const { globalVariables } = useStudyConfig();
+  const usesGlobalStore = globalVariables !== undefined;
   const savePending = useGlobalStoreSavePending();
-  if (!enabled) return identifier;
+  if (!usesGlobalStore && !studyHasScreenRecording) return identifier;
   // Recorder and submitter share one visit key, including through acceptance and delayed mounts.
   if (context.trialAssetEntry?.identifier === identifier) return context.trialAssetEntry.key;
   if (savePending) {
     context.trialAssetEntry = undefined;
     return undefined;
   }
-  context.trialAssetEntry = { identifier, key: `${identifier}__global_${uuidv4()}` };
+  // Fresh visit keys keep a reload from overwriting an earlier recording.
+  const mode = usesGlobalStore ? 'global' : 'screen';
+  context.trialAssetEntry = { identifier, key: `${identifier}__${mode}_${uuidv4()}` };
   return context.trialAssetEntry.key;
 }

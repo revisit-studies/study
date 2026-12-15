@@ -1,11 +1,12 @@
 import { ReactNode } from 'react';
 import type { isLightColor } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, renderHook } from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { useParams } from 'react-router';
+import { MantineReactTable, MRT_TableOptions as MrtTableOptions, useMantineReactTable } from 'mantine-react-table';
 import { StudyConfig } from '../../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../../storage/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
@@ -29,10 +30,17 @@ type CapturedTableOptions = {
 
 let capturedTableOptions: CapturedTableOptions | null = null;
 
-vi.mock('mantine-react-table', () => ({
-  MantineReactTable: () => <div>MantineReactTable</div>,
-  useMantineReactTable: (opts: CapturedTableOptions) => { capturedTableOptions = opts; return opts; },
-}));
+// Spy on the real module: TableView renders get a stub table and captured options,
+// while the time-column tests restore the real hook to build actual row models.
+vi.mock('mantine-react-table', { spy: true });
+
+function captureTableOptions() {
+  vi.mocked(MantineReactTable).mockImplementation(() => <div>MantineReactTable</div>);
+  vi.mocked(useMantineReactTable).mockImplementation((opts) => {
+    capturedTableOptions = opts as unknown as CapturedTableOptions;
+    return opts as unknown as ReturnType<typeof useMantineReactTable>;
+  });
+}
 
 vi.mock('react-router', () => ({
   useParams: vi.fn(() => ({ studyId: 'test-study' })),
@@ -118,6 +126,7 @@ const defaultProps = {
 
 beforeEach(() => {
   capturedTableOptions = null;
+  captureTableOptions();
   vi.mocked(useParams).mockReturnValue({ studyId: 'test-study' });
   Object.defineProperty(window.navigator, 'clipboard', {
     value: { writeText: vi.fn() },
@@ -384,14 +393,12 @@ describe('TableView', () => {
     expect(html).toContain('01:30'); // 90 seconds
   });
 
-  test('Duration Cell: NaN date shows "N/A" (youtubeReadableDuration fallback)', () => {
+  test('Duration Cell: missing duration shows "N/A"', () => {
     renderToStaticMarkup(
       <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
     );
     const col = capturedTableOptions!.columns.find((c) => c.header === 'Duration')!;
-    // new Date(NaN) is a Date object; Number.isNaN(DateObject) === false → truthy branch
-    // +new Date(NaN) === NaN → youtubeReadableDuration(NaN) falsy → 'N/A' shown
-    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => new Date(NaN) } }));
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
     expect(html).toContain('N/A');
   });
 
@@ -414,6 +421,83 @@ describe('TableView', () => {
     const d = new Date(2026, 0, 15, 10, 30);
     const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => d } }));
     expect(html).toContain(d.toLocaleDateString([], { hour: '2-digit', minute: '2-digit' }));
+  });
+
+  test('Start Time Cell: missing start time shows "None"', () => {
+    renderToStaticMarkup(
+      <TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />,
+    );
+    const col = capturedTableOptions!.columns.find((c) => c.header === 'Start Time')!;
+    const html = renderToStaticMarkup(col.Cell({ cell: { getValue: () => undefined } }));
+    expect(html).toContain('None');
+  });
+
+  // ── Time columns in a real table ───────────────────────────────────────────
+
+  describe('time columns with the real table', () => {
+    const NOV_1 = new Date(2026, 10, 1, 12).getTime();
+    const NOV_20 = new Date(2026, 10, 20, 12).getTime();
+    const DEC_3 = new Date(2026, 11, 3, 12).getTime();
+    const timed = (participantId: string, ...times: [number, number][]) => makeParticipant({
+      participantId,
+      answers: Object.fromEntries(times.map(([startTime, endTime], i) => [
+        `task_${i}`, makeStoredAnswer({ startTime, endTime }),
+      ])),
+    });
+    // A mix of valid, missing, and zero/unset times, deliberately out of order.
+    const participants = [
+      timed('dec', [DEC_3, DEC_3 + 5_000]),
+      timed('empty'),
+      timed('nov1', [NOV_1 + 1_000, NOV_1 + 4_000], [NOV_1, NOV_1 + 2_000]),
+      timed('zero', [0, -1], [0, 0]),
+      timed('nov20', [NOV_20, NOV_20 + 60_000]),
+      timed('startedOnly', [NOV_20 + 1, -1]),
+    ];
+
+    function rowIds(
+      initialState: MrtTableOptions<ParticipantDataWithStatus>['initialState'],
+      data: ParticipantDataWithStatus[] = participants,
+    ) {
+      renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={data} />);
+      const columns = capturedTableOptions!.columns as unknown as MrtTableOptions<ParticipantDataWithStatus>['columns'];
+      vi.mocked(useMantineReactTable).mockRestore(); // use the real hook for the row model
+      const { result } = renderHook(() => useMantineReactTable({
+        columns,
+        data,
+        getRowId: (row) => row.participantId,
+        initialState,
+      }));
+      return result.current.getRowModel().rows.map((row) => row.id);
+    }
+
+    test.each([false, true])('Start Time sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc }] });
+      const valid = ['nov1', 'nov20', 'startedOnly', 'dec'];
+      expect(ids.slice(0, 4)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(4).sort()).toEqual(['empty', 'zero']);
+    });
+
+    test.each([false, true])('Duration sorts with missing values last (desc: %s)', (desc) => {
+      const ids = rowIds({ sorting: [{ id: 'Duration', desc }] });
+      const valid = ['nov1', 'dec', 'nov20'];
+      expect(ids.slice(0, 3)).toEqual(desc ? [...valid].reverse() : valid);
+      expect(ids.slice(3).sort()).toEqual(['empty', 'startedOnly', 'zero']);
+    });
+
+    test.each([false, true])('equal Start Times fall through to the secondary sort (Duration desc: %s)', (desc) => {
+      const tied = [
+        timed('short', [NOV_1, NOV_1 + 1_000]),
+        timed('long', [NOV_1, NOV_1 + 9_000]),
+        timed('later', [NOV_20, NOV_20 + 5_000]),
+      ];
+      const ids = rowIds({ sorting: [{ id: 'Start Time', desc: false }, { id: 'Duration', desc }] }, tied);
+      expect(ids).toEqual(desc ? ['long', 'short', 'later'] : ['short', 'long', 'later']);
+    });
+
+    test('Start Time column filter matches month text', () => {
+      const ids = rowIds({ columnFilters: [{ id: 'Start Time', value: 'Nov' }] });
+      expect(ids.sort()).toEqual(['nov1', 'nov20', 'startedOnly']);
+    });
   });
 
   // ── Correct Answers column ─────────────────────────────────────────────────

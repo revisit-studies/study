@@ -60,6 +60,27 @@ else
   rmdir "$destination_path" 2>/dev/null || true
 fi
 
+# The PR-close workflow normally deletes a preview, but that run can fail or be
+# skipped, and every later deploy then republishes the stale ~100 MB copy. When
+# enabled, remove previews whose pull request is confirmed closed or merged.
+# Previews whose state cannot be read are kept.
+if [[ "${PAGES_PRUNE_CLOSED_PREVIEWS:-}" == "1" ]]; then
+  for preview_path in "$pages_checkout"/PR[0-9]*/; do
+    preview="$(basename "$preview_path")"
+    if [[ ! -d "$preview_path" || ! "$preview" =~ ^PR[0-9]+$ || "$preview" == "$destination_dir" ]]; then
+      continue
+    fi
+    if ! state="$(gh pr view "${preview#PR}" --repo "${GITHUB_REPOSITORY:?}" --json state --jq .state)"; then
+      echo "Keeping $preview: could not read its pull request state." >&2
+      continue
+    fi
+    if [[ "$state" == "CLOSED" || "$state" == "MERGED" ]]; then
+      echo "Removing $preview: its pull request state is $state."
+      rm -rf "$preview_path"
+    fi
+  done
+fi
+
 touch "$pages_checkout/.nojekyll"
 
 git -C "$pages_checkout" add --all

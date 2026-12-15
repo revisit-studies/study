@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Flex, Menu, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -9,11 +9,12 @@ import {
 import type { CSSProperties } from 'react';
 import debounce from 'lodash.debounce';
 import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-react';
-import { useStartupInteractionBlocked } from './StartupContext';
+import { useStartupInteractionBlocked, useStartupPreview } from './StartupContext';
+import { StaticStudyPreview, type StartupPreview } from './StaticStudyPreview';
 import { GlobalStoreHistory } from './interface/GlobalStoreHistory';
 import { AppAside } from './interface/AppAside';
 import { AppHeader } from './interface/AppHeader';
-import { AppNavBar } from './interface/AppNavBar';
+import { AppNavBar, SidebarFrame } from './interface/AppNavBar';
 import { TrialProvenanceBoundary } from '../store/hooks/useTrialProvenance';
 import { HelpModal } from './interface/HelpModal';
 import { AlertModal } from './interface/AlertModal';
@@ -21,29 +22,43 @@ import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal
 import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
+import { useRecordingStateEvents } from '../store/hooks/useRecordingStateEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
-import { AnalysisFooter } from './interface/AnalysisFooter';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
-import { useCurrentComponent } from '../routes/utils';
+import { useCurrentComponent, useCurrentIdentifier, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
+import { RecordingControls } from './interface/RecordingControls';
+import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
+import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
 import { ScreenRecordingRejection } from './interface/ScreenRecordingRejection';
 import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
 import { handleBeforeUnload, shouldConfirmTabClose } from '../utils/closeTabConfirmation';
 import { useStorageEngine } from '../storage/storageEngineHooks';
-import {
-  buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
-} from '../utils/pdfExport';
+import { DeferredModuleLoadError, loadPdfExport } from '../utils/deferredModules';
+import { DeferredBoundary } from './DeferredBoundary';
+import { LazyAnalysisFooter } from './deferredComponents';
 import { hideNotification, showNotification } from '../utils/notifications';
 import { PdfExportMenuItem } from './interface/PdfExportMenuItem';
 import { getStudyLogoUrl } from '../utils/studyLogo';
 
 const STUDY_BROWSER_WIDTH = 360;
 
-export function StepRenderer() {
+/** The trial is unmounted while recording is blocked, so keep its session guards running here. */
+function RecordingBlockGuards() {
+  useParticipantSessionGuards();
+  return null;
+}
+
+export function StepRenderer({
+  startupPreview,
+}: {
+  /** The static first step to show while startup finishes, and where to report that it is on screen. */
+  startupPreview?: { preview: StartupPreview; onReady: (ready: boolean) => void };
+} = {}) {
   const windowEvents = useRef<EventType[]>([]) as WindowEventsRef;
   const dispatch = useStoreDispatch();
   const { toggleStudyBrowser, setAlertModal } = useStoreActions();
@@ -54,8 +69,16 @@ export function StepRenderer() {
   const studyConfig = useStudyConfig();
   const studyColorMode = useComputedColorScheme('light');
   const currentComponent = useCurrentComponent();
+  const { allowed: startupPreviewAllowed } = useStartupPreview();
+  const currentStep = useCurrentStep();
+  // The preview stands in for the first step only, and only once it is known to be this participant's.
+  const startupPreviewStep = startupInteractionBlocked && currentStep === 0 ? startupPreview : undefined;
+  const shownStartupPreview = startupPreviewAllowed ? startupPreviewStep?.preview : undefined;
 
-  const componentConfig = useMemo(() => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || {}, studyConfig), [currentComponent, studyConfig]);
+  const componentConfig = useMemo(
+    () => studyComponentToIndividualComponent(studyConfig.components[currentComponent] || shownStartupPreview?.component || {}, studyConfig),
+    [currentComponent, shownStartupPreview, studyConfig],
+  );
 
   const windowEventDebounceTime = useMemo(() => componentConfig.windowEventDebounceTime ?? studyConfig.uiConfig.windowEventDebounceTime ?? 100, [componentConfig, studyConfig]);
 
@@ -70,8 +93,23 @@ export function StepRenderer() {
 
   const screenRecording = useRecording();
   const replay = useReplay();
+  const identifier = useCurrentIdentifier();
+
+  useRecordingStateEvents(windowEvents, identifier, {
+    hasRecording: screenRecording.currentComponentHasScreenRecording
+      || screenRecording.currentComponentHasWebcamRecording
+      || screenRecording.currentComponentHasAudioRecording,
+    hasAudioRecording: screenRecording.currentComponentHasAudioRecording,
+    isRecordingPaused: screenRecording.isRecordingPaused,
+    allowPauseRecording: screenRecording.allowPauseRecording,
+    isMuted: screenRecording.isMuted,
+    clickToRecord: screenRecording.clickToRecord,
+  }, !isAnalysis && !startupInteractionBlocked);
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
+  const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
+  const { isScreenShareBlocked } = screenRecording;
+  const { isMicrophoneBlocked } = screenRecording;
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -262,30 +300,36 @@ export function StepRenderer() {
       return;
     }
 
-    const unsupportedReason = getPdfExportUnsupportedReason(exportRoot);
-    if (unsupportedReason) {
-      showNotification({
-        title: 'PDF export unavailable',
-        message: unsupportedReason,
-        color: 'red',
-      });
-      return;
-    }
-
+    // Lock the page before loading the export code, so the participant cannot change pages
+    // (or start a second export) while it downloads.
     exportInProgressRef.current = true;
     setIsExportingPdf(true);
-    const notificationId = showNotification({
-      title: 'Preparing PDF',
-      message: 'Your download will begin when the PDF is ready.',
-      animated: false,
-      autoClose: false,
-    });
     const wasInert = exportRoot.inert === true;
     const previousAriaBusy = exportRoot.getAttribute('aria-busy');
     exportRoot.inert = true;
     exportRoot.setAttribute('aria-busy', 'true');
+    let notificationId: string | undefined;
 
     try {
+      const {
+        buildPdfFilename, getPdfExportUnsupportedReason, saveElementAsPdf, waitForNextPaint,
+      } = await loadPdfExport();
+      const unsupportedReason = getPdfExportUnsupportedReason(exportRoot);
+      if (unsupportedReason) {
+        showNotification({
+          title: 'PDF export unavailable',
+          message: unsupportedReason,
+          color: 'red',
+        });
+        return;
+      }
+
+      notificationId = showNotification({
+        title: 'Preparing PDF',
+        message: 'Your download will begin when the PDF is ready.',
+        animated: false,
+        autoClose: false,
+      });
       await waitForNextPaint();
       await saveElementAsPdf(exportRoot, buildPdfFilename(currentComponent));
       hideNotification(notificationId);
@@ -296,10 +340,12 @@ export function StepRenderer() {
       });
     } catch (error) {
       console.error('Failed to export study page as PDF', error);
-      hideNotification(notificationId);
+      if (notificationId) hideNotification(notificationId);
       showNotification({
         title: 'PDF export failed',
-        message: 'The current study page could not be exported. Please try again.',
+        message: error instanceof DeferredModuleLoadError
+          ? 'PDF export could not be downloaded. Reload the page and try again.'
+          : 'The current study page could not be exported. Please try again.',
         color: 'red',
       });
     } finally {
@@ -329,6 +375,13 @@ export function StepRenderer() {
     };
   }, [shouldConfirmClose]);
 
+  const sidebarLayout = {
+    width: sidebarWidth,
+    top: showTitleBar ? 70 : 0,
+    bottom: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0,
+    sidebarOpen: sidebarOpen && !isMicrophoneBlocked,
+  };
+
   return (
     <WindowEventsContext.Provider value={windowEvents}>
       <RecordingContext.Provider value={screenRecording}>
@@ -349,31 +402,39 @@ export function StepRenderer() {
             />
             )}
             {!showTitleBar && (
-              <Menu position="bottom-end" withinPortal>
-                <Menu.Target>
-                  <ActionIcon
-                    data-html2canvas-ignore
-                    aria-label="Study actions"
-                    size="lg"
-                    variant="subtle"
-                    color="gray"
-                    style={{
-                      position: 'fixed', right: 10, top: 10, zIndex: 100,
-                    }}
-                  >
-                    <IconDotsVertical />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <PdfExportMenuItem
-                    isExportingPdf={isExportingPdf}
-                    onExportPdf={exportCurrentComponent}
-                  />
-                </Menu.Dropdown>
-              </Menu>
+              <Group
+                gap="xs"
+                wrap="nowrap"
+                style={{
+                  position: 'fixed', right: 10, top: 10, zIndex: 100,
+                }}
+              >
+                <RecordingControls />
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <ActionIcon
+                      data-html2canvas-ignore
+                      aria-label="Study actions"
+                      size="lg"
+                      variant="subtle"
+                      color="gray"
+                    >
+                      <IconDotsVertical />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <PdfExportMenuItem
+                      isExportingPdf={isExportingPdf}
+                      onExportPdf={exportCurrentComponent}
+                    />
+                  </Menu.Dropdown>
+                </Menu>
+              </Group>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected && <ScreenRecordingRejection />}
+            {isScreenRecordingUserRejected
+              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
+              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -415,22 +476,18 @@ export function StepRenderer() {
                 </div>
               </header>
               <TrialProvenanceBoundary>
-                {!startupInteractionBlocked && (
-                <AppNavBar
-                  width={sidebarWidth}
-                  top={showTitleBar ? 70 : 0}
-                  bottom={isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0}
-                  sidebarOpen={sidebarOpen}
-                />
-                )}
+                {/* Hold the sidebar's place during startup, until the live sidebar renders. */}
+                {startupInteractionBlocked && <SidebarFrame {...sidebarLayout} />}
+                {!startupInteractionBlocked && !isScreenShareBlocked && <AppNavBar {...sidebarLayout} />}
                 {/* 10px is the gap between the sidebar and the main content */}
                 <AppShell.Main
                   className="main"
+                  data-sidebar-open={sidebarLayout.sidebarOpen}
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
                   }}
-                  w={sidebarOpen ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
+                  w={sidebarOpen && !isMicrophoneBlocked ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
                 >
                   {!showTitleBar && !showStudyBrowser && developmentModeEnabled && (
                   <Button
@@ -453,15 +510,61 @@ export function StepRenderer() {
                       minWidth: 0,
                     }}
                   >
+                    {startupPreviewStep && (
+                      <StaticStudyPreview
+                        preview={startupPreviewStep.preview}
+                        uiConfig={studyConfig.uiConfig}
+                        visible={!!shownStartupPreview}
+                        onReady={startupPreviewStep.onReady}
+                      />
+                    )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && <Outlet />}
+                    {!startupInteractionBlocked && !isScreenShareBlocked && (
+                      // Keep the live trial and its response history mounted during microphone recovery.
+                      <div hidden={isMicrophoneBlocked} style={{ display: isMicrophoneBlocked ? 'none' : 'contents' }}>
+                        <Outlet />
+                      </div>
+                    )}
+                    {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
+                      <div>
+                        <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
+                        {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
+                        {screenRecording.entireScreenConfirmationPending ? (
+                          <>
+                            <ScreenSharePreview />
+                            <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
+                          </>
+                        ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
+                        <div role="alert">
+                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
+                        </div>
+                      </div>
+                    )}
+                    {!startupInteractionBlocked && isMicrophoneBlocked && (
+                      <div>
+                        <p>Your microphone is needed to continue this task.</p>
+                        <Button onClick={screenRecording.retryAudioRecording} loading={screenRecording.isAudioRequestPending}>Try again</Button>
+                        <div role="alert">
+                          <Text c={screenRecording.isAudioRequestPending ? undefined : 'red'} my="md">
+                            {screenRecording.isAudioRequestPending ? 'Checking your microphone…' : screenRecording.audioRecordingError}
+                          </Text>
+                        </div>
+                      </div>
+                    )}
+                    {!startupInteractionBlocked && isScreenShareBlocked && <RecordingBlockGuards />}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>
             </Flex>
             {asideOpen && <AppAside />}
             {!startupInteractionBlocked && isAnalysis && (
-            <AnalysisFooter setHasAudio={setHasAudio} key={currentComponent} />
+            <DeferredBoundary
+              key={currentComponent}
+              fallback={<AppShell.Footer zIndex={101}><Center p="md"><Loader aria-label="Loading" /></Center></AppShell.Footer>}
+            >
+              <LazyAnalysisFooter setHasAudio={setHasAudio} />
+            </DeferredBoundary>
             )}
           </AppShell>
         </ReplayContext.Provider>

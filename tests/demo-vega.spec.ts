@@ -200,3 +200,43 @@ test('Vega Previous restores and keeps chart selections and confidence edits', a
   await expect(selected).toHaveText('E');
   await expect(confidence).toHaveAttribute('aria-valuenow', '100');
 });
+
+test('offers a reload when the Vega stimulus code fails to download', async ({ page }) => {
+  const vegaControllerModule = /\/VegaController[.-][^/]*$/;
+  await page.route(vegaControllerModule, (route) => route.abort('failed'));
+
+  await page.goto('/demo-vega');
+  await expect(page.getByRole('heading', { name: 'Vega Stimuli Demo' })).toBeVisible();
+  await nextClick(page);
+
+  const alert = page.getByRole('alert').filter({ has: page.getByRole('heading', { name: 'ReVISit could not load' }) });
+  await expect(alert).toBeVisible();
+
+  await page.unroute(vegaControllerModule);
+  await alert.getByRole('button', { name: 'Reload' }).click();
+
+  await expect(page.getByText('Click on the bar with the highest value.')).toBeVisible();
+  await expect(page.locator('main .vega-embed:visible canvas.marks').first()).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test('keeps Next disabled while the Vega stimulus code downloads', async ({ page }) => {
+  let releaseVegaController: () => void = () => {};
+  const vegaControllerReleased = new Promise<void>((resolve) => { releaseVegaController = resolve; });
+  await page.route(/\/VegaController[.-][^/]*$/, async (route) => {
+    await vegaControllerReleased;
+    await route.continue();
+  });
+
+  await page.goto('/demo-vega');
+  await expect(page.getByRole('heading', { name: 'Vega Stimuli Demo' })).toBeVisible();
+  await nextClick(page);
+
+  const nextButton = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(page.getByRole('main').getByLabel('Loading')).toBeVisible();
+  await expect(nextButton).toBeDisabled();
+
+  releaseVegaController();
+  await expect(page.locator('main .vega-embed:visible canvas.marks').first()).toBeVisible();
+  await expect(nextButton).toBeEnabled();
+});

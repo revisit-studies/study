@@ -122,7 +122,7 @@ test('Test ranking response(sublist, categorical, pairwise) and validation', asy
 
   // Sublist ranking
   // rank all options then re-order George Mason above Ball State
-  await expect(page.getByText('Rank the following options.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options.')).toBeVisible();
   const sublistDropZone = await getSublistSelectedDropZone(page);
   const availableZone = await getAvailableItemsZone(page);
   await dragWithMouse(
@@ -170,7 +170,7 @@ test('Test ranking response(sublist, categorical, pairwise) and validation', asy
 
   // Sublist ranking top-3
   // put 3 items, then verify adding one more is blocked
-  await expect(page.getByText('Rank the following options, selecting the top 3 options.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options, selecting the top 3 options.')).toBeVisible();
   const sublistTop3DropZone = await getSublistSelectedDropZone(page);
   const availableZoneTop3 = await getAvailableItemsZone(page);
   await dragWithMouse(
@@ -223,7 +223,7 @@ test('Test ranking response(sublist, categorical, pairwise) and validation', asy
 
   // Categorical ranking
   // Put 2 in high, 2 in medium, 1 in low, then move one from medium to high
-  await expect(page.getByText('Rank the following options.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options.')).toBeVisible();
   await dragAvailableOptionToZone(page, 'Ball State University', 'HIGH');
   await dragAvailableOptionToZone(page, 'University of Rochester', 'HIGH');
   await dragAvailableOptionToZone(page, 'George Mason University', 'MEDIUM');
@@ -243,7 +243,7 @@ test('Test ranking response(sublist, categorical, pairwise) and validation', asy
 
   // Categorical ranking top-2
   // Put 2 in high, then attempt a 3rd in medium to trigger limit
-  await expect(page.getByText('Rank the following options. Select the top 2 options.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options. Select the top 2 options.')).toBeVisible();
   await dragAvailableOptionToZone(page, 'Ball State University', 'HIGH');
   await dragAvailableOptionToZone(page, 'University of Rochester', 'HIGH');
   await dragAvailableOptionToZone(page, 'George Mason University', 'MEDIUM');
@@ -267,14 +267,14 @@ test('Test ranking response(sublist, categorical, pairwise) and validation', asy
 
   // Pairwise ranking
   // duplicate pair check, then valid non-duplicate pair and clear validation
-  await expect(page.getByText('Rank the following options by pairing them up.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options by pairing them up.')).toBeVisible();
   const nextButton = page.getByRole('button', { name: 'Next', exact: true });
   await dragFromAvailableInPairwise(page, 'Ball State University', 'HIGH', 0);
   await settleAfterDrag(page);
   // An incomplete pair (HIGH filled, LOW empty) should not allow progression
   await nextButton.click();
   await expect(page.getByText('Please complete at least one pair to continue.')).toBeVisible();
-  await expect(page.getByText('Rank the following options by pairing them up.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rank the following options by pairing them up.')).toBeVisible();
   // Revealing errors smooth-scrolls to the unresolved question; wait for the
   // scroll to settle so the next drag's coordinates are stable.
   await page.waitForTimeout(600);

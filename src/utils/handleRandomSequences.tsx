@@ -110,6 +110,10 @@ function getBetweenSubjectsAssignments(config: StudyConfig): BetweenSubjectsAssi
   return combineBetweenSubjectsAssignments(factorLevels);
 }
 
+export function getBetweenSubjectsParameterSets(config: StudyConfig): Record<string, unknown>[] {
+  return getBetweenSubjectsAssignments(config).map(getBetweenSubjectsRuntimeParameters);
+}
+
 function getComponentParameters(
   componentName: string,
   config: StudyConfig,
@@ -134,6 +138,12 @@ function componentMatchesBetweenSubjectsAssignment(
   return Object.entries(matchParameters).every(([factorName, factorLevel]) => (
     parameters?.[factorName] === undefined || isEqual(parameters[factorName], factorLevel)
   ));
+}
+
+/** Whether every between-subjects assignment keeps this component in its sequence. */
+export function isComponentInAllBetweenSubjectsAssignments(componentName: string, config: StudyConfig): boolean {
+  return getBetweenSubjectsAssignments(config)
+    .every((assignment) => componentMatchesBetweenSubjectsAssignment(componentName, config, assignment));
 }
 
 function parametersMatchBetweenSubjectsAssignment(

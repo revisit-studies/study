@@ -1,4 +1,7 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/parser/types.ts", "src/**/*.d.ts"]
+  "include": [
+    "src/parser/types.ts",
+    "src/**/*.d.ts"
+  ]
 }

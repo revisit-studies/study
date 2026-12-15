@@ -36,6 +36,7 @@ export function ConfigView({
   const [modalCompareConfigOpened, setModalCompareConfigOpened] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [downloadingConfigs, setDownloadingConfigs] = useState(false);
 
   useEffect(() => {
     if (currentConfigStatus === 'idle' || currentConfigStatus === 'pending') return undefined;
@@ -99,11 +100,16 @@ export function ConfigView({
       return;
     }
 
-    await downloadConfigFilesZip({
-      studyId,
-      configs,
-      hashes: selectedConfigHashes,
-    });
+    setDownloadingConfigs(true);
+    try {
+      await downloadConfigFilesZip({
+        studyId,
+        configs,
+        hashes: selectedConfigHashes,
+      });
+    } finally {
+      setDownloadingConfigs(false);
+    }
   }, [configs, checked, studyId]);
 
   const handleCompareConfigs = useCallback(() => {
@@ -235,7 +241,7 @@ export function ConfigView({
         <Flex>
           {selectedConfigHashes.length > 0 && (
             <Group>
-              <Button onClick={handleDownloadConfigs}>
+              <Button onClick={handleDownloadConfigs} loading={downloadingConfigs}>
                 {`${downloadConfigLabel} (${selectedConfigHashes.length})`}
               </Button>
               {selectedConfigHashes.length === 2 && (

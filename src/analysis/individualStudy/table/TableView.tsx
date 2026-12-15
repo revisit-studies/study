@@ -16,7 +16,6 @@ import {
 import { StudyConfig } from '../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../storage/types';
 import { ParticipantStatus, getParticipantDataStatus } from '../../../storage/participantStatus';
-import { StoredAnswer } from '../../../store/types';
 import { ParticipantRejectModal } from '../ParticipantRejectModal';
 import { participantName } from '../../../utils/participantName';
 import { AllTasksTimeline } from '../replay/AllTasksTimeline';
@@ -28,11 +27,12 @@ import { MetaCell } from './MetaCell';
 import { componentAnswersAreCorrect } from '../../../utils/componentCorrectness';
 import { hasResponseScorer } from '../../../utils/correctAnswer';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
-import { DISTINCT_COLOR_PALETTE } from '../../../utils/colors';
+import { DISTINCT_COLOR_PALETTE, participantColors, participantForeground } from '../../../utils/colors';
 import { ParticipantTimeoutModal } from '../ParticipantTimeoutModal';
+import { getParticipantDuration, getParticipantStartTime, timeColumnSorting } from './participantTimes';
 
-function formatDate(date: Date): JSX.Element {
-  if (date.valueOf() === 0 || Number.isNaN(date.valueOf())) {
+function formatDate(date: Date | undefined): JSX.Element {
+  if (!date || date.valueOf() === 0 || Number.isNaN(date.valueOf())) {
     return <Text size="sm" c="dimmed">None</Text>;
   }
 
@@ -108,19 +108,19 @@ export function TableView({
           return (
             cellValue.rejected ? (
               <Stack align="center" justify="center" gap={4} w="100%">
-                <Tooltip label="Rejected"><IconX size={30} color="var(--mantine-color-red-text)" style={{ marginBottom: -3 }} /></Tooltip>
+                <Tooltip label="Rejected"><IconX size={30} color={participantForeground('rejected')} style={{ marginBottom: -3 }} /></Tooltip>
                 <Text size="xs" c="dimmed" ta="center">{cellValue.rejected.reason}</Text>
               </Stack>
             )
               : (cellValue.status === 'timedOut' || isLate) ? (
                 <Stack align="center" justify="center" gap={2} w="100%">
                   <Tooltip label={isLate ? 'Completed late after timing out' : 'Timed out'}>
-                    <Text size="xs" fw={700} c="orange">{isLate ? 'Late' : 'Timed out'}</Text>
+                    <Text size="xs" fw={700} c={participantColors[cellValue.status]}>{isLate ? 'Late' : 'Timed out'}</Text>
                   </Tooltip>
                 </Stack>
               ) : cellValue.status === 'completed' ? (
                 <Group align="center" justify="center" w="100%">
-                  <Tooltip label="Completed"><IconCheck size={30} color="var(--mantine-color-teal-text)" style={{ marginBottom: -3 }} /></Tooltip>
+                  <Tooltip label="Completed"><IconCheck size={30} color={participantForeground('completed')} style={{ marginBottom: -3 }} /></Tooltip>
                 </Group>
               )
                 : (
@@ -129,7 +129,7 @@ export function TableView({
                       <RingProgress
                         size={30}
                         thickness={4}
-                        sections={[{ value: cellValue.percent * 100, color: 'blue' }]}
+                        sections={[{ value: cellValue.percent * 100, color: participantForeground('inProgress') }]}
                       />
                     </Tooltip>
                   </Group>
@@ -210,10 +210,11 @@ export function TableView({
         },
       ] : []),
       {
-        accessorFn: (row: ParticipantDataWithStatus) => new Date(Math.max(...Object.values<StoredAnswer>(row.answers).filter((data) => data.endTime > 0).map((s) => s.endTime)) - Math.min(...Object.values<StoredAnswer>(row.answers).filter((data) => data.startTime > 0).map((s) => s.startTime))),
+        accessorFn: (row: ParticipantDataWithStatus) => getParticipantDuration(row.answers),
         header: 'Duration',
         size: 120,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date> }) => (
+        ...timeColumnSorting,
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date | undefined> }) => (
           <Badge
             variant="light"
             size="md"
@@ -221,16 +222,17 @@ export function TableView({
             leftSection={<IconHourglassEmpty width={18} height={18} style={{ paddingTop: 1 }} />}
             pb={1}
           >
-            {youtubeReadableDuration(+cell.getValue()) || 'N/A'}
+            {youtubeReadableDuration(Number(cell.getValue())) || 'N/A'}
           </Badge>
         ),
 
       },
       {
-        accessorFn: (row: ParticipantDataWithStatus) => new Date(Math.min(...Object.values<StoredAnswer>(row.answers).filter((data) => data.startTime > 0).map((s) => s.startTime))),
+        accessorFn: (row: ParticipantDataWithStatus) => getParticipantStartTime(row.answers),
         header: 'Start Time',
         size: 150,
-        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date> }) => (formatDate(cell.getValue() as Date)),
+        ...timeColumnSorting,
+        Cell: ({ cell }: { cell: MrtCell<ParticipantDataWithStatus, Date | undefined> }) => formatDate(cell.getValue()),
       },
       {
         accessorFn: (row: ParticipantDataWithStatus) => Object.values(row.answers)

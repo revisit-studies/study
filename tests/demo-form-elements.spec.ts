@@ -1,6 +1,7 @@
 /* eslint-disable no-await-in-loop */
 import { test, expect, Page } from '@playwright/test';
 import {
+  advanceStudyStep,
   moveRankingItem,
   nextClick,
   readParticipantRecording,
@@ -89,7 +90,7 @@ test('Test questionnaire component with responses and randomizing questions and 
   });
 
   await page.goto('/');
-  await page.getByLabel('Demo Studies').locator('div').filter({ hasText: 'Form Elements Demo' })
+  await page.getByLabel('Snippets').locator('.mantine-Card-root').filter({ hasText: 'Form Elements Demo' })
     .getByText('Go to Study')
     .click();
 
@@ -192,6 +193,14 @@ test('Test questionnaire component with responses and randomizing questions and 
   // Go to the next page
   await nextClick(page);
 
+  // Selecting an option submits the auto-advance component and opens Conditional Responses.
+  await expect(page.getByText('Button Auto-Advance', { exact: true })).toBeVisible();
+  await advanceStudyStep(
+    page,
+    async () => page.getByRole('radio', { name: 'A', exact: true }).click(),
+    page.getByText('Conditional Responses', { exact: true }),
+  );
+
   // Conditional responses validate only while visible and clear when hidden.
   const universityName = page.getByLabel('Name of University');
   const graduationYear = page.getByLabel(/Graduation year$/);
@@ -259,7 +268,7 @@ test('Test questionnaire component with responses and randomizing questions and 
   await page.getByRole('radio', { name: 'No', exact: true }).check();
   await nextClick(page);
   await expect.poll(async () => (
-    await readParticipantRecording(page, 'demo-form-elements', 'Conditional Responses_2')
+    await readParticipantRecording(page, 'demo-form-elements', 'Conditional Responses_3')
   )?.answer).toEqual({ conditionalTitle: '', attendedUniversity: 'no' });
 
   // Go to the next page
@@ -306,7 +315,7 @@ test('Test questionnaire component with responses and randomizing questions and 
   await nextClick(page);
 
   // Default Values should be fully answerable via defaults
-  await expect(page.getByText('Default Values Demo')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Default Values Demo')).toBeVisible();
   await expect(page.getByLabel('Date default')).toHaveValue('06/24/2026');
   await expect(page.locator('#default-month [data-dates-input]')).toHaveText('06/2026');
   await expect(page.locator('#default-year [data-dates-input]')).toHaveText('2026');
@@ -316,12 +325,12 @@ test('Test questionnaire component with responses and randomizing questions and 
   await nextClick(page);
 
   // Custom Response page
-  await expect(page.getByText('Custom Response')).toBeVisible();
+  await expect(page.getByText('Custom Response', { exact: true })).toBeVisible();
   const customResponseNextButton = page.getByRole('button', { name: 'Next', exact: true });
   const checkCustomResponseButton = page.getByRole('button', { name: 'Check Answer', exact: true });
-  await expect(page.getByText('Pick a chart type and set your confidence.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Pick a chart type and set your confidence.')).toBeVisible();
   const scoreNumberInput = page.getByPlaceholder('Enter a number from 0 to 10');
-  await expect(page.getByText('How close can you get to 10? Enter a whole number. Try 5.5 for a custom validation error, 5 for 50% credit, then 10 for full credit.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('How close can you get to 10? Enter a whole number. Try 5.5 for a custom validation error, 5 for 50% credit, then 10 for full credit.')).toBeVisible();
   await expect(customResponseNextButton).toBeDisabled();
   await page.getByRole('button', { name: 'Bar', exact: true }).click();
   await checkCustomResponseButton.click();
@@ -463,9 +472,18 @@ test('Test questionnaire component with responses and randomizing questions and 
   await page.keyboard.press('Escape');
   await moveRankingItem(page, 'A', 'available', 'selected');
   await moveRankingItem(page, 'C', 'available', 'selected');
+  await page.getByRole('radio', { name: 'Mean', exact: true }).check();
   const checkAnswer = page.getByRole('button', { name: 'Check Answer', exact: true });
   await checkAnswer.click();
-  await expect(page.getByRole('alert')).toHaveCount(5);
+  const answerFeedbackAlerts = page.getByRole('alert');
+  await expect(answerFeedbackAlerts).toHaveCount(7);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Those selections do not form an accepted pair.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Not all of the options are correct or you missed some.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Some rows are missing a correct trait or include a trait that does not apply.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Those colors do not form an accepted pair.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Both the selected letters and their order matter.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'The mean changes when an extreme value is added.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Try an estimate closer to 60.' })).toHaveCount(1);
 
   await page.getByRole('checkbox', { name: 'A', exact: true }).uncheck();
   await page.getByRole('checkbox', { name: 'C', exact: true }).uncheck();
@@ -490,8 +508,29 @@ test('Test questionnaire component with responses and randomizing questions and 
   await expect(yellow).toBeHidden();
   await moveRankingItem(page, 'C', 'selected', 'available');
   await moveRankingItem(page, 'B', 'available', 'selected');
+  await page.getByRole('radio', { name: 'Median', exact: true }).check();
   await checkAnswer.click();
-  await expect(page.getByRole('alert')).toHaveCount(5);
+  await expect(answerFeedbackAlerts).toHaveCount(7);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'You chose one complete accepted letter pair.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'You chose all correct options.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'All five rows match the accepted traits.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'You chose one complete accepted color pair.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Your letters are in an accepted order.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Correct—the median is less affected by extreme values.' })).toHaveCount(1);
+
+  // The Form Elements demo includes an exact answer and an inclusive almost-correct margin.
+  const almostCorrectSlider = page.locator('[data-question-id="almost-correct-slider"]').getByRole('slider');
+  await expect(almostCorrectSlider).toBeVisible();
+  await almostCorrectSlider.focus();
+  await almostCorrectSlider.press('Home');
+  for (let step = 0; step < 58; step += 1) {
+    await almostCorrectSlider.press('ArrowRight');
+  }
+  await expect(almostCorrectSlider).toHaveAttribute('aria-valuenow', '58');
+  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  const almostCorrectAlert = page.getByRole('alert', { name: 'Almost Correct', exact: true });
+  await expect(almostCorrectAlert).toContainText('Almost Correct');
+  await expect(almostCorrectAlert).toContainText('The correct answer is 60');
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await nextClick(page);
 
@@ -542,13 +581,5 @@ test('Test questionnaire component with responses and randomizing questions and 
 
   await page.goto(`${shortSidebarReplayPath}?${replaySearch}`);
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  const shortSidebar = page.locator('.sidebar');
-  await expect(shortSidebar).toBeVisible();
-  const shortSidebarLayout = await shortSidebar.evaluate((element) => ({
-    alignSelf: getComputedStyle(element).alignSelf,
-    clientHeight: element.clientHeight,
-    scrollHeight: element.scrollHeight,
-  }));
-  expect(shortSidebarLayout.alignSelf).not.toBe('flex-start');
-  expect(shortSidebarLayout.scrollHeight).toBeLessThanOrEqual(shortSidebarLayout.clientHeight);
+  await expect(page.locator('.sidebar')).toBeHidden();
 });

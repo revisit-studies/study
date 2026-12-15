@@ -9,6 +9,9 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "lint": "eslint src",
+    "format:configs": "node scripts/format-study-configs.mjs",
+    "watch:format": "node scripts/watch-format.mjs",
+    "check:configs": "node scripts/format-study-configs.mjs --check",
     "generate-schema:StudyConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/StudyConfigSchema.json --type StudyConfig --no-type-check",
     "generate-schema:GlobalConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/GlobalConfigSchema.json --type GlobalConfig --no-type-check",
     "generate-schema:LibraryConfig": "ts-json-schema-generator --path src/parser/types.ts --out src/parser/LibraryConfigSchema.json --type LibraryConfig --no-type-check",
@@ -16,13 +19,16 @@
     "generate-library-docs": "node libraryDocGenerator.cjs",
     "generate-library-examples": "node libraryExampleStudyGenerator.cjs",
     "test": "playwright test",
+    "test:perf-real": "playwright test --config playwright.perf.config.ts",
     "unittest": "vitest",
     "unittest-coverage": "vitest run --coverage --coverage.reporter=text",
+    "create-study": "node scripts/create-study.mjs",
     "find-revisit-users": "bash scripts/find-revisit-users.sh",
     "postinstall": "husky && node scripts/patch-mantine-react-table.cjs"
   },
   "lint-staged": {
-    "*.{tsx,jsx,ts,js}": "yarn lint"
+    "*.{tsx,jsx,ts,js}": "eslint --fix",
+    "*.[jJ][sS][oO][nN]": "node scripts/format-study-configs.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",
@@ -65,7 +71,7 @@
     "diff": "^8.0.2",
     "eslint-config-airbnb": "^19.0.4",
     "firebase": "^11.2.0",
-    "handlebars": "^4.7.9",
+    "handlebars": "^4.7.10",
     "hjson": "^3.2.2",
     "html2canvas": "^1.4.1",
     "html2pdf.js": "^0.14.0",
@@ -82,13 +88,13 @@
     "react-dom": "^19.2.8",
     "react-markdown": "^9.0.3",
     "react-redux": "^9.2.0",
-    "react-router": "^7.18.2",
+    "react-router": "^7.18.5",
     "react-vega": "^7.6.0",
     "recoil": "^0.5.0",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
     "topojson-client": "^3.1.0",
-    "ts-json-schema-generator": "^2.9.0",
+    "ts-json-schema-generator": "^2.10.0",
     "typedoc": "^0.28.20",
     "typedoc-plugin-markdown": "^4.12.0",
     "use-deep-compare-effect": "^1.8.1",
@@ -132,5 +138,6 @@
     "lint-staged": "^17.2.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.0.5"
-  }
+  },
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }

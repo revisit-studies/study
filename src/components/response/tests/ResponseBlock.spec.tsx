@@ -1,11 +1,12 @@
 import { ReactNode } from 'react';
 import isEqual from 'lodash.isequal';
 import { Provider } from 'react-redux';
+import { useSearchParams } from 'react-router';
 import {
   render, act, fireEvent, cleanup,
 } from '@testing-library/react';
 import {
-  afterEach, beforeEach, describe, expect, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import * as FeedbackAlertModule from '../FeedbackAlert';
 import type { IndividualComponent, StudyConfig } from '../../../parser/types';
@@ -16,11 +17,23 @@ import { ResponseBlock } from '../ResponseBlock';
 import { generateInitFields, useAnswerField } from '../utils';
 import { makeStoredAnswer } from '../../../tests/utils';
 import type * as HandleComponentInheritanceModule from '../../../utils/handleComponentInheritance';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/ContextAwareScore.response.ts',
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+    'test-response-functions/assets/SliderScore.ts',
+  ]);
+});
 
 // ── mocks ────────────────────────────────────────────────────────────────────
 
 const {
-  mockStoredAnswerData, capturedNextButtonProps, capturedSwitcherProps, mockIsAnalysis, mockCurrentIdentifier, mockNavigate, mockSaveAnswers, mockTrrackApply, mockAnswerField, mockCustomResponseModule, mockShowNotification, mockAllowFailedTraining, mockProvideFeedback,
+  mockStoredAnswerData, capturedNextButtonProps, capturedSwitcherProps, mockIsAnalysis, mockCurrentIdentifier, mockNavigate, mockSaveAnswers, mockTrrackApply, mockAnswerField, mockCustomResponseModule, mockShowNotification, mockAllowFailedTraining, mockProvideFeedback, mockNextButtonEnableTime,
 } = vi.hoisted(() => ({
   mockStoredAnswerData: {
     formOrder: { response: ['q1'] } as { response: string[] } | undefined,
@@ -37,12 +50,17 @@ const {
   },
   capturedNextButtonProps: {
     onCheckAnswer: undefined as (() => void) | undefined,
+    onNext: undefined as (() => void) | undefined,
+    hideNextButton: undefined as boolean | undefined,
   },
   capturedSwitcherProps: {
     storedAnswer: undefined as Record<string, unknown> | undefined,
     answerFinalized: undefined as boolean | undefined,
+    buttonSelectionMade: undefined as boolean | undefined,
     matrixRowFeedback: undefined as Record<string, string> | undefined,
     onChange: undefined as ((value: unknown, source?: 'keyboard' | 'click') => void) | undefined,
+    onChanges: {} as Record<string, (value: unknown, source?: 'keyboard' | 'click') => void>,
+    dontKnowOnChange: undefined as ((checked: boolean) => void) | undefined,
     indexes: [] as Array<{
       id: string;
       index: number;
@@ -55,11 +73,13 @@ const {
   mockNavigate: vi.fn(),
   mockAllowFailedTraining: { value: true as boolean | undefined },
   mockProvideFeedback: { value: false as boolean | undefined },
+  mockNextButtonEnableTime: { value: undefined as number | undefined },
   mockSaveAnswers: vi.fn(() => Promise.resolve()),
   mockTrrackApply: vi.fn(),
   mockAnswerField: {
     values: {} as Record<string, unknown>,
     isValid: vi.fn(() => true),
+    validate: vi.fn(),
     setValues: vi.fn(),
     setFieldValue: vi.fn(),
     setInitialValues: vi.fn(),
@@ -106,6 +126,7 @@ vi.mock('@trrack/core', () => ({
   },
   initializeTrrack: vi.fn(() => ({
     apply: mockTrrackApply,
+    importObject: vi.fn(),
     getState: () => ({ form: null }),
     currentChange: vi.fn(() => vi.fn()),
     graph: {
@@ -141,6 +162,7 @@ vi.mock('../../../store/hooks/useStudyConfig', () => ({
   useStudyConfig: vi.fn(() => ({
     uiConfig: {
       nextButtonLocation: 'belowStimulus',
+      nextButtonEnableTime: mockNextButtonEnableTime.value,
       provideFeedback: mockProvideFeedback.value,
       allowFailedTraining: mockAllowFailedTraining.value,
       trainingAttempts: 2,
@@ -173,7 +195,7 @@ vi.mock('../utils', () => ({
   generateInitFields: vi.fn(() => ({})),
   mergeReactiveAnswers: vi.fn((_: unknown, values: unknown) => values),
   useAnswerField: vi.fn(() => mockAnswerField),
-  usesStandaloneDontKnowField: vi.fn(() => false),
+  usesStandaloneDontKnowField: vi.fn((response: { withDontKnow?: boolean }) => !!response.withDontKnow),
 }));
 
 vi.mock('../customResponseModules', async (importOriginal) => ({
@@ -184,21 +206,26 @@ vi.mock('../customResponseModules', async (importOriginal) => ({
 
 vi.mock('../ResponseSwitcher', () => ({
   ResponseSwitcher: ({
-    response, storedAnswer, answerFinalized, index, disabled, isDelayedDisabled, form, matrixRowFeedback,
+    response, storedAnswer, answerFinalized, buttonSelectionMade, index, disabled, isDelayedDisabled, form, dontKnowCheckbox, matrixRowFeedback,
   }: {
     response: { id: string; type: string };
     storedAnswer?: Record<string, unknown>;
     answerFinalized?: boolean;
+    buttonSelectionMade?: boolean;
     matrixRowFeedback?: Record<string, string>;
     index: number;
     disabled?: boolean;
     isDelayedDisabled?: boolean;
     form: { onChange?: (value: unknown, source?: 'keyboard' | 'click') => void };
+    dontKnowCheckbox?: { onChange?: (checked: boolean) => void };
   }) => {
     capturedSwitcherProps.storedAnswer = storedAnswer;
     capturedSwitcherProps.answerFinalized = answerFinalized;
+    capturedSwitcherProps.buttonSelectionMade = buttonSelectionMade;
     capturedSwitcherProps.matrixRowFeedback = matrixRowFeedback;
     capturedSwitcherProps.onChange = form.onChange;
+    capturedSwitcherProps.onChanges[response.id] = form.onChange ?? (() => {});
+    capturedSwitcherProps.dontKnowOnChange = dontKnowCheckbox?.onChange;
     capturedSwitcherProps.indexes.push({
       id: response.id, index, disabled, isDelayedDisabled,
     });
@@ -213,9 +240,9 @@ vi.mock('../ResponseSwitcher', () => ({
 
 vi.mock('../FeedbackAlert', async (importOriginal) => ({
   ...await importOriginal<typeof FeedbackAlertModule>(),
-  FeedbackAlert: ({ response, alertConfig }: { response: { id: string }; alertConfig: Record<string, { visible: boolean; title: string; message: string; hint?: string; showHelpTextLink?: boolean; fitHeight?: boolean }> }) => (
+  FeedbackAlert: ({ response, alertConfig }: { response: { id: string }; alertConfig: Record<string, { visible: boolean; title: string; message: string; color?: string; hint?: string; showHelpTextLink?: boolean; fitHeight?: boolean }> }) => (
     alertConfig[response.id]?.visible ? (
-      <div data-testid={`feedback-alert-${response.id}`} data-title={alertConfig[response.id].title} data-show-help-text-link={alertConfig[response.id].showHelpTextLink} data-fit-height={alertConfig[response.id].fitHeight}>
+      <div data-testid={`feedback-alert-${response.id}`} data-title={alertConfig[response.id].title} data-color={alertConfig[response.id].color} data-show-help-text-link={alertConfig[response.id].showHelpTextLink} data-fit-height={alertConfig[response.id].fitHeight}>
         {alertConfig[response.id].message}
         {alertConfig[response.id].hint && <p>{alertConfig[response.id].hint}</p>}
       </div>
@@ -225,9 +252,11 @@ vi.mock('../FeedbackAlert', async (importOriginal) => ({
 
 vi.mock('../../NextButton', () => ({
   NextButton: ({
-    label, disabled, checkAnswer, onCheckAnswer, onNext,
-  }: { label?: string; disabled?: boolean; checkAnswer?: ReactNode; onCheckAnswer?: () => void; onNext: () => void }) => {
+    label, disabled, checkAnswer, onCheckAnswer, onNext, hideNextButton,
+  }: { label?: string; disabled?: boolean; checkAnswer?: ReactNode; onCheckAnswer?: () => void; onNext: () => void; hideNextButton?: boolean }) => {
     capturedNextButtonProps.onCheckAnswer = onCheckAnswer;
+    capturedNextButtonProps.onNext = onNext;
+    capturedNextButtonProps.hideNextButton = hideNextButton;
     return (
       <div>
         {checkAnswer}
@@ -336,18 +365,25 @@ function countButtons(container: HTMLElement, label: string) {
 beforeEach(() => {
   mockAnswerField.values = { q1: 'correct' };
   vi.mocked(isEqual).mockReturnValue(true);
+  vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams(), vi.fn()]);
   mockStoredAnswerData.formOrder = { response: ['q1'] };
   mockStoredAnswerData.responseSubmitAttempted = undefined;
   mockStoredAnswerData.checkAnswer = undefined;
   capturedNextButtonProps.onCheckAnswer = undefined;
+  capturedNextButtonProps.onNext = undefined;
+  capturedNextButtonProps.hideNextButton = undefined;
   capturedSwitcherProps.storedAnswer = undefined;
   capturedSwitcherProps.answerFinalized = undefined;
+  capturedSwitcherProps.buttonSelectionMade = undefined;
   capturedSwitcherProps.matrixRowFeedback = undefined;
   capturedSwitcherProps.onChange = undefined;
+  capturedSwitcherProps.onChanges = {};
+  capturedSwitcherProps.dontKnowOnChange = undefined;
   capturedSwitcherProps.indexes = [];
   mockIsAnalysis.value = false;
   mockAllowFailedTraining.value = true;
   mockProvideFeedback.value = false;
+  mockNextButtonEnableTime.value = undefined;
   mockCurrentIdentifier.value = 'trial1_0';
   mockNavigate.mockClear();
   mockSaveAnswers.mockClear();
@@ -355,14 +391,865 @@ beforeEach(() => {
   mockTrrackApply.mockClear();
   mockCustomResponseModule.value = null;
   mockAnswerField.setFieldValue.mockReset();
+  mockAnswerField.validate.mockReset();
 });
 
 // Unmount between tests so window keydown listeners from prior renders don't leak
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // ── ResponseBlock ─────────────────────────────────────────────────────────────
 
 describe('ResponseBlock', () => {
+  test.each([
+    { autoAdvanceToNextStep: true, hideNextButton: undefined, expected: false },
+    { autoAdvanceToNextStep: true, hideNextButton: true, expected: true },
+    { autoAdvanceToNextStep: false, hideNextButton: true, expected: true },
+  ])('sets Next visibility to hidden=$expected with auto-advance=$autoAdvanceToNextStep and hideNextButton=$hideNextButton', async ({
+    autoAdvanceToNextStep, hideNextButton, expected,
+  }) => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep,
+      }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    expect(capturedNextButtonProps.hideNextButton).toBe(expected);
+  });
+
+  test('keeps Next available when a URL parameter fills the only auto-advance response', async () => {
+    vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams({ choice: 'A' }), vi.fn()]);
+    mockAnswerField.values = { q1: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep: true, paramCapture: 'choice',
+      }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    expect(capturedNextButtonProps.hideNextButton).toBe(false);
+    act(() => { capturedNextButtonProps.onNext?.(); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps manual Next available for an unanswered optional auto-advance button', async () => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Optional choice',
+        options: ['A', 'B'],
+        required: false,
+        autoAdvanceToNextStep: true,
+      }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    expect(capturedNextButtonProps.hideNextButton).toBe(false);
+    act(() => { capturedNextButtonProps.onNext?.(); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('button auto-advance waits for its delay and reveals existing validation errors', async () => {
+    vi.useFakeTimers();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    mockAnswerField.values = {};
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'], autoAdvanceToNextStep: true, autoAdvanceDelay: 300,
+      }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    try {
+      act(() => { capturedSwitcherProps.onChange?.('A', 'click'); });
+      await act(async () => { vi.advanceTimersByTime(150); });
+      act(() => { capturedSwitcherProps.onChange?.('B', 'keyboard'); });
+      await act(async () => { vi.advanceTimersByTime(299); });
+      expect(store.getState().responseSubmitAttempted.trial1_0).toBe(false);
+      await act(async () => { vi.advanceTimersByTime(1); });
+
+      expect(store.getState().responseSubmitAttempted.trial1_0).toBe(true);
+      expect(mockAnswerField.validate).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+      vi.useRealTimers();
+    }
+  });
+
+  test('clearing a different button response preserves the pending selection timer', async () => {
+    vi.useFakeTimers();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    mockStoredAnswerData.formOrder = { response: ['q1', 'q2'] };
+    mockAnswerField.values = { q1: 'A', q2: '' };
+    mockAnswerField.setFieldValue.mockImplementation((id: string, value: unknown) => {
+      mockAnswerField.values[id] = value as string;
+    });
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [
+        {
+          id: 'q1', type: 'buttons', prompt: 'First', options: ['A', 'B'], autoAdvanceToNextStep: true, autoAdvanceDelay: 300,
+        },
+        {
+          id: 'q2', type: 'buttons', prompt: 'Second', options: ['A', 'B'], autoAdvanceToNextStep: true, autoAdvanceDelay: 300,
+        },
+      ],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    try {
+      act(() => { capturedSwitcherProps.onChanges.q2('B', 'click'); });
+      act(() => { capturedSwitcherProps.onChanges.q1('', 'click'); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+
+      expect(store.getState().responseSubmitAttempted.trial1_0).toBe(true);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  test('button auto-advance submits an I do not know answer after its delay', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = {};
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        required: false,
+        withDontKnow: true,
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+      }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => {
+      capturedSwitcherProps.dontKnowOnChange?.(true);
+      capturedSwitcherProps.onChange?.('', 'click');
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+
+    expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  test('locks an I do not know button selection when auto-advance is disabled', async () => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        withDontKnow: true,
+        allowResponseChange: false,
+      }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.dontKnowOnChange?.(true); });
+    act(() => { capturedSwitcherProps.onChange?.('', 'click'); });
+
+    expect(store.getState().buttonSelectionIds.trial1_0).toContain('q1');
+    expect(capturedSwitcherProps.buttonSelectionMade).toBe(true);
+  });
+
+  test('keeps a pending button selection and retries once Next becomes eligible', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    mockNextButtonEnableTime.value = 1000;
+    mockAnswerField.values = { q1: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: false,
+      }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChange?.('A', 'click'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(capturedNextButtonProps.hideNextButton).toBe(true);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(699); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  test('manual Check Answer cancels pending auto grading for the same selection', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'incorrect' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 1000,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChange?.('incorrect', 'click'); });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+  });
+
+  test('manual Check Answer retries after auto grading fails', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct', customScore: 5 };
+    mockStoredAnswerData.formOrder = { response: ['q1', 'customScore'] };
+    mockCustomResponseModule.value = { default: () => null, score: () => 1.5 };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      hideCheckAnswerButton: false,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['correct'], autoAdvanceToNextStep: true, autoAdvanceDelay: 100,
+      }, {
+        id: 'customScore', type: 'custom', prompt: 'Score', path: 'test-response-functions/assets/CustomPartialScore.tsx', required: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }, { id: 'customScore', answer: 5 }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChanges.q1('correct', 'click'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+
+    mockCustomResponseModule.value = { default: () => null, score: () => 1 };
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+  });
+
+  test('locked auto-advance selection offers Try again after grading fails', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct', customScore: 5 };
+    mockStoredAnswerData.formOrder = { response: ['q1', 'customScore'] };
+    mockCustomResponseModule.value = { default: () => null, score: () => 1.5 };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['correct'], autoAdvanceToNextStep: true, autoAdvanceDelay: 100, allowResponseChange: false,
+      }, {
+        id: 'customScore', type: 'custom', prompt: 'Score', path: 'test-response-functions/assets/CustomPartialScore.tsx', required: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }, { id: 'customScore', answer: 5 }],
+    };
+    const { store, queryByRole, getByRole } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChanges.q1('correct', 'click'); });
+    expect(queryByRole('button', { name: 'Try again' })).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(store.getState().buttonSelectionIds.trial1_0).toContain('q1');
+    expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+
+    mockCustomResponseModule.value = { default: () => null, score: () => 1 };
+    fireEvent.click(getByRole('button', { name: 'Try again' }));
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('manual Check Answer continues after a correct auto-advance selection', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct', q2: '' };
+    mockStoredAnswerData.formOrder = { response: ['q1', 'q2'] };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 1000,
+        allowResponseChange: false,
+      }, {
+        id: 'q2',
+        type: 'buttons',
+        prompt: 'Optional choice',
+        options: ['A', 'B'],
+        required: false,
+        autoAdvanceToNextStep: true,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    expect(capturedNextButtonProps.hideNextButton).toBe(false);
+    act(() => { capturedSwitcherProps.onChanges.q1('correct', 'click'); });
+    expect(capturedNextButtonProps.hideNextButton).toBe(true);
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(capturedNextButtonProps.hideNextButton).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('manual Check Answer records the response owner so an edit in another location cancels continuation', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Optional choice',
+        options: ['correct', 'incorrect'],
+        required: false,
+        location: 'aboveStimulus',
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 1000,
+        allowResponseChange: true,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store } = await renderWithStore(
+      <>
+        <ResponseBlock config={config} location="aboveStimulus" />
+        <ResponseBlock config={config} location="belowStimulus" />
+      </>,
+    );
+
+    act(() => { capturedSwitcherProps.onChanges.q1('correct', 'click'); });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().buttonAutoAdvanceContinuationOwner.trial1_0).toMatchObject({
+      responseId: 'q1',
+      location: 'belowStimulus',
+    });
+
+    act(() => { capturedSwitcherProps.onChanges.q1('', 'click'); });
+    expect(store.getState().buttonAutoAdvanceContinuationOwner.trial1_0).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test('manual Check Answer does not auto-advance when only another response was answered', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    mockNextButtonEnableTime.value = 1000;
+    mockStoredAnswerData.formOrder = { response: ['q1', 'q2'] };
+    mockAnswerField.values = { q1: '', q2: '42' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Optional default',
+        options: ['correct', 'incorrect'],
+        required: false,
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: true,
+      }, {
+        id: 'q2',
+        type: 'shortText',
+        prompt: 'Scored response',
+      }],
+      correctAnswer: [{ id: 'q2', answer: '42' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    expect(store.getState().buttonSelectionIds.trial1_0 ?? []).not.toContain('q1');
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0?.correct).toBe(true);
+    expect(store.getState().buttonAutoAdvanceContinuationOwner.trial1_0).toBeUndefined();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test('manual grading does not assign a hidden or unselected default button as the continuation owner', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    mockNextButtonEnableTime.value = 1000;
+    mockStoredAnswerData.formOrder = { response: ['hidden', 'visible'] };
+    mockAnswerField.values = { hidden: 'correct', visible: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'hidden',
+        type: 'buttons',
+        prompt: 'Hidden default',
+        options: ['correct'],
+        required: false,
+        hidden: true,
+        autoAdvanceToNextStep: true,
+      }, {
+        id: 'visible',
+        type: 'buttons',
+        prompt: 'Visible default',
+        options: ['correct', 'incorrect'],
+        required: false,
+        autoAdvanceToNextStep: true,
+        allowResponseChange: true,
+      }],
+      correctAnswer: [{ id: 'visible', answer: 'correct' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().buttonAutoAdvanceContinuationOwner.trial1_0).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test('offers remaining training attempts when a locked auto-advance answer hides Check Answer', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'incorrect' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      provideFeedback: true,
+      trainingAttempts: 2,
+      hideCheckAnswerButton: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 100,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store, getByRole } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    act(() => { capturedSwitcherProps.onChange?.('incorrect', 'click'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+    expect(capturedSwitcherProps.buttonSelectionMade).toBe(true);
+    expect(capturedNextButtonProps.hideNextButton).toBe(true);
+    expect(getByRole('button', { name: 'Try again' })).toBeTruthy();
+
+    fireEvent.click(getByRole('button', { name: 'Try again' }));
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(2);
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('manual grading waits for Next eligibility after the selection delay', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    mockNextButtonEnableTime.value = 1000;
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    act(() => { capturedSwitcherProps.onChange?.('correct', 'click'); });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([false, true])('manually grades a valid default without auto-advancing with hideNextButton=%s', async (hideNextButton) => {
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct'],
+        default: 'correct',
+        required: true,
+        autoAdvanceToNextStep: true,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: true, attemptsUsed: 1 });
+    expect(capturedSwitcherProps.buttonSelectionMade).toBe(false);
+    expect(capturedNextButtonProps.hideNextButton).toBe(false);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test('manual Check Answer reveals required validation when an auto-advance button is unselected', async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    mockAnswerField.values = { q1: '' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'A' }],
+    };
+    try {
+      const { store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(store.getState().responseSubmitAttempted.trial1_0).toBe(true);
+      expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+      expect(capturedSwitcherProps.indexes.at(-1)?.disabled).toBe(false);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  test('manual Check Answer reveals stimulus validation before blocking an unselected auto-advance button', async () => {
+    mockAnswerField.values = { q1: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      type: 'website',
+      path: 'about:blank',
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'A' }],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: false, values: {}, replaceValues: true,
+      }));
+    });
+
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+    expect(store.getState().stimulusSubmitAttempted.trial1_0).toBe(true);
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+  });
+
+  test('failed manual grading validation can be retried after the stimulus is fixed', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      type: 'website',
+      path: 'about:blank',
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 1000,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    act(() => { capturedSwitcherProps.onChange?.('correct', 'click'); });
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: false, values: {}, replaceValues: true,
+      }));
+    });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: true, values: {}, replaceValues: true,
+      }));
+    });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('manual grading continuation resumes after a later stimulus validation failure', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      type: 'website',
+      path: 'about:blank',
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: false,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    act(() => { capturedSwitcherProps.onChange?.('correct', 'click'); });
+    await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: false, values: {}, replaceValues: true,
+      }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: true, values: {}, replaceValues: true,
+      }));
+    });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
+  });
+
+  test('auto-advance waits for a loading stimulus to become ready', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      type: 'image',
+      path: 'about:blank',
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+        allowResponseChange: false,
+      }],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => { store.dispatch(studyStore.actions.setAssetStatus({ identifier: 'trial1_0', status: 'loading' })); });
+    act(() => { capturedSwitcherProps.onChange?.('A', 'click'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => { store.dispatch(studyStore.actions.setAssetStatus({ identifier: 'trial1_0', status: 'ready' })); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('offers retry through normal submission after an auto-advance save error', async () => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+        allowResponseChange: false,
+      }],
+    };
+    const { store, studyStore, getByRole } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => {
+      store.dispatch(studyStore.actions.setGlobalStoreError('Save failed'));
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Retry submission' }));
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  test('cancels a pending auto-advance when its conditional response becomes hidden', async () => {
+    vi.useFakeTimers();
+    mockStoredAnswerData.formOrder = undefined;
+    mockAnswerField.values = { controller: 'yes', conditional: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [
+        {
+          id: 'controller', type: 'buttons', prompt: 'Show conditional question?', options: ['yes', 'no'],
+        },
+        {
+          id: 'conditional',
+          type: 'buttons',
+          prompt: 'Conditional choice',
+          options: ['A', 'B'],
+          autoAdvanceToNextStep: true,
+          autoAdvanceDelay: 300,
+          visibleIf: { responseId: 'controller', comparison: 'equals', value: 'yes' },
+        },
+      ],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChanges.conditional?.('A', 'click'); });
+    mockAnswerField.values = { controller: 'no' };
+    act(() => { capturedSwitcherProps.onChanges.controller?.('no', 'click'); });
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'belowStimulus', status: true, values: mockAnswerField.values, replaceValues: true,
+      }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+    expect(store.getState().buttonAutoAdvancePending.trial1_0).toBeUndefined();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test('clears a conditional button lock even when no auto-advance is pending', async () => {
+    mockStoredAnswerData.formOrder = undefined;
+    mockAnswerField.values = { controller: 'yes', conditional: 'A' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [
+        {
+          id: 'controller', type: 'buttons', prompt: 'Show conditional question?', options: ['yes', 'no'],
+        },
+        {
+          id: 'conditional',
+          type: 'buttons',
+          prompt: 'Conditional choice',
+          options: ['A', 'B'],
+          allowResponseChange: false,
+          visibleIf: { responseId: 'controller', comparison: 'equals', value: 'yes' },
+        },
+      ],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+    await act(async () => {
+      store.dispatch(studyStore.actions.setButtonSelection({ identifier: 'trial1_0', responseId: 'conditional', selected: true }));
+    });
+
+    mockAnswerField.values = { controller: 'no' };
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'belowStimulus', status: true, values: mockAnswerField.values, replaceValues: true,
+      }));
+    });
+
+    expect(store.getState().buttonSelectionIds.trial1_0).toEqual([]);
+  });
+
+  test('auto-advance checks feedback before submitting through the normal flow', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      provideFeedback: true,
+      hideCheckAnswerButton: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { container, store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChange?.('correct', 'keyboard'); });
+    await act(async () => { vi.advanceTimersByTime(299); });
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(store.getState().checkAnswer.trial1_0?.correct).toBe(true);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')).not.toBeNull();
+    expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  test('rechecks stimulus validation before delayed auto-advance submission', async () => {
+    vi.useFakeTimers();
+    mockAnswerField.values = { q1: 'correct' };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      type: 'website',
+      path: 'about:blank',
+      provideFeedback: true,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 300,
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const { store, studyStore } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
+
+    act(() => { capturedSwitcherProps.onChange?.('correct', 'keyboard'); });
+    await act(async () => { vi.advanceTimersByTime(150); });
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: false, values: {}, replaceValues: true,
+      }));
+    });
+    await act(async () => { vi.advanceTimersByTime(150); });
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(store.getState().stimulusSubmitAttempted.trial1_0).toBe(true);
+    expect(store.getState().checkAnswer.trial1_0).toBeUndefined();
+    await act(async () => {
+      store.dispatch(studyStore.actions.updateResponseBlockValidation({
+        identifier: 'trial1_0', location: 'stimulus', status: true, values: {}, replaceValues: true,
+      }));
+    });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
   test('shows partial correctness beneath a checkbox question', async () => {
     vi.mocked(isEqual).mockImplementation((left, right) => JSON.stringify(left) === JSON.stringify(right));
     const checkedAnswer = makeStoredAnswer({
@@ -389,6 +1276,87 @@ describe('ResponseBlock', () => {
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain('partially correct');
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Partially Correct');
+  });
+
+  test('shows almost-correct feedback and the exact answer for an in-range numeric response', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 24 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: 24 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'slider', prompt: 'Choose a value', options: [{ label: '0', value: 0 }, { label: '50', value: 50 }],
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 25, acceptableLow: 22, acceptableHigh: 28,
+      }],
+    };
+    mockAnswerField.values = { q1: 24 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+    const alert = container.querySelector('[data-testid="feedback-alert-q1"]');
+
+    expect(alert?.getAttribute('data-title')).toBe('Almost Correct');
+    expect(alert?.getAttribute('data-color')).toBe('lime');
+    expect(alert?.textContent).toContain('The correct answer is 25');
+    expect(alert?.textContent).toContain('within an acceptable margin of error');
+  });
+
+  test('preserves a correct custom scorer result inside the almost-correct range', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 58 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        scores: { q1: 1 },
+        checkedAnswers: { q1: 58 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Choose a value', path: 'test-response-functions/assets/SliderScore.ts',
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 60, acceptableLow: 55, acceptableHigh: 65,
+      }],
+    };
+    mockAnswerField.values = { q1: 58 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
+  });
+
+  test('does not show almost-correct feedback for a numeric answer in a text response', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: '24' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: '24' },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{ id: 'q1', type: 'shortText', prompt: 'Enter a value' }],
+      correctAnswer: [{
+        id: 'q1', answer: 25, acceptableLow: 22, acceptableHigh: 28,
+      }],
+    };
+    mockAnswerField.values = { q1: '24' };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
   });
 
   test('does not show answer totals before checking an enabled training page', async () => {
@@ -458,6 +1426,33 @@ describe('ResponseBlock', () => {
     const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
 
     expect(container.querySelector('[role="status"]')?.textContent).toBe('incorrect');
+  });
+
+  test('keeps a Likert response label correct when its answer is in the almost-correct range', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 4 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: 4 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'likert', prompt: 'Rate this', numItems: 5,
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 5, acceptableLow: 3, acceptableHigh: 5,
+      }],
+    };
+    mockAnswerField.values = { q1: 4 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('correct');
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
   });
 
   test('shows partially correct overall feedback when all matrix rows are partial', async () => {
@@ -612,19 +1607,27 @@ describe('ResponseBlock', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Incorrect Answer');
   });
 
-  test('records the interaction source of a mapped button answer', async () => {
+  test('records a mapped ordinary button answer without tracking the selection', async () => {
     vi.mocked(isEqual).mockImplementation((left, right) => JSON.stringify(left) === JSON.stringify(right));
-    const { rerender, studyStore } = await renderWithStore(<ResponseBlock config={baseConfig} location="belowStimulus" />);
+    const config: IndividualComponent = {
+      ...baseConfig,
+      response: [{
+        id: 'q1', type: 'buttons', prompt: 'Choose', options: ['A', 'B'],
+      }],
+    };
+    const { rerender, studyStore, store } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
     mockTrrackApply.mockClear();
     mockAnswerField.setFieldValue.mockImplementation((id: string, value: unknown) => {
       mockAnswerField.values = { ...mockAnswerField.values, [id]: value };
     });
 
     act(() => { capturedSwitcherProps.onChange?.('A', 'keyboard'); });
-    rerender(withStore(studyStore, <ResponseBlock config={baseConfig} location="belowStimulus" />));
+    rerender(withStore(studyStore, <ResponseBlock config={config} location="belowStimulus" />));
 
     expect(mockAnswerField.setFieldValue).toHaveBeenCalledWith('q1', 'A');
     expect(mockTrrackApply).toHaveBeenCalledWith('Update form field (keyboard)', undefined);
+    expect(store.getState().trialValidation.trial1_0.belowStimulus.values).toEqual({ q1: 'A' });
+    expect(store.getState().buttonSelectionIds.trial1_0).toBeUndefined();
   });
 
   test('renders without error', async () => {
@@ -2133,6 +3136,225 @@ describe('custom training feedback', () => {
     />);
     expect(container.textContent).toContain('Keep this explanation');
     expect(container.textContent).not.toContain('Helpful hint');
+  });
+
+  test.each([
+    ['mean', 'The mean changes with extreme values.'],
+    ['range', 'The range measures spread.'],
+    ['mode', 'Try another option.'],
+  ])('uses option-specific incorrect feedback for the checked value %s', async (checkedValue, expectedMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'radio', prompt: 'Choose one', options: ['mean', 'median', 'mode', 'range'], optionOrder: 'random',
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: {
+            mean: 'The mean changes with extreme values.',
+            range: 'The range measures spread.',
+          },
+        },
+      }],
+    };
+    const status = makeStoredAnswer({
+      answer: { q1: 'range' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: checkedValue },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['single-select', {}, 'The mean changes with extreme values.'],
+    ['multiselect', { minSelections: 1 }, 'Try another option.'],
+  ])('chooses feedback for a scalar value in a %s dropdown', async (_, selections, expectedMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'dropdown', prompt: 'Choose', options: ['mean', 'median'], ...selections,
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: { mean: 'The mean changes with extreme values.' },
+        },
+      }],
+    };
+    // A captured URL parameter can leave a multiselect dropdown with a scalar value.
+    const status = makeStoredAnswer({
+      answer: { q1: 'mean' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'mean' },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
+  });
+
+  describe('with "I don\'t know"', () => {
+    // Ticking "I don't know" resets the response to its initial value (a default, a captured
+    // URL parameter, or empty). Grading ignores that retained value, so option feedback must too.
+    type OptionResponse = IndividualComponent['response'][number];
+    const SPECIFIC = 'Specific explanation.';
+    const GENERAL = 'Try another option.';
+    const optionFeedbackConfig = (
+      response: OptionResponse,
+      retainedValue: string,
+      answer: string,
+      feedback: Record<string, unknown> = { incorrectText: GENERAL },
+    ): IndividualComponent => ({
+      ...baseConfig,
+      provideFeedback: true,
+      trainingAttempts: 3,
+      response: [response],
+      correctAnswer: [{
+        id: 'q1',
+        answer,
+        feedback: { ...feedback, incorrectTextByValue: { [retainedValue]: SPECIFIC } },
+      }],
+    });
+    const alertText = (container: HTMLElement) => container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+
+    test.each([
+      ['radio', { type: 'radio', options: ['mean', 'median'] }, 'mean', 'median'],
+      ['buttons', { type: 'buttons', options: ['mean', 'median'] }, 'mean', 'median'],
+      ['likert', { type: 'likert', numItems: 5 }, '3', '5'],
+      ['single-select dropdown', { type: 'dropdown', options: ['mean', 'median'] }, 'mean', 'median'],
+    ])('%s: shows general feedback when "I don\'t know" is checked and option feedback once it is unchecked', async (_, responseFields, retainedValue, answer) => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', prompt: 'Choose', withDontKnow: true, ...responseFields,
+      } as OptionResponse, retainedValue, answer);
+      const renderBlock = () => <ResponseBlock config={dontKnowConfig} location="belowStimulus" />;
+      mockAnswerField.values = { q1: retainedValue, 'q1-dontKnow': true };
+      const {
+        container, store, rerender, studyStore,
+      } = await renderWithStore(renderBlock());
+
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(store.getState().checkAnswer.trial1_0).toMatchObject({
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: retainedValue, 'q1-dontKnow': true },
+      });
+      expect(alertText(container)).toContain(GENERAL);
+      expect(alertText(container)).not.toContain(SPECIFIC);
+
+      mockAnswerField.values = { q1: retainedValue, 'q1-dontKnow': false };
+      rerender(withStore(studyStore, renderBlock()));
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+
+    test('keeps the feedback from the last check while "I don\'t know" changes before the next check', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], withDontKnow: true,
+      }, 'mean', 'median');
+      const renderBlock = () => <ResponseBlock config={dontKnowConfig} location="belowStimulus" />;
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container, rerender, studyStore } = await renderWithStore(renderBlock());
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(GENERAL);
+
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': false };
+      rerender(withStore(studyStore, renderBlock()));
+      expect(alertText(container)).toContain(GENERAL);
+
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(SPECIFIC);
+
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      rerender(withStore(studyStore, renderBlock()));
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+
+    test('does not grade a retained correct value as correct', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], default: 'median', withDontKnow: true,
+      }, 'median', 'median', { correctText: 'Well done.', incorrectText: GENERAL });
+      mockAnswerField.values = { q1: 'median', 'q1-dontKnow': true };
+      const { container, store } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: false, responses: { q1: false } });
+      expect(alertText(container)).toContain(GENERAL);
+      expect(alertText(container)).not.toContain('Well done.');
+      expect(alertText(container)).not.toContain(SPECIFIC);
+    });
+
+    test('falls back to the built-in message when only option feedback is configured', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], withDontKnow: true,
+      }, 'mean', 'median', {});
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(alertText(container)).toContain('Please try again. You have 2 attempts left.');
+      expect(alertText(container)).not.toContain(SPECIFIC);
+    });
+
+    test('ignores a stray "I don\'t know" flag when the response does not offer it', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'],
+      }, 'mean', 'median');
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+  });
+
+  test.each([
+    ['shows exhaustedText instead of the option-specific message', 'No more attempts.', 'No more attempts.', 'That choice is wrong.'],
+    ['shows the option-specific message when exhaustedText is absent', undefined, 'That choice is wrong.', 'Try again.'],
+  ])('on the final attempt, %s', async (_, exhaustedText, shownMessage, hiddenMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      trainingAttempts: 1,
+      response: [{
+        id: 'q1', type: 'radio', prompt: 'Choose one', options: ['wrong', 'right'],
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'right',
+        feedback: {
+          incorrectText: 'Try again.',
+          exhaustedText,
+          incorrectTextByValue: { wrong: 'That choice is wrong.' },
+        },
+      }],
+    };
+    const status = makeStoredAnswer({
+      answer: { q1: 'wrong' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'wrong' },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    const alertText = container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+    expect(alertText).toContain(shownMessage);
+    expect(alertText).not.toContain(hiddenMessage);
   });
 
   test('clears hints when the answer is correct', async () => {

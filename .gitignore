@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+/.pages/
 *.local
 
 # Editor directories and files
@@ -37,3 +38,4 @@ supabase/volumes/
 /supabase-migration-backup/
 
 coverage/
+/dist-perf/

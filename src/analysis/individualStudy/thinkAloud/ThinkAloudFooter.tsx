@@ -136,6 +136,7 @@ export function ThinkAloudFooter({
   const [webcamRecording, setWebcamRecording] = useState<{ key: string; url: string | null }>({ key: '', url: null });
   const audioUrl = audio.key === assetKey ? audio.url : null;
   const screenRecordingUrl = screenRecording.key === assetKey ? screenRecording.url : null;
+  const entireScreenVerification = participant?.answers[currentTrial]?.entireScreenVerification;
   const webcamRecordingUrl = webcamRecording.key === assetKey ? webcamRecording.url : null;
 
   useEffect(() => {
@@ -485,7 +486,7 @@ export function ThinkAloudFooter({
           position: 'absolute', top: -5, left: 5, transform: 'translateY(-100%)',
         } : { padding: 5 }}
         >
-          <Alert withCloseButton onClose={() => setBrowserWarningDismissed(true)} variant="filled" color="red" title={`Participant used ${getBrowser(participant.metadata?.userAgent ?? '')} — you are using ${getBrowser(navigator.userAgent)}. Video playback may not work properly.`} icon={<IconInfoCircle />} />
+          <Alert withCloseButton onClose={() => setBrowserWarningDismissed(true)} variant="filled" color="orange.6" autoContrast title={`Participant used ${getBrowser(participant.metadata?.userAgent ?? '')} — you are using ${getBrowser(navigator.userAgent)}. Video playback may not work properly.`} icon={<IconInfoCircle />} />
         </div>
       )}
       <Stack style={{ backgroundColor: 'light-dark(var(--mantine-color-blue-1), var(--mantine-color-dark-7))', height: '100%' }} gap={5} justify="center">
@@ -494,6 +495,13 @@ export function ThinkAloudFooter({
         <AudioProvenanceVis setHasAudio={setHasAudio} saveProvenance={saveProvenance} setTime={onTimeUpdate} setTimeString={(_t) => setTimeString(_t)} answers={participant ? participant.answers : {}} taskName={currentTrial} context={isReplay ? 'provenanceVis' : 'audioAnalysis'} />
         {xScale && transcriptLines ? <TranscriptSegmentsVis startTime={xScale.domain()[0]} xScale={xScale} transcriptLines={transcriptLines} currentShownTranscription={currentShownTranscription || 0} /> : null}
 
+        {screenRecordingUrl && entireScreenVerification && (
+          <Text size="sm" ta="center">
+            {entireScreenVerification === 'browser-verified'
+              ? 'Entire monitor verified by browser'
+              : 'Entire monitor confirmed by participant'}
+          </Text>
+        )}
         <Group gap="xs" style={{ width: '100%' }} justify="center" wrap="nowrap" mb={isReplay ? 0 : 'md'}>
           <Group wrap="nowrap">
             <Text ff="monospace" style={{ textAlign: 'right' }} mt="lg" c="light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1))">{timeString}</Text>

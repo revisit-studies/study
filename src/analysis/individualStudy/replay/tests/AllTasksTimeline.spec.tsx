@@ -37,7 +37,7 @@ vi.mock('@tabler/icons-react', () => ({
     'aria-label'?: string;
     color?: string;
   }) => <span aria-label={ariaLabel} data-color={color}>icon-check</span>,
-  IconCamera: () => <span>icon-camera</span>,
+  IconCamera: ({ color }: { color: string }) => <span data-color={color}>icon-camera</span>,
   IconMicrophone: () => <span>icon-microphone</span>,
   IconProgress: () => <span>icon-progress</span>,
   IconX: () => <span>icon-x</span>,
@@ -172,7 +172,7 @@ describe('SingleTask', () => {
     const html = renderToStaticMarkup(
       <svg><SingleTask {...baseProps} hasWebcamRecording /></svg>,
     );
-    expect(html).toContain('icon-camera');
+    expect(html).toContain('data-color="var(--mantine-color-orange-text)">icon-camera');
   });
 
   test('shows progress icon when incomplete', () => {

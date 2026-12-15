@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
-  nextClick, openStudyFromLanding, resetClientStudyState,
+  advanceStudyStep, nextClick, openStudyFromLanding, resetClientStudyState, waitForLiveFirstStep,
 } from './utils';
 
 function extractJpegImages(pdf: Uint8Array) {
@@ -24,7 +24,7 @@ function extractJpegImages(pdf: Uint8Array) {
 
 test('exports the current study component as a PDF download', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', [
+  await openStudyFromLanding(page, 'Snippets', [
     'Images as Stimuli: Decision-Making with Uncertainty Visualizations',
     'Simple Images as Stimuli: Decision-Making with Uncertainty Visualizations',
   ]);
@@ -117,8 +117,9 @@ test('exports the current study component as a PDF download', async ({ page }, t
 test('fits wide development layouts inside the PDF capture', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 2400, height: 1200 });
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const marker = document.createElement('div');
     marker.setAttribute('data-pdf-wide-marker', '');
@@ -137,6 +138,7 @@ test('fits wide development layouts inside the PDF capture', async ({ page }, te
     main.append(marker);
   });
 
+  await expect(page.getByRole('main').locator('[data-pdf-wide-marker]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -186,8 +188,9 @@ test('fits wide development layouts inside the PDF capture', async ({ page }, te
 
 test('captures source canvas pixels in the PDF', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const canvas = document.createElement('canvas');
     canvas.width = 600;
@@ -206,6 +209,7 @@ test('captures source canvas pixels in the PDF', async ({ page }, testInfo) => {
     main.append(canvas);
   });
 
+  await expect(page.getByRole('main').locator('canvas[aria-label="Canvas export marker"]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -251,8 +255,9 @@ test('captures source canvas pixels in the PDF', async ({ page }, testInfo) => {
 
 test('preserves selected and scrolled state in the PDF', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const style = document.createElement('style');
     style.textContent = `
@@ -279,6 +284,7 @@ test('preserves selected and scrolled state in the PDF', async ({ page }, testIn
     scroller.scrollTop = 80;
   });
 
+  await expect(page.getByRole('main').locator('#pdf-select-state-marker')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -324,9 +330,9 @@ test('preserves selected and scrolled state in the PDF', async ({ page }, testIn
 
 test('captures same-origin iframe contents in the PDF', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await nextClick(page);
-  await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();
+  await expect(page.getByText('Click on the largest bar.')).toBeVisible();
   await expect(page.frameLocator('iframe').locator('svg rect')).toHaveCount(7);
 
   await page.getByRole('button', { name: 'Study actions' }).click();
@@ -373,80 +379,64 @@ test('captures same-origin iframe contents in the PDF', async ({ page }, testInf
 test('captures iframe content beyond reported document bounds', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await resetClientStudyState(page);
-  await page.getByRole('tab', { name: 'Example Studies' }).click();
-  const exampleStudies = page.getByLabel('Example Studies');
-  const studyCard = exampleStudies.locator('div').filter({ hasText: 'MVNV Study Replication' }).first();
-  await studyCard.getByText('Go to Study').click();
-  await page.getByRole('tab', { name: 'Browse Components' }).click();
-  await page.getByLabel('Browse Components').getByText('task3', { exact: true }).click();
+  await page.goto('/test-pdf-export');
 
+  // The fixture's SVG overflows an inner scroller, so the iframe document's
+  // own scroll size stops at the viewport while the magenta attribute column
+  // sits past it. Clipping the capture to the document bounds drops that column.
   const frame = page.frameLocator('#root iframe');
-  await expect.poll(() => frame.locator('#topology svg rect').count(), {
-    timeout: 20000,
-  }).toBeGreaterThan(5000);
-  await expect(frame.locator('#searchButton')).toHaveCSS(
-    'background-color',
-    /rgb\((?!239, 239, 239)/,
-  );
+  await expect(frame.locator('#matrix rect.cell')).toHaveCount(1600);
+  await expect(frame.locator('#matrix rect.attribute').first()).toHaveCSS('fill', 'rgb(255, 0, 255)');
+  await expect.poll(() => frame.locator('#scroller').evaluate((scroller) => (
+    scroller.scrollWidth - document.documentElement.scrollWidth
+  ))).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
   const download = await downloadPromise;
-  const downloadPath = testInfo.outputPath('mvnv-multi-edge-adjacency-matrix.pdf');
+  const downloadPath = testInfo.outputPath('wide-matrix.pdf');
   await download.saveAs(downloadPath);
   const pdf = await readFile(downloadPath);
   const jpegImages = extractJpegImages(pdf);
   const largestJpeg = jpegImages.sort((left, right) => right.byteLength - left.byteLength)[0];
 
-  const matrixPixelSummary = await page.evaluate(async (base64) => {
+  const colorSummary = await page.evaluate(async (base64) => {
     const image = new Image();
     image.src = `data:image/jpeg;base64,${base64}`;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 280;
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Canvas rendering is unavailable');
     }
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let attributeColorPixels = 0;
-    let nonWhitePixels = 0;
-    let rightEdgeMatrixPixels = 0;
-    for (let y = 0; y < canvas.height; y += 1) {
-      for (let x = 0; x < canvas.width; x += 1) {
-        const index = (y * canvas.width + x) * 4;
-        const red = pixels[index];
-        const green = pixels[index + 1];
-        const blue = pixels[index + 2];
-        const isNonWhite = red < 245 || green < 245 || blue < 245;
-        if (x >= 150 && x < 270 && y >= 55 && y < 165 && isNonWhite) {
-          nonWhitePixels += 1;
-        }
-        if (x >= 255 && x < 285 && y >= 95 && y < 115 && isNonWhite) {
-          rightEdgeMatrixPixels += 1;
-        }
-        if (
-          x >= 285 && x < 325 && y >= 95 && y < 245
-          && Math.max(red, green, blue) - Math.min(red, green, blue) > 35
-        ) {
-          attributeColorPixels += 1;
-        }
+    let attributePixels = 0;
+    let matrixPixels = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const blue = pixels[index + 2];
+      if (red > 200 && green < 80 && blue > 200) {
+        attributePixels += 1;
+      }
+      if (red < 80 && green > 140 && blue < 130) {
+        matrixPixels += 1;
       }
     }
-    return { attributeColorPixels, nonWhitePixels, rightEdgeMatrixPixels };
+    return { attributePixels, matrixPixels };
   }, Buffer.from(largestJpeg).toString('base64'));
 
-  expect(matrixPixelSummary.nonWhitePixels).toBeGreaterThan(1000);
-  expect(matrixPixelSummary.rightEdgeMatrixPixels).toBeGreaterThan(100);
-  expect(matrixPixelSummary.attributeColorPixels).toBeGreaterThan(100);
+  expect(colorSummary.matrixPixels).toBeGreaterThan(10000);
+  expect(colorSummary.attributePixels).toBeGreaterThan(1000);
 });
 
 test('captures the current frame of same-origin video components', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'Video as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'Video as a Stimulus');
   await page.getByRole('tab', { name: 'Browse Components' }).click();
   await page.getByLabel('Browse Components').getByText('internal', { exact: true }).click();
   const video = page.locator('video');
@@ -490,7 +480,9 @@ test('captures the current frame of same-origin video components', async ({ page
     }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let variedPixels = 0;
+    // A missing frame exports as a flat black or white box, so count pixels
+    // that are neither, independent of how colorful the clip is.
+    let detailPixels = 0;
     const brightnessBuckets = new Set<number>();
     for (let y = 35; y < 160; y += 1) {
       for (let x = 80; x < 230; x += 1) {
@@ -499,26 +491,25 @@ test('captures the current frame of same-origin video components', async ({ page
         const green = pixels[index + 1];
         const blue = pixels[index + 2];
         const brightness = (red + green + blue) / 3;
-        if (brightness > 20 && brightness < 240 && Math.max(red, green, blue) - Math.min(red, green, blue) > 12) {
-          variedPixels += 1;
+        if (brightness > 20 && brightness < 235) {
+          detailPixels += 1;
         }
         brightnessBuckets.add(Math.round(brightness / 8));
       }
     }
 
-    return { brightnessBuckets: brightnessBuckets.size, variedPixels };
+    return { brightnessBuckets: brightnessBuckets.size, detailPixels };
   }, Buffer.from(largestJpeg).toString('base64'));
 
-  expect(framePixelSummary.variedPixels).toBeGreaterThan(500);
+  expect(framePixelSummary.detailPixels).toBeGreaterThan(500);
   expect(framePixelSummary.brightnessBuckets).toBeGreaterThan(12);
 });
 
 test('captures responsive SVG components in the PDF', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await resetClientStudyState(page);
-  await page.getByRole('tab', { name: 'Example Studies' }).click();
   const exampleStudies = page.getByLabel('Example Studies');
-  const studyCard = exampleStudies.locator('div').filter({ hasText: 'Interactive Selections in Scatterplots' }).first();
+  const studyCard = exampleStudies.locator('.mantine-Card-root').filter({ hasText: 'Interactive Selections in Scatterplots' }).first();
   await studyCard.getByText('Go to Study').click();
   await page.getByRole('tab', { name: 'Browse Components' }).click();
   await page.getByLabel('Browse Components').locator('a').filter({ hasText: 'rectangleBrush_q1' }).click();
@@ -567,7 +558,7 @@ test('captures responsive SVG components in the PDF', async ({ page }, testInfo)
 
 test('uses portrait for long components and fits them on a single PDF page', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'Form Elements Demo');
+  await openStudyFromLanding(page, 'Snippets', 'Form Elements Demo');
   await nextClick(page);
   await expect(page.locator('.main input[data-path="q-numerical"]')).toBeVisible();
 
@@ -587,12 +578,19 @@ test('uses portrait for long components and fits them on a single PDF page', asy
 
 test('reports external website components as unsupported instead of downloading an incomplete PDF', async ({ page }) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
-  await nextClick(page);
-  await expect(page.getByText('How many bars have a value greater than 1?')).toBeVisible();
-  await page.locator('input[data-path="html-response"]').fill('2');
-  await nextClick(page);
-  await expect(page.locator('iframe[src^="https://www.revisit.dev"]')).toBeVisible();
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
+  const bars = page.frameLocator('#root iframe').locator('rect.bar');
+  await advanceStudyStep(page);
+  await expect(page.getByText('Click on the largest bar.')).toBeVisible();
+  await bars.nth(3).click();
+  await expect(page.getByRole('main').getByText('1.3', { exact: true })).toBeVisible();
+  await advanceStudyStep(page);
+  await expect(page.getByText('Click on the smallest bar.')).toBeVisible();
+  await bars.nth(6).click();
+  await expect(page.getByRole('main').getByText('-0.3', { exact: true })).toBeVisible();
+  await page.locator('[data-question-id="majority"]').getByRole('radio', { name: 'Positive' }).check();
+  await advanceStudyStep(page);
+  await expect(page.locator('iframe[src^="https://ourworldindata.org/grapher/"]')).toBeVisible();
   let downloaded = false;
   page.on('download', () => { downloaded = true; });
 
@@ -606,8 +604,9 @@ test('reports external website components as unsupported instead of downloading 
 
 test('reports inaccessible sandboxed iframe content as unsupported', async ({ page }) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'HTML as a Stimulus');
+  await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', '');
@@ -617,6 +616,7 @@ test('reports inaccessible sandboxed iframe content as unsupported', async ({ pa
   let downloaded = false;
   page.on('download', () => { downloaded = true; });
 
+  await expect(page.getByRole('main').locator('iframe[sandbox]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
 

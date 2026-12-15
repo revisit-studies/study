@@ -11,12 +11,25 @@ import {
   handleTaskRecordings,
 } from '../handleDownloadFiles';
 import { makeStudyConfig, makeStorageEngine } from '../../tests/utils';
+import { DeferredModuleLoadError } from '../deferredModules';
+import type * as DeferredModules from '../deferredModules';
+import { showNotification } from '../notifications';
+
+const zipLoader = vi.hoisted(() => ({ failure: null as unknown }));
+
+vi.mock('../deferredModules', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeferredModules>();
+  return { ...actual, loadJsZip: () => (zipLoader.failure ? Promise.reject(zipLoader.failure) : actual.loadJsZip()) };
+});
+
+vi.mock('../notifications', () => ({ showNotification: vi.fn() }));
 
 const mockUrl = 'blob:mock-object-url';
 
 let clickSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  zipLoader.failure = null;
   URL.createObjectURL = vi.fn(() => mockUrl);
   URL.revokeObjectURL = vi.fn();
   clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { });
@@ -140,6 +153,14 @@ describe('downloadConfigFile', () => {
 });
 
 describe('downloadConfigFilesZip', () => {
+  test('asks for a reload when the zip code cannot be downloaded', async () => {
+    zipLoader.failure = new DeferredModuleLoadError(new TypeError('Failed to fetch dynamically imported module'));
+
+    await expect(downloadConfigFilesZip({ studyId: 'zip-study', configs: [], hashes: ['h1'] })).rejects.toBe(zipLoader.failure);
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Download failed', color: 'red' }));
+  });
+
   test('creates a zip containing one JSON file per matching hash and downloads it', async () => {
     const config = makeStudyConfig();
 

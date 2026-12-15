@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import {
-  afterEach, beforeEach, describe, expect, it, test, vi,
+  afterEach, beforeAll, beforeEach, describe, expect, it, test, vi,
 } from 'vitest';
 import type {
   CheckboxResponse, CustomResponse, DateResponse, DropdownResponse, LongTextResponse, MatrixResponse,
@@ -27,6 +27,20 @@ import {
   usesStandaloneDontKnowField,
 } from '../responseErrors';
 import { validateResponse } from '../responseValidation';
+import { preloadStudyModules } from '../../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'demo-form-elements/assets/CustomResponseCard.tsx',
+    'test-response-functions/assets/ContainsChart.response.ts',
+    'test-response-functions/assets/EmptyStringValidation.response.ts',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+    'test-response-functions/assets/SelectionScore.response.ts',
+  ]);
+});
 
 test('built-in responses run study validation after built-in checks', () => {
   const response: NumericalResponse = {

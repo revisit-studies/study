@@ -7,4 +7,4 @@ It also demonstrates how to implement undo/redo in a stimulus.
  * [dots-count.html](https://github.com/revisit-studies/study/blob/main/public/demo-html-trrack/assets/dots-count.html)
 
 ## Relevant documentation:
- * [Provenance Tracking](https://revisit.dev/docs/designing-studies/provenance-tracking/)
+ * [Provenance Tracking](https://revisit.dev/docs/designing-studies/recording/provenance-tracking/)

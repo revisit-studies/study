@@ -13,6 +13,7 @@ import { getStudyConfig, resolveConfigKey } from '../../utils/fetchConfig';
 import { useAsync } from '../../store/hooks/useAsync';
 import { makeGlobalConfig, makeStudyConfig } from '../../tests/utils';
 import { parseStudyConfig } from '../../parser/parser';
+import { StudyModuleLoadError } from '../../utils/studyModules';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
@@ -131,6 +132,12 @@ vi.mock('../../components/downloader/DownloadButtons', () => ({
   DownloadButtons: () => <div>DownloadButtons</div>,
 }));
 
+const studyModuleMocks = vi.hoisted(() => ({ ensure: vi.fn(async (_config: unknown, _options?: { requireDynamicFunctions?: boolean }) => undefined) }));
+vi.mock('../../utils/studyModules', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  ensureStudyConfigModules: studyModuleMocks.ensure,
+}));
+
 vi.mock('../../components/StartupErrorScreen', () => ({
   StartupErrorScreen: () => <div role="alert">startup fallback</div>,
 }));
@@ -218,6 +225,7 @@ describe('StudyAnalysisTabs', () => {
       value: {}, status: 'success', execute: () => Promise.resolve(), error: null,
     } as ReturnType<typeof useAsync>;
     vi.mocked(useAsync).mockImplementation(() => currentStable);
+    studyModuleMocks.ensure.mockImplementation(async () => undefined);
   });
 
   afterEach(() => {
@@ -240,6 +248,32 @@ describe('StudyAnalysisTabs', () => {
     render(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
     await waitFor(() => expect(screen.getByText('StageManagementItem')).toBeDefined());
     expect(screen.queryByTestId('not-found')).toBeNull();
+  });
+
+  test('shows the startup error instead of statistics when a scorer of the study config fails to download', async () => {
+    vi.mocked(getStudyConfig).mockResolvedValue({ ...makeStudyConfig(), errors: [], warnings: [] });
+    studyModuleMocks.ensure.mockRejectedValueOnce(new StudyModuleLoadError(['my-study/assets/Score.ts']));
+
+    render(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
+
+    await waitFor(() => expect(screen.getByText('startup fallback')).toBeDefined());
+    expect(studyModuleMocks.ensure).toHaveBeenCalledWith(expect.anything(), { requireDynamicFunctions: false });
+  });
+
+  test('shows the startup error instead of statistics when a scorer of an archived config fails to download', async () => {
+    const archived = makeStudyConfig();
+    mockStorageEngine!.getAllConfigsFromHash = vi.fn().mockResolvedValue({ 'archived-hash': archived });
+    mockStorageEngine!.getStageData = vi.fn().mockResolvedValue({ allStages: [] });
+    vi.mocked(getStudyConfig).mockResolvedValue({ ...makeStudyConfig(), errors: [], warnings: [] });
+    studyModuleMocks.ensure.mockImplementation(async (config: unknown) => {
+      if (Array.isArray(config)) throw new StudyModuleLoadError(['my-study/assets/OldScore.ts']);
+      return undefined;
+    });
+
+    render(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
+
+    await waitFor(() => expect(screen.getByText('startup fallback')).toBeDefined());
+    expect(studyModuleMocks.ensure).toHaveBeenCalledWith([archived], { requireDynamicFunctions: false });
   });
 
   test('shows 404 with the study email for an unknown analysis tab', async () => {

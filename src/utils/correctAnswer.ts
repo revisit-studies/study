@@ -20,6 +20,37 @@ type ResponseFunctionModule = {
 
 export const RESPONSE_CORRECTNESS_THRESHOLD = 1;
 
+function getCorrectAnswerBoundsError(answer: Answer): string | undefined {
+  const { acceptableLow, acceptableHigh } = answer;
+  if (acceptableLow === undefined && acceptableHigh === undefined) return undefined;
+  if (acceptableLow !== undefined && !Number.isFinite(acceptableLow)) return 'acceptableLow must be a finite number';
+  if (acceptableHigh !== undefined && !Number.isFinite(acceptableHigh)) return 'acceptableHigh must be a finite number';
+  if (acceptableLow !== undefined && acceptableHigh !== undefined && acceptableLow > acceptableHigh) {
+    return 'acceptableLow cannot be greater than acceptableHigh';
+  }
+
+  if (answer.answer === undefined) return undefined;
+  // A templated answer is only known once participant parameters resolve.
+  if (typeof answer.answer === 'string' && /\{\{\s*[A-Za-z_][\w-]*\s*\}\}/.test(answer.answer)) return undefined;
+  const numericAnswer = typeof answer.answer === 'number'
+    ? Number.isFinite(answer.answer) ? answer.answer : undefined
+    : typeof answer.answer === 'string' && answer.answer.trim() !== '' && Number.isFinite(Number(answer.answer))
+      ? Number(answer.answer)
+      : undefined;
+  if (numericAnswer === undefined) return 'answer must be a finite number when numeric bounds are set';
+  if (acceptableLow !== undefined && numericAnswer < acceptableLow) return `answer must be greater than or equal to acceptableLow (${acceptableLow})`;
+  if (acceptableHigh !== undefined && numericAnswer > acceptableHigh) return `answer must be less than or equal to acceptableHigh (${acceptableHigh})`;
+  return undefined;
+}
+
+export function getCorrectAnswerConfigError(answer: Answer): string | undefined {
+  if (answer.answer === undefined && !answer.acceptableAnswers?.length
+    && answer.acceptableLow === undefined && answer.acceptableHigh === undefined) {
+    return 'A correctAnswer must define an answer, a non-empty acceptableAnswers list, or a numeric bound';
+  }
+  return getCorrectAnswerBoundsError(answer);
+}
+
 export function answerSnapshotMatches(
   checkAnswer: Pick<CheckAnswerState, 'answerSnapshot'> | undefined,
   answer: StoredAnswer['answer'],
@@ -101,7 +132,7 @@ export function getResponseValidationResultError(result: unknown, path: string):
   return null;
 }
 
-export type AnswerStatus = 'correct' | 'incorrect' | 'partially correct';
+export type AnswerStatus = 'correct' | 'almost correct' | 'incorrect' | 'partially correct';
 
 export function evaluateSelectionAnswer(
   userAnswer: unknown,
@@ -194,13 +225,16 @@ export function getMatrixQuestionIds(response?: Response): string[] | undefined 
     : undefined;
 }
 
-/** Use the complete accepted rule when no preferred exact answer is configured. */
+/** Describe the configured answer and any accepted alternatives or numeric bounds. */
 export function getCorrectAnswerDisplayValue(rule?: Answer): unknown {
-  if (rule?.answer !== undefined) return rule.answer;
-  const { acceptableAnswers, acceptableLow, acceptableHigh } = rule ?? {};
-  if (acceptableAnswers === undefined && acceptableLow === undefined && acceptableHigh === undefined) return undefined;
-  if (acceptableAnswers !== undefined && acceptableLow === undefined && acceptableHigh === undefined) return acceptableAnswers;
+  const {
+    answer, acceptableAnswers, acceptableLow, acceptableHigh,
+  } = rule ?? {};
+  const hasBounds = acceptableLow !== undefined || acceptableHigh !== undefined;
+  if (acceptableAnswers === undefined && !hasBounds) return answer;
+  if (answer === undefined && !hasBounds) return acceptableAnswers;
   return {
+    ...(answer !== undefined ? { answer } : {}),
     ...(acceptableAnswers !== undefined ? { acceptableAnswers } : {}),
     ...(acceptableLow !== undefined ? { acceptableLow } : {}),
     ...(acceptableHigh !== undefined ? { acceptableHigh } : {}),
@@ -226,14 +260,14 @@ export function responseAnswerIsCorrect(
     matrixQuestionIds: options.matrixQuestionIds,
   }))) return true;
 
-  // Numeric bounds define accepted answers independently of a preferred answer.
-  if (acceptableLow !== undefined || acceptableHigh !== undefined) {
-    if ((typeof responseUserAnswer !== 'number' && typeof responseUserAnswer !== 'string')
-      || String(responseUserAnswer).trim() === '') return false;
+  // Numeric bounds accept in-range values in addition to the answer itself.
+  if ((acceptableLow !== undefined || acceptableHigh !== undefined)
+    && (typeof responseUserAnswer === 'number' || typeof responseUserAnswer === 'string')
+    && String(responseUserAnswer).trim() !== '') {
     const value = Number(responseUserAnswer);
-    return Number.isFinite(value)
+    if (Number.isFinite(value)
       && (acceptableLow === undefined || value >= acceptableLow)
-      && (acceptableHigh === undefined || value <= acceptableHigh);
+      && (acceptableHigh === undefined || value <= acceptableHigh)) return true;
   }
 
   if (responseCorrectAnswer === undefined) return false;
@@ -290,6 +324,19 @@ export function responseAnswerIsCorrect(
   }
 
   return compareResponseValues(responseUserAnswer, responseCorrectAnswer, 'equals');
+}
+
+/** A value within acceptableLow/acceptableHigh that does not match the configured answer is almost correct. */
+export function responseAnswerIsAlmostCorrect(
+  responseUserAnswer: StoredAnswer['answer'][string] | undefined,
+  correctAnswer: Answer | undefined,
+): boolean {
+  if (correctAnswer?.answer === undefined
+    || (correctAnswer.acceptableLow === undefined && correctAnswer.acceptableHigh === undefined)) return false;
+  return responseAnswerIsCorrect(responseUserAnswer, undefined, correctAnswer.acceptableLow, correctAnswer.acceptableHigh)
+    && !responseAnswerIsCorrect(responseUserAnswer, correctAnswer.answer, undefined, undefined, {
+      acceptableAnswers: correctAnswer.acceptableAnswers,
+    });
 }
 
 export type ResponseAnswerScoreResult = { score: number | null; error: boolean };

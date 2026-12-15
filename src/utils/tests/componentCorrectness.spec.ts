@@ -1,9 +1,22 @@
-import { expect, test, vi } from 'vitest';
+import {
+  beforeAll, expect, test, vi,
+} from 'vitest';
 import type { IndividualComponent, JsonValue, Response } from '../../parser/types';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
 import { componentAnswersAreCorrect, getComponentAnswerStatus } from '../componentCorrectness';
 import { getApplicableCorrectAnswers } from '../responseVisibility';
 import { conditionIsTriggered, getSkipConditionCorrectAnswers } from '../skipConditions';
+import { preloadStudyModules } from '../studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-response-functions/assets/CustomPartialScore.tsx',
+    'test-response-functions/assets/EvenNumber.response.ts',
+    'test-response-functions/assets/GameScore.ts',
+    'test-response-functions/assets/PartialScore.response.ts',
+  ]);
+});
 
 const component: IndividualComponent = {
   type: 'questionnaire',

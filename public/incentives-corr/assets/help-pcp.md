@@ -3,7 +3,7 @@
 ### What is correlation
 Correlation, roughly defined, is the degree to which two variables are related. Correlation between two variables is described using a value known as a correlation coefficient. The larger the r value the more correlated the data. For example 0 implies no correlation, 0.1 implies a small or “low” correlation, and 1 implies a large or “high” correlation. Below are several examples of variables which have different degrees of correlation:
 
-<img style="margin: auto" src="./incentives-corr/assets/img/tutorial/01-corr-pcp-pos.jpg" alt="corr-pos-pcp-examples" width="95%"/><br/>
+<img style="margin: auto" src="https://raw.githubusercontent.com/revisit-studies/library-assets/v2/studies/incentives-corr/img/tutorial/01-corr-pcp-pos.jpg" alt="corr-pos-pcp-examples" width="95%"/><br/>
 
 ### Examples
 

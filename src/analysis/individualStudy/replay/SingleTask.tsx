@@ -150,9 +150,9 @@ export function SingleTask({
         y={height - TIMELINE_HEIGHT - LABEL_DISTANCE - labelHeight}
         height={LABEL_HEIGHT}
       >
-        <Center style={{ width: 'fit-content', opacity: labelOpacity }}>
+        <Center style={{ width: 'fit-content' }}>
           <Group wrap="nowrap" gap={2}>
-            <Text truncate={!isHovered} ref={ref} mx={0} style={{ maxWidth: isHovered ? undefined : LABEL_MAX_WIDTH, fontWeight: 600, whiteSpace: 'nowrap' }} size="12px">
+            <Text c={isDimmed ? 'dimmed' : undefined} truncate={!isHovered} ref={ref} mx={0} style={{ maxWidth: isHovered ? undefined : LABEL_MAX_WIDTH, fontWeight: 600, whiteSpace: 'nowrap' }} size="12px">
               {identifier}
             </Text>
             {hasScreenRecording && (
@@ -169,7 +169,7 @@ export function SingleTask({
             )}
             {hasWebcamRecording && (
               <IconCamera
-                color="orange"
+                color="var(--mantine-color-orange-text)"
                 size="14"
               />
             )}

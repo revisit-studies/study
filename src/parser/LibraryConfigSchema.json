@@ -4,7 +4,7 @@
   "definitions": {
     "Answer": {
       "additionalProperties": false,
-      "description": "The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.\n\nAnswers are used to defined correct answers for a task. These are generally used in training tasks or if skip logic is required based on the answer. The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields are used to define a range of acceptable answers (inclusive, also used for skip logic and analysis). For example, if the correct answer is 5, and the acceptableLow is 4 and the acceptableHigh is 6, then any answer between 4 and 6 will be considered correct.\n\nHere's an example of how to use the Answer interface to define the correct answer to a question:\n\n```json {   \"type\": \"markdown\",   \"path\": \"<study-name>/assets/question.md\",   \"response\": [     {       \"id\": \"response1\",       \"prompt\": \"What is 2 + 2?\",       \"location\": \"belowStimulus\",       \"type\": \"numerical\"     }   ],   \"correctAnswer\": [{       \"id\": \"response1\",       \"answer\": 4     }]   } ```\n\nIn this example, the correct answer to the question \"What is 2 + 2?\" is 4. If the participant answers 4, they will be considered correct. If they answer anything other than 4, they will be considered incorrect.",
+      "description": "The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.\n\nThe answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show \"Almost Correct\" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.\n\nHere's an example of how to use the Answer interface to define the correct answer to a question:\n\n```json {   \"type\": \"markdown\",   \"path\": \"<study-name>/assets/question.md\",   \"response\": [     {       \"id\": \"response1\",       \"prompt\": \"What is 2 + 2?\",       \"location\": \"belowStimulus\",       \"type\": \"numerical\"     }   ],   \"correctAnswer\": [{       \"id\": \"response1\",       \"answer\": 4     }]   } ```\n\nIn this example, the correct answer to the question \"What is 2 + 2?\" is 4. If the participant answers 4, they will be considered correct. If they answer anything other than 4, they will be considered incorrect.",
       "properties": {
         "acceptableAnswers": {
           "description": "Accepted complete answers, usable on their own or in addition to answer. Each entry is a complete value, such as a checkbox selection array or a ranking value-to-position object.",
@@ -12,11 +12,11 @@
           "type": "array"
         },
         "acceptableHigh": {
-          "description": "The acceptable high value for the answer. This is used to define a range of acceptable answers.",
+          "description": "Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer.",
           "type": "number"
         },
         "acceptableLow": {
-          "description": "The acceptable low value for the answer. This is used to define a range of acceptable answers.",
+          "description": "Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer.",
           "type": "number"
         },
         "answer": {
@@ -52,6 +52,10 @@
         "properties": {
           "allowFailedTraining": {
             "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+            "type": "boolean"
+          },
+          "allowPauseRecording": {
+            "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
             "type": "boolean"
           },
           "captureGamepad": {
@@ -99,6 +103,10 @@
           },
           "hideCheckAnswerButton": {
             "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+            "type": "boolean"
+          },
+          "hideNextButton": {
+            "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
             "type": "boolean"
           },
           "instruction": {
@@ -201,7 +209,7 @@
             "type": "boolean"
           },
           "recordScreen": {
-            "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+            "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
             "type": "boolean"
           },
           "recordWebcam": {
@@ -332,6 +340,19 @@
       "additionalProperties": false,
       "description": "The ButtonsResponse interface is used to define the properties of a buttons response. ButtonsResponses render as a list of buttons that the participant can click. When a button is clicked, the value of the button is stored in the data file. Participants can cycle through the options using the arrow keys. ```json {   \"id\": \"buttonsResponse\",   \"type\": \"buttons\",   \"prompt\": \"Click a button\",   \"location\": \"belowStimulus\",   \"default\": \"Option 2\",   \"options\": [     \"Option 1\",     \"Option 2\",     \"Option 3\"   ] } ``` In this example, the participant can click one of the buttons labeled \"Option 1\", \"Option 2\", or \"Option 3\".",
       "properties": {
+        "allowResponseChange": {
+          "description": "Whether the participant may change or clear a selected button. Defaults to true.",
+          "type": "boolean"
+        },
+        "autoAdvanceDelay": {
+          "description": "Delay in milliseconds before submitting after a button is selected. Must be non-negative; defaults to 300.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "autoAdvanceToNextStep": {
+          "description": "Automatically submit and advance after a button is selected. Defaults to false.",
+          "type": "boolean"
+        },
         "default": {
           "description": "The default value of the response. Specify one option value as a string.",
           "type": "string"
@@ -1786,6 +1807,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -1815,6 +1840,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -1892,7 +1921,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -2071,6 +2100,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "baseComponent": {
           "type": "string"
         },
@@ -2119,6 +2152,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -2221,7 +2258,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -2695,6 +2732,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -2724,6 +2765,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -2801,7 +2846,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -3409,6 +3454,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -3438,6 +3487,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -3511,7 +3564,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -4168,6 +4221,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -4197,6 +4254,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -4274,7 +4335,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -4589,6 +4650,13 @@
             }
           ],
           "description": "Message when this response is incorrect. Also used after the final attempt when exhaustedText is absent."
+        },
+        "incorrectTextByValue": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Incorrect-feedback message selected by the submitted option value. Falls back to incorrectText when no value matches.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -5505,6 +5573,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -5538,6 +5610,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -5611,7 +5687,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -5697,6 +5773,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -5726,6 +5806,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -5803,7 +5887,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -5889,6 +5973,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -5922,6 +6010,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -5999,7 +6091,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {
@@ -6085,6 +6177,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -6122,6 +6218,10 @@
         },
         "hideCheckAnswerButton": {
           "description": "Hide the Check Answer button and grade answers on Next instead. Defaults to false. Feedback must be enabled by provideFeedback or answer-level feedback.",
+          "type": "boolean"
+        },
+        "hideNextButton": {
+          "description": "Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed.",
           "type": "boolean"
         },
         "instruction": {
@@ -6199,7 +6299,7 @@
           "type": "boolean"
         },
         "recordScreen": {
-          "description": "Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started.",
+          "description": "Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing.",
           "type": "boolean"
         },
         "recordWebcam": {

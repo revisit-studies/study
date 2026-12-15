@@ -76,21 +76,18 @@ vi.mock('@mantine/core', () => ({
   }: { children: ReactNode; onClick?: () => void; disabled?: boolean; 'aria-label'?: string }) => (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel}>{children}</button>
   ),
-  TextInput: ({ onChange, placeholder }: { onChange?: React.ChangeEventHandler<HTMLInputElement>; placeholder?: string }) => (
-    <input placeholder={placeholder} onChange={onChange} />
+  TextInput: ({
+    onBlur, onChange, placeholder, value, 'aria-label': ariaLabel,
+  }: {
+    onBlur?: () => void; onChange?: React.ChangeEventHandler<HTMLInputElement>; placeholder?: string; value?: string; 'aria-label'?: string;
+  }) => (
+    <input aria-label={ariaLabel} onBlur={onBlur} onChange={onChange} placeholder={placeholder} value={value} />
   ),
   NumberInput: ({
     disabled, onBlur, onChange, placeholder, value, 'aria-label': ariaLabel,
   }: { disabled?: boolean; onBlur?: () => void; onChange?: (value: number | string) => void; placeholder?: string; value?: number | string; 'aria-label'?: string }) => (
     <input disabled={disabled} aria-label={ariaLabel} placeholder={placeholder} value={value ?? ''} onBlur={onBlur} onChange={(event) => onChange?.(event.currentTarget.value === '' ? '' : Number(event.currentTarget.value))} />
   ),
-  ColorInput: ({
-    value, onChange, 'aria-label': ariaLabel,
-  }: {
-    value?: string;
-    onChange?: (value: string) => void;
-    'aria-label'?: string;
-  }) => <input aria-label={ariaLabel} value={value ?? ''} onChange={(event) => onChange?.(event.currentTarget.value)} />,
   ColorPicker: ({
     value, onChange, 'aria-label': ariaLabel,
   }: {
@@ -432,12 +429,12 @@ describe('ManageView', () => {
       render(<StageManagementItem studyId="test-study" />);
     });
     expect(screen.queryByRole('columnheader', { name: 'Edit' })).toBeNull();
-    const editBtn = screen.getByRole('button', { name: 'Edit color for stage DEFAULT' });
+    const editBtn = screen.getByRole('button', { name: 'Change color for stage DEFAULT' });
     await act(async () => { fireEvent.click(editBtn); });
     expect(screen.getByLabelText('Color for stage DEFAULT')).toBeDefined();
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
     await act(async () => { fireEvent.click(cancelBtn); });
-    expect(screen.getByRole('button', { name: 'Edit color for stage DEFAULT' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Change color for stage DEFAULT' })).toBeDefined();
   });
 
   test('StageManagementItem saves only the stage color then refreshes', async () => {
@@ -445,7 +442,7 @@ describe('ManageView', () => {
     await act(async () => {
       render(<StageManagementItem studyId="test-study" />);
     });
-    const editBtn = screen.getByRole('button', { name: 'Edit color for stage DEFAULT' });
+    const editBtn = screen.getByRole('button', { name: 'Change color for stage DEFAULT' });
     await act(async () => { fireEvent.click(editBtn); });
     const saveBtn = screen.getByRole('button', { name: 'Save' });
     await act(async () => { fireEvent.click(saveBtn); });
@@ -535,6 +532,35 @@ describe('ManageView', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
     expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', FIRST_ADDITIONAL_STAGE_COLOR);
     expect(mockStorageEngine!.getStageData).toHaveBeenCalledTimes(2);
+  });
+
+  test('StageManagementItem picks a new stage color from the same palette picker used for editing', async () => {
+    await act(async () => {
+      render(<StageManagementItem studyId="test-study" />);
+    });
+    await act(async () => { fireEvent.click(screen.getByText('Add New Stage')); });
+    expect(screen.queryByLabelText('Color for new stage')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose color for new stage' })); });
+    fireEvent.change(screen.getByLabelText('Color for new stage'), { target: { value: DISTINCT_COLOR_PALETTE[3] } });
+    fireEvent.change(screen.getByPlaceholderText('Enter stage name'), { target: { value: 'NEWSTAGE' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
+    expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', DISTINCT_COLOR_PALETTE[3]);
+  });
+
+  test('StageManagementItem saves an exact hex color and discards invalid input on blur', async () => {
+    await act(async () => {
+      render(<StageManagementItem studyId="test-study" />);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Stage' }));
+    fireEvent.change(screen.getByPlaceholderText('Enter stage name'), { target: { value: 'NEWSTAGE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose color for new stage' }));
+    const hexInput = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex color for new stage' });
+    fireEvent.change(hexInput, { target: { value: '#123abc' } });
+    fireEvent.change(hexInput, { target: { value: '#invalid' } });
+    fireEvent.blur(hexInput);
+    expect(hexInput.value).toBe('#123abc');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
+    expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', '#123abc');
   });
 
   test('StageManagementItem shows each stage participant count and maximum', async () => {
