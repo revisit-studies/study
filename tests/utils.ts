@@ -115,6 +115,17 @@ export async function openStudyFromLanding(
   throw new Error(`Could not find study card in "${sectionLabel}" for matchers: ${matchers.map(String).join(', ')}`);
 }
 
+/**
+ * Waits for a newly opened study's live first step. The startup preview shows the same
+ * content at the bare study path, and React replaces its `<main>` once startup finishes,
+ * so DOM changes or URL reads made before then are lost or stale.
+ */
+export async function waitForLiveFirstStep(page: Page) {
+  await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('main').locator('[data-trial-identifier]')).toBeAttached();
+  await expect.poll(() => new URL(page.url()).pathname.split('/').filter(Boolean).length).toBeGreaterThan(1);
+}
+
 export async function nextClick(page: Page, timeout = 10000) {
   const nextButton = page.getByRole('button', { name: 'Next', exact: true });
   const deadline = Date.now() + timeout;

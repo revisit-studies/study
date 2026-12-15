@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
-  nextClick, openStudyFromLanding, resetClientStudyState,
+  nextClick, openStudyFromLanding, resetClientStudyState, waitForLiveFirstStep,
 } from './utils';
 
 function extractJpegImages(pdf: Uint8Array) {
@@ -119,6 +119,7 @@ test('fits wide development layouts inside the PDF capture', async ({ page }, te
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const marker = document.createElement('div');
     marker.setAttribute('data-pdf-wide-marker', '');
@@ -137,6 +138,7 @@ test('fits wide development layouts inside the PDF capture', async ({ page }, te
     main.append(marker);
   });
 
+  await expect(page.getByRole('main').locator('[data-pdf-wide-marker]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -188,6 +190,7 @@ test('captures source canvas pixels in the PDF', async ({ page }, testInfo) => {
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const canvas = document.createElement('canvas');
     canvas.width = 600;
@@ -206,6 +209,7 @@ test('captures source canvas pixels in the PDF', async ({ page }, testInfo) => {
     main.append(canvas);
   });
 
+  await expect(page.getByRole('main').locator('canvas[aria-label="Canvas export marker"]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -253,6 +257,7 @@ test('preserves selected and scrolled state in the PDF', async ({ page }, testIn
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const style = document.createElement('style');
     style.textContent = `
@@ -279,6 +284,7 @@ test('preserves selected and scrolled state in the PDF', async ({ page }, testIn
     scroller.scrollTop = 80;
   });
 
+  await expect(page.getByRole('main').locator('#pdf-select-state-marker')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
@@ -593,6 +599,7 @@ test('reports inaccessible sandboxed iframe content as unsupported', async ({ pa
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await expect(page.getByText(/embed HTML elements into the study page/i)).toBeVisible();
+  await waitForLiveFirstStep(page);
   await page.getByRole('main').evaluate((main) => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', '');
@@ -602,6 +609,7 @@ test('reports inaccessible sandboxed iframe content as unsupported', async ({ pa
   let downloaded = false;
   page.on('download', () => { downloaded = true; });
 
+  await expect(page.getByRole('main').locator('iframe[sandbox]')).toBeAttached();
   await page.getByRole('button', { name: 'Study actions' }).click();
   await page.getByRole('menuitem', { name: 'Export page as PDF' }).click();
 
