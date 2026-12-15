@@ -25,6 +25,12 @@ const latinSquareConfig: StudyConfig = {
   components: { ...config.components, secondComponent: config.components.testComponent },
   sequence: { order: 'latinSquare', components: ['testComponent', 'secondComponent'] },
 };
+const partialOverrideLatinSquareConfig: StudyConfig = {
+  ...latinSquareConfig,
+  uiConfig: { ...latinSquareConfig.uiConfig, numSequences: 8 },
+  factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+  betweenSubjects: ['fontSize', 'theme'],
+};
 const metadata: ParticipantMetadata = {
   userAgent: 'test-user-agent',
   resolution: { width: 1920, height: 1080 },
@@ -486,6 +492,59 @@ describe('stage capacity', () => {
     const replacement = await storageEngine.initializeParticipantSession({}, latinSquareConfig, metadata, 'replacement');
 
     expect(replacement.sequence.parameters).toEqual(rejected.sequence.parameters);
+    expect(replacement.sequence.components).toEqual(rejected.sequence.components);
+  });
+
+  test.each([null, 16])('balances task-order rows under a partial override with stage maximum %s', async (maxParticipants) => {
+    const studyConfig = partialOverrideLatinSquareConfig;
+    const sequences = generateSequenceArray(studyConfig);
+    await storageEngine.setSequenceArray(sequences);
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants });
+
+    const assigned: Sequence[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const participant = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, studyConfig, metadata, `pinned-${index}`);
+      assigned.push(participant.sequence);
+    }
+
+    expect(assigned.every(({ parameters }) => parameters?.fontSize === 'large')).toBe(true);
+    ['light', 'dark'].forEach((theme) => {
+      const expectedOrders = sequences
+        .filter(({ parameters }) => parameters?.fontSize === 'large' && parameters.theme === theme)
+        .map(({ components }) => components);
+      expect(expectedOrders).toHaveLength(2);
+      expect(expectedOrders[0]).not.toEqual(expectedOrders[1]);
+
+      const assignedOrders = assigned.filter(({ parameters }) => parameters?.theme === theme).map(({ components }) => components);
+      const firstPass = assignedOrders.slice(0, 2);
+      const secondPass = assignedOrders.slice(2);
+      expect(firstPass).toEqual(expect.arrayContaining(expectedOrders));
+      expect(secondPass).toHaveLength(2);
+      expect(secondPass).toEqual(expect.arrayContaining(expectedOrders));
+    });
+  });
+
+  test('fills the freed task order within the same combination under a partial override', async () => {
+    const studyConfig = partialOverrideLatinSquareConfig;
+    await storageEngine.setSequenceArray(generateSequenceArray(studyConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants: 8 });
+
+    const participants: ParticipantData[] = [];
+    const link = { fontSize: 'large' };
+    for (let index = 0; index < 4; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      participants.push(await storageEngine.initializeParticipantSession(link, studyConfig, metadata, `pinned-${index}`));
+    }
+
+    const lightParticipants = participants.filter(({ sequence }) => sequence.parameters?.theme === 'light');
+    expect(lightParticipants).toHaveLength(2);
+    const [retained, rejected] = lightParticipants;
+    expect(rejected.sequence.components).not.toEqual(retained.sequence.components);
+    await storageEngine.rejectParticipant(rejected.participantId, 'Test task-order replacement');
+
+    const replacement = await storageEngine.initializeParticipantSession(link, studyConfig, metadata, 'replacement');
+    expect(replacement.sequence.parameters).toMatchObject({ fontSize: 'large', theme: 'light' });
     expect(replacement.sequence.components).toEqual(rejected.sequence.components);
   });
 
