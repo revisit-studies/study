@@ -64,7 +64,7 @@ function stopRecorder(recorder: MediaRecorder | null) {
  * When screen or webcam recording is enabled in a stimulus, capture should be called before recording is initiated.
  * When just audio recording is enabled throughout the study, recording is initiated on each screen separately.
  */
-export function useRecording() {
+export function useRecording(onTabCapture?: () => void) {
   const studyConfig = useStudyConfig();
 
   const {
@@ -170,6 +170,9 @@ export function useRecording() {
     isScreenCapturing && !isStartingCapture.current && screenMediaStream.current?.getVideoTracks()[0]?.readyState === 'live'
     && (!requireEntireScreen || !!getEntireScreenVerification())
   ), [getEntireScreenVerification, isScreenCapturing, requireEntireScreen]);
+  const isCapturingTab = useCallback(() => (
+    screenMediaStream.current?.getVideoTracks()[0]?.getSettings().displaySurface === 'browser'
+  ), []);
   const getVisitEntireScreenVerification = useCallback(
     () => (currentTrialName.current === identifier ? visitEntireScreenVerification.current : undefined),
     [identifier],
@@ -238,6 +241,7 @@ export function useRecording() {
     stopRecorder(audioMediaRecorder.current);
 
     stopMediaTracks(audioMediaStream.current);
+    if (onTabCapture && isCapturingTab()) onTabCapture();
     stopMediaTracks(screenMediaStream.current);
     stopMediaTracks(webcamMediaStream.current);
     stopMediaTracks(analysisAudioStream.current);
@@ -256,7 +260,7 @@ export function useRecording() {
     window.setTimeout(() => {
       isStoppingCapture.current = false;
     }, 0);
-  }, []);
+  }, [isCapturingTab, onTabCapture]);
 
   useEffect(() => {
     if (completed) {
@@ -676,6 +680,7 @@ export function useRecording() {
         return;
       }
       screenMediaStream.current = screenStream;
+      if (onTabCapture && isCapturingTab()) onTabCapture();
 
       requestedMedium = 'webcam';
       webcamStream = includeWebcam ? await navigator.mediaDevices.getUserMedia({
@@ -752,7 +757,7 @@ export function useRecording() {
       }
       document.title = pageTitle;
     }
-  }, [currentComponentHasClickToRecord, dataCollectionEnabled, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, setRecordingError, stopScreenCapture]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, isCapturingTab, onTabCapture, pageTitle, recordAudio, recordScreenFPS, requireEntireScreen, setRecordingError, stopScreenCapture]);
 
   useEffect(() => {
     const video = recordVideoRef.current;
@@ -895,6 +900,7 @@ export function useRecording() {
     isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
     isScreenPermission,
     hasActiveScreenCapture,
+    isCapturingTab,
     isScreenShareBlocked: requiresScreenCapture && !isScreenPermission && !hasActiveScreenCapture(),
     hasVisitRecording,
     getVisitEntireScreenVerification,

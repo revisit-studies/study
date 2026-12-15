@@ -72,6 +72,9 @@ export type ProvenanceLocation = ResponseBlockLocation | 'globalStore';
 
 // timestamp, event type, event data
 type FocusEvent = [number, 'focus', string];
+export type WindowFocusState = 'focused' | 'blurred';
+type WindowFocusEvent = [number, 'windowfocus', WindowFocusState | 'visit-end' | 'sampling', 'estimated'?];
+type TabCaptureEvent = [number, 'tabcapture', 'browser'];
 type InputEvent = [number, 'input', string];
 type KeydownEvent = [number, 'keydown', string];
 type KeyupEvent = [number, 'keyup', string];
@@ -90,7 +93,7 @@ type GamepadAxisEvent = [number, 'gamepadaxis', number[]];
 /** A change to the participant's recording state. `paused` and `resumed` apply to all recordings, `muted` and `unmuted` to the microphone. Each trial also starts with an event for any state that is already paused or muted. */
 export type RecordingState = 'paused' | 'resumed' | 'muted' | 'unmuted';
 export type RecordingStateEvent = [number, 'recording', RecordingState];
-export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
+export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | WindowFocusEvent | TabCaptureEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
 
 export type ValidationStatus = {
   valid: boolean;
@@ -157,7 +160,7 @@ export interface StoredAnswer {
   /** Time that the user ended interaction with the component in epoch milliseconds. */
   endTime: number;
   /**
-   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll, visibility, gamepadconnection, gamepadbuttondown, gamepadbuttonup, gamepadaxis or recording), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. Below is an example of the windowEvents list.
+   * A list containing the time (in epoch milliseconds), the event type, and its data. The `windowfocus` events describe document focus during tab capture, with a `visit-end` marker closing each tracked visit. A `sampling` marker and optional `estimated` value identify focus measurements taken by polling. A `tabcapture` event marks potential gaps in visibility tracking.
    *
    * ```json
    * "windowEvents": [

@@ -11,7 +11,11 @@ function setup(query = '?id=frame', uuidAvailable = true) {
     parent, location: { search: query },
     addEventListener: (type: string, handler: (event: unknown) => void) => listeners.set(type, handler),
   };
-  const context = { window, URLSearchParams, structuredClone, crypto: { randomUUID: uuidAvailable ? () => 'document' : undefined }, document: { readyState: 'complete' }, Date, console };
+  const document = { readyState: 'complete', hasFocus: vi.fn(() => true), activeElement: { localName: 'body' } };
+  const now = vi.fn(() => Date.now());
+  const context = {
+    window, URLSearchParams, structuredClone, crypto: { randomUUID: uuidAvailable ? () => 'document' : undefined }, document, Date: { now }, console, queueMicrotask,
+  };
   runInNewContext(source, context);
   const api = (window as unknown as { Revisit: {
     createTrrack: (options: Record<string, unknown>) => ReturnType<typeof initializeTrrack>;
@@ -24,9 +28,11 @@ function setup(query = '?id=frame', uuidAvailable = true) {
     onAnswersReceive: (callback: (data: unknown) => void) => void;
   } }).Revisit;
   return {
-    api, parent,
+    api, parent, document, now,
+    fire: (type: string) => listeners.get(type)?.({}),
     send: (tag: string, message: unknown, sender = parent, factorDefinitions?: Record<string, unknown>) => listeners.get('message')?.({
       source: sender,
+      origin: 'https://study.example',
       data: {
         iframeId: 'frame', type: `@REVISIT_COMMS/${tag}`, message, factorDefinitions,
       },
@@ -36,6 +42,56 @@ function setup(query = '?id=frame', uuidAvailable = true) {
   };
 }
 const resume = { protocolVersion: 1, documentId: 'document', requestId: 'request', isAnalysis: false, answers: { count: 2 } };
+
+test('relays focus to the parent only while the matching observation is active', async () => {
+  const helper = setup('');
+  helper.fire('blur');
+  await Promise.resolve();
+  expect(helper.messages('FOCUS_STATE')).toEqual([]);
+
+  helper.send('FOCUS_TRACKING', { token: 'track', enabled: true }, {});
+  expect(helper.messages('FOCUS_STATE')).toEqual([]);
+  helper.now.mockReturnValue(1000);
+  helper.send('FOCUS_TRACKING', { token: 'track', enabled: true });
+  expect(helper.messages('FOCUS_STATE')[0].message).toEqual({
+    token: 'track', focused: true, nestedFrame: false, timestamp: 1000,
+  });
+  expect(helper.parent.postMessage).toHaveBeenLastCalledWith(expect.any(Object), 'https://study.example');
+
+  helper.now.mockReturnValue(1200);
+  helper.document.hasFocus.mockReturnValue(false);
+  helper.fire('blur');
+  helper.now.mockReturnValue(1500);
+  helper.document.hasFocus.mockReturnValue(true);
+  helper.document.activeElement.localName = 'iframe';
+  await Promise.resolve();
+  expect(helper.messages('FOCUS_STATE')[1].message).toEqual({
+    token: 'track', focused: false, nestedFrame: true, timestamp: 1200,
+  });
+
+  helper.send('FOCUS_TRACKING', { token: 'stale', enabled: false });
+  helper.fire('focus');
+  await Promise.resolve();
+  expect(helper.messages('FOCUS_STATE')).toHaveLength(3);
+  helper.send('FOCUS_TRACKING', { token: 'track', enabled: false });
+  expect(helper.messages('FOCUS_TRACKING_ENDED').map((data) => data.message)).toEqual([{ token: 'track' }]);
+  helper.fire('blur');
+  await Promise.resolve();
+  expect(helper.messages('FOCUS_STATE')).toHaveLength(3);
+});
+
+test('releases the active observation on pagehide without sending queued focus reports', async () => {
+  const helper = setup('');
+  helper.send('FOCUS_TRACKING', { token: 'track', enabled: true });
+  helper.fire('blur');
+  helper.fire('pagehide');
+  helper.fire('focus');
+  await Promise.resolve();
+
+  expect(helper.messages('FOCUS_TRACKING_ENDED').map((data) => data.message)).toEqual([{ token: 'track' }]);
+  expect(helper.parent.postMessage).toHaveBeenLastCalledWith(expect.any(Object), 'https://study.example');
+  expect(helper.messages('FOCUS_STATE')).toHaveLength(1);
+});
 
 test('invalidated managed HTML state uses the replacement initial values and retains old history', async () => {
   const original = initializeTrrack({ registry: Registry.create(), initialState: { budgetAtEntry: 70 } });
