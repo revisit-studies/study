@@ -1,11 +1,20 @@
 /* eslint-disable no-await-in-loop */
-import { test, expect, Locator } from '@playwright/test';
+import {
+  test, expect, Locator, Page,
+} from '@playwright/test';
 import { resetClientStudyState } from './utils';
 
 // Width available to a question's field: the box minus the accent rule and its padding.
 const contentWidth = (locator: Locator) => locator.evaluate((element) => {
   const style = getComputedStyle(element);
   return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+});
+
+// Space between the content edge and each column block, and the space a centered 880px column would have.
+const columnSpace = (page: Page) => page.locator('.main .study-content').evaluate((content) => {
+  const { left, width } = content.getBoundingClientRect();
+  const blocks = [...content.querySelectorAll('.responseBlock-belowStimulus, .stimulus, .responseBlock-actions')];
+  return { blocks: blocks.map((block) => Math.round(block.getBoundingClientRect().left - left)), centered: Math.round((width - 880) / 2) };
 });
 
 test.beforeEach(async ({ page }) => {
@@ -69,6 +78,31 @@ test('form blocks and stimulus center within the available space and allow study
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(form).toHaveCSS('width', '728px');
+});
+
+test('an open sidebar caps the space left of the centered column on wide screens', async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await page.route('**/demo-form-elements/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.uiConfig.withSidebar = true;
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(page.locator('.main')).toHaveAttribute('data-sidebar-open', 'true');
+  await expect.poll(async () => (await columnSpace(page)).blocks).toEqual([120, 120, 120]);
+});
+
+test('without a sidebar, wide screens keep the column centered', async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await page.goto('/demo-form-elements/reviewer-Form%20Elements');
+  await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
+  await expect(page.locator('.main')).toHaveAttribute('data-sidebar-open', 'false');
+  await expect.poll(async () => {
+    const { blocks, centered } = await columnSpace(page);
+    return blocks.map((space) => space - centered);
+  }).toEqual([0, 0, 0]);
 });
 
 test('questions share the markdown edge and carry an accent rule that text does not', async ({ page }) => {

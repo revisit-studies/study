@@ -5,6 +5,11 @@
   margin-inline: auto;
 }
 
+/* Next to the sidebar, keep the 880px column centered but never more than 120px from the sidebar side. */
+:where(.main[data-sidebar-open="true"] .study-content) {
+  padding-right: max(0px, 100% - 880px - 240px);
+}
+
 /* Questions share the stimulus edge; the accent rule, not an indent, sets them apart from text. */
 :where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) :where(.response:not(.response--textOnly, .response--divider)) {
   border-left: 3px solid var(--mantine-primary-color-filled);
