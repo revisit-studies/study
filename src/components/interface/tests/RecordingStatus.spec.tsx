@@ -24,7 +24,7 @@ const defaultRecordingContext = {
   captureErrorMedium: null as 'screen' | 'webcam' | null,
   audioRecordingError: null as string | null,
   isAudioRequestPending: false,
-  isScreenShareBlocked: false,
+  isRecordingBlocked: false,
   currentComponentHasAudioRecording: false,
   currentComponentHasScreenRecording: false,
   currentComponentHasWebcamRecording: false,
@@ -460,12 +460,12 @@ describe('RecordingStatus', () => {
       ]);
     });
 
-    test('shows a denied microphone while the screen-share blocker waits, even on a page without audio', () => {
+    test('shows a denied microphone while the recording blocker waits, even on a page without audio', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasScreenRecording: true,
         studyHasAudioRecording: true,
-        isScreenShareBlocked: true,
+        isRecordingBlocked: true,
         audioRecordingError: 'Microphone permission denied',
         audioStatus: 'denied',
       };

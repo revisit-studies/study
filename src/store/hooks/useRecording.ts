@@ -139,6 +139,7 @@ export function useRecording() {
   const {
     isScreenRecordingPermission,
     isBeforeScreenRecordingPermission,
+    hasRecordingPermissionStep,
     isAfterRecordingPermission,
     studyHasScreenRecording,
     studyHasAudioRecording,
@@ -152,11 +153,18 @@ export function useRecording() {
 
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
+  const isPermissionComponent = isScreenPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
   const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
     || (studyHasScreenRecording && clickedPrevious);
-  const requiresScreenCapture = canRecordScreenVisit && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
-    && !isAnalysis && !completed && currentComponent !== 'end'
+  const requiresVisitCapture = canRecordScreenVisit && !isAnalysis && !completed && currentComponent !== 'end'
     && dataCollectionEnabled && !developmentModeEnabled;
+  const requiresScreenCapture = requiresVisitCapture && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission;
+  // Webcam and microphone capture start on the permission step, so tasks after it need them, for example after a reload.
+  // Without a permission step, the screen-share prompt is the only place capture starts.
+  const requiresWebcamCapture = requiresVisitCapture && currentComponentHasWebcamRecording
+    && isAfterRecordingPermission && !isPermissionComponent;
+  const requiresMicrophoneCapture = requiresVisitCapture && (studyHasScreenRecording || studyHasWebcamRecording)
+    && currentComponentHasAudioRecording && isAfterRecordingPermission && !isPermissionComponent;
   const getEntireScreenVerification = useCallback((): EntireScreenVerification | undefined => {
     const videoTrack = screenMediaStream.current?.getVideoTracks()[0];
     if (!requireEntireScreen || videoTrack?.readyState !== 'live') return undefined;
@@ -186,6 +194,16 @@ export function useRecording() {
   const entireScreenCompatibilityMessage = requireEntireScreen && !navigator.mediaDevices?.getSupportedConstraints?.().displaySurface
     ? 'This browser cannot verify that you are sharing an entire monitor. Make sure you choose an entire monitor, not a window or tab, then confirm it in the preview.'
     : null;
+  const isRequiredCaptureMissing = useCallback(() => (requiresScreenCapture && !hasActiveScreenCapture())
+    || (requiresWebcamCapture && !isWebcamCapturing)
+    || (requiresMicrophoneCapture && !isAudioCapturing), [
+    hasActiveScreenCapture,
+    isAudioCapturing,
+    isWebcamCapturing,
+    requiresMicrophoneCapture,
+    requiresScreenCapture,
+    requiresWebcamCapture,
+  ]);
   const hasVisitRecording = useCallback(
     () => currentTrialName.current === identifier && !!currentMediaRecorder.current,
     [identifier],
@@ -411,7 +429,6 @@ export function useRecording() {
   }, []);
 
   useEffect(() => {
-    const isPermissionComponent = isScreenPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
     const missingRequiredCapture = (currentComponentHasScreenRecording && !isScreenCapturing)
       || (currentComponentHasWebcamRecording && !isWebcamCapturing)
       || ((studyHasScreenRecording || studyHasWebcamRecording) && currentComponentHasAudioRecording && !isAudioCapturing);
@@ -421,7 +438,7 @@ export function useRecording() {
     currentComponent,
     isAudioCapturing,
     isScreenCapturing,
-    isScreenPermission,
+    isPermissionComponent,
     isWebcamCapturing,
     mediaCaptureStarted,
     currentComponentHasScreenRecording,
@@ -885,7 +902,8 @@ export function useRecording() {
     currentComponentHasAudioRecording: pageRecordsAudio,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
-    showDevelopmentRecordingError: mediaCaptureStarted || isAfterRecordingPermission
+    // Without a permission step, no task waits for recording setup.
+    showDevelopmentRecordingError: mediaCaptureStarted || isAfterRecordingPermission || !hasRecordingPermissionStep
       || (isAudioOnlyStudy && !!audioRecordingError),
     isMuted,
     setIsMuted,
@@ -898,7 +916,8 @@ export function useRecording() {
     isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
     isScreenPermission,
     hasActiveScreenCapture,
-    isScreenShareBlocked: requiresScreenCapture && !isScreenPermission && !hasActiveScreenCapture(),
+    isRequiredCaptureMissing,
+    isRecordingBlocked: !isScreenPermission && isRequiredCaptureMissing(),
     hasVisitRecording,
     getVisitEntireScreenVerification,
     entireScreenConfirmationPending,

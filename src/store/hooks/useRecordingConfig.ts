@@ -102,8 +102,9 @@ export function useRecordingConfig() {
 
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
-    // Recording is set up at the first permission step. Without one, every task is past setup.
-    isAfterRecordingPermission: typeof currentStep === 'number' && currentStep > firstRecordingPermission,
+    hasRecordingPermissionStep: firstRecordingPermission !== -1,
+    isAfterRecordingPermission: firstRecordingPermission !== -1
+      && typeof currentStep === 'number' && currentStep > firstRecordingPermission,
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
       && typeof currentStep === 'number' && currentStep < firstScreenPermission,

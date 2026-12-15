@@ -97,7 +97,7 @@ export function RecordingStatus({
     showDevelopmentRecordingError,
     audioStatus,
     isAudioRequestPending,
-    isScreenShareBlocked,
+    isRecordingBlocked,
     studyHasAudioRecording,
     isScreenCapturing,
     hasActiveScreenCapture,
@@ -107,10 +107,10 @@ export function RecordingStatus({
   } = useRecordingContext();
   const isRecordingPermissionPage = currentComponent === '$screen-recording.components.screenRecordingPermission'
     || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
-  // Permission pages and the screen-share blocker request the microphone for later pages, so show its result there too.
+  // Permission pages and the recording blocker request the microphone for later pages, so show its result there too.
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
-    || ((isRecordingPermissionPage || isScreenShareBlocked) && audioStatus !== 'idle');
+    || ((isRecordingPermissionPage || isRecordingBlocked) && audioStatus !== 'idle');
   // Microphone access is granted up front, so make it explicit when this page is not recording audio.
   // A dynamic block reports idle audio while its next trial loads, so wait for the trial.
   const showAudioNotRecorded = studyHasAudioRecording

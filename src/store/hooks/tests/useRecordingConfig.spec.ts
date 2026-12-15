@@ -94,15 +94,18 @@ describe('useRecordingConfig', () => {
 
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.isBeforeScreenRecordingPermission).toBe(medium === 'screen' && step === 0);
+    expect(result.current.hasRecordingPermissionStep).toBe(true);
     expect(result.current.isAfterRecordingPermission).toBe(step > 1);
   });
 
-  test('treats every task as past recording setup when the sequence has no permission step', () => {
+  test('reports when the sequence has no permission step', () => {
     mockStoreState.sequence.components = ['intro', 'trial1'];
-    vi.mocked(useCurrentStep).mockReturnValueOnce(0);
+    vi.mocked(useCurrentStep).mockReturnValueOnce(1);
     vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({ uiConfig: { recordScreen: true } }));
 
-    expect(renderHook(() => useRecordingConfig()).result.current.isAfterRecordingPermission).toBe(true);
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.hasRecordingPermissionStep).toBe(false);
+    expect(result.current.isAfterRecordingPermission).toBe(false);
   });
 
   test('does not exempt a recorded task when an unused permission component and a dynamic block exist', () => {
@@ -118,8 +121,8 @@ describe('useRecordingConfig', () => {
 
     const { result } = renderHook(() => useRecordingConfig());
     expect(result.current.isBeforeScreenRecordingPermission).toBe(false);
-    // The unused permission component is not in the sequence, so this task is not waiting for setup.
-    expect(result.current.isAfterRecordingPermission).toBe(true);
+    expect(result.current.hasRecordingPermissionStep).toBe(false);
+    expect(result.current.isAfterRecordingPermission).toBe(false);
     expect(result.current.currentComponentHasScreenRecording).toBe(true);
   });
 

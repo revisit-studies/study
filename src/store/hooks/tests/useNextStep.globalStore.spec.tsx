@@ -78,8 +78,7 @@ test('keeps a submitted answer but does not advance if monitor sharing ends duri
   let finish!: () => void;
   mocks.save.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
   const recording = {
-    requiresScreenCapture: true,
-    hasActiveScreenCapture: () => sharing,
+    isRequiredCaptureMissing: () => !sharing,
   } as ContextType<typeof RecordingContext>;
   const hook = renderHook(() => useNextStep(), {
     wrapper: ({ children }: { children: ReactNode }) => (

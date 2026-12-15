@@ -18,6 +18,7 @@ const mockAssetOwner = vi.hoisted(() => ({ trialAssetEntry: undefined as { ident
 
 let mockRecordingConfig = {
   studyHasScreenRecording: false,
+  hasRecordingPermissionStep: true,
   isAfterRecordingPermission: false,
   studyHasAudioRecording: false,
   studyHasWebcamRecording: false,
@@ -174,6 +175,7 @@ vi.mock('../../store', async () => ({
 beforeEach(() => {
   mockRecordingConfig = {
     studyHasScreenRecording: false,
+    hasRecordingPermissionStep: true,
     isAfterRecordingPermission: false,
     studyHasAudioRecording: false,
     studyHasWebcamRecording: false,
@@ -1298,6 +1300,58 @@ describe('useRecording pause recording', () => {
   });
 });
 
+// ── required capture after setup ──────────────────────────────────────────────
+
+describe('useRecording required capture after setup', () => {
+  beforeEach(() => {
+    mockCurrentComponent = 'trial';
+    mockRecordingConfig.isAfterRecordingPermission = true;
+  });
+
+  test('blocks a webcam task until the webcam is on again, for example after a reload', async () => {
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRequiredCaptureMissing()).toBe(true);
+    expect(result.current.isRecordingBlocked).toBe(true);
+
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.isWebcamCapturing).toBe(true));
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
+  });
+
+  test('blocks an audio task in a screen study until capture restarts with the microphone', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.studyHasAudioRecording = true;
+    mockRecordingConfig.currentComponentHasAudioRecording = true;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRecordingBlocked).toBe(true);
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isRecordingBlocked).toBe(false));
+  });
+
+  test.each([
+    ['before the permission step', () => { mockRecordingConfig.isAfterRecordingPermission = false; }],
+    ['when the sequence has no permission step', () => {
+      mockRecordingConfig.hasRecordingPermissionStep = false;
+      mockRecordingConfig.isAfterRecordingPermission = false;
+    }],
+    ['on the webcam permission step', () => { mockCurrentComponent = '$webcam-recording.components.webcamRecordingPermission'; }],
+    ['in Development Mode', () => { mockModes.developmentModeEnabled = true; }],
+    ['without data collection', () => { mockModes.dataCollectionEnabled = false; }],
+    ['on a task that does not record the webcam', () => { mockRecordingConfig.currentComponentHasWebcamRecording = false; }],
+  ])('does not require the webcam %s', (_, arrange) => {
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    arrange();
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
+  });
+});
+
 // ── isRejected effect test ─────────────────────────────────────────────────────
 
 describe('useRecording isRejected effect', () => {
@@ -1311,7 +1365,7 @@ describe('useRecording isRejected effect', () => {
       currentComponentHasAudioRecording: true,
     };
     const { result } = renderHook(() => useRecording());
-    expect(result.current.isScreenShareBlocked).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
     expect(result.current.isMicrophoneBlocked).toBe(false);
     expect(result.current.isWaitingForAudioRecording).toBe(false);
   });
@@ -1343,6 +1397,13 @@ describe('useRecording isRejected effect', () => {
     expect(result.current.showDevelopmentRecordingError).toBe(true);
   });
 
+  test('shows Development Mode recording errors from the start when the sequence has no permission step', () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = false;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+  });
+
   test('shows a webcam permission failure after browsing past webcam setup in Development Mode', async () => {
     mockModes.developmentModeEnabled = true;
     mockRecordingConfig.studyHasWebcamRecording = true;
@@ -1357,7 +1418,7 @@ describe('useRecording isRejected effect', () => {
     mockRecordingConfig.isAfterRecordingPermission = true;
     rerender();
     expect(result.current.showDevelopmentRecordingError).toBe(true);
-    expect(result.current.isScreenShareBlocked).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
   });
 
   test('keeps explicit microphone failures visible in Development Mode without a screen permission step', async () => {

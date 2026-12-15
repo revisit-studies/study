@@ -506,10 +506,32 @@ describe('StepRenderer', () => {
     expect(!!queryByRole('dialog', { name: 'Recording Stopped' })).toBe(!developmentMode);
   });
 
-  test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
+  test.each([
+    [true, false, 'Share your screen to continue this task.', 'Share screen', 'startScreenCapture'],
+    [false, false, 'Turn on your webcam to continue this task.', 'Turn on webcam', 'startWebcamCapture'],
+    [false, true, 'Turn on your webcam and microphone to continue this task.', 'Turn on webcam', 'startWebcamCapture'],
+  ] as const)('restarts study capture from the recording blocker (screen=%s, audio=%s)', async (studyHasScreenRecording, studyHasAudioRecording, message, button, action) => {
+    const capture = { startScreenCapture: vi.fn(), startWebcamCapture: vi.fn() };
+    recordingMocks.value = {
+      isRejected: false,
+      isRecordingBlocked: true,
+      studyHasScreenRecording,
+      studyHasAudioRecording,
+      ...capture,
+    };
+    const { getByRole, getByText } = await act(async () => render(<StepRenderer />));
+
+    expect(getByRole('dialog', { name: 'Recording required' })).not.toBeNull();
+    expect(getByText(message)).not.toBeNull();
+    getByRole('button', { name: button }).click();
+    expect(capture[action]).toHaveBeenCalledOnce();
+  });
+
+  test('keeps one persistent alert region in the recording blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      isScreenShareBlocked: true,
+      isRecordingBlocked: true,
+      studyHasScreenRecording: true,
       screenRecordingError,
       audioRecordingError,
     });
@@ -543,7 +565,7 @@ describe('StepRenderer', () => {
     const retryAudioRecording = vi.fn();
     const blockedMicrophone = (isAudioRequestPending: boolean) => ({
       isRejected: false,
-      isScreenShareBlocked: false,
+      isRecordingBlocked: false,
       isMicrophoneBlocked: true,
       isAudioRequestPending,
       retryAudioRecording,
