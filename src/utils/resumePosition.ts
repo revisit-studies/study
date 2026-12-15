@@ -1,5 +1,6 @@
-import type { StudyConfig } from '../parser/types';
+import type { GlobalStoreValues, StudyConfig } from '../parser/types';
 import type { Sequence, StoredAnswer } from '../store/types';
+import { findFuncBlock } from './getSequenceFlatMap';
 import { parseTrialOrder } from './parseTrialOrder';
 import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from './skipConditions';
 
@@ -10,27 +11,49 @@ export function compareTrialPositions(a: TrialPosition, b: TrialPosition) {
   return a.step - b.step || (a.funcIndex ?? -1) - (b.funcIndex ?? -1);
 }
 
+function getTrialPosition(answer: StoredAnswer): TrialPosition | null {
+  const { step, funcIndex } = parseTrialOrder(answer.trialOrder);
+  if (step === null) return null;
+  return funcIndex === null ? { step } : { step, funcIndex };
+}
+
 /**
- * Returns the trial after the furthest submitted one, applying the same skip rules as Next.
- * Participants only move forward from submitted trials, so unanswered trials before this position were skipped.
- * Returns null when nothing has been submitted.
+ * Returns the first unanswered trial on the participant's assigned path, or the end of the study.
+ * Each submitted trial is followed the way Next follows it, through its skip rules.
+ * `storesAfterSubmission` holds each accepted answer's resulting global store values, keyed by identifier.
  */
 export function getResumePosition(
   answers: Record<string, StoredAnswer>,
   sequence: Sequence,
   flatSequence: string[],
   studyConfig: StudyConfig,
-): TrialPosition | null {
-  const furthest = Object.values(answers).reduce<TrialPosition | null>((latest, answer) => {
-    const { step, funcIndex } = parseTrialOrder(answer.trialOrder);
-    if (answer.endTime <= 0 || step === null) return latest;
-    const position = funcIndex === null ? { step } : { step, funcIndex };
-    return !latest || compareTrialPositions(position, latest) > 0 ? position : latest;
-  }, null);
-  if (!furthest) return null;
+  storesAfterSubmission: Record<string, GlobalStoreValues> = {},
+): TrialPosition {
+  const submitted = Object.values(answers).filter((answer) => answer.endTime > 0 && getTrialPosition(answer));
+  const lastSubmittedStep = Math.max(-1, ...submitted.map((answer) => getTrialPosition(answer)!.step));
+  const findSubmitted = (position: TrialPosition) => submitted.find((answer) => compareTrialPositions(getTrialPosition(answer)!, position) === 0);
+  const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(answers);
+  const getSkipTarget = (step: number, answer: StoredAnswer) => getSkipTargetStep(step, sequence, flatSequence, answersForSkipEvaluation, studyConfig, storesAfterSubmission[answer.identifier]);
 
-  const skipTarget = getSkipTargetStep(furthest.step, sequence, flatSequence, getStoredAnswersForSkipEvaluation(answers), studyConfig);
-  if (skipTarget !== null) return { step: skipTarget };
-  // A dynamic block decides from its next iteration whether it continues or moves to the following step.
-  return furthest.funcIndex === undefined ? { step: furthest.step + 1 } : { step: furthest.step, funcIndex: furthest.funcIndex + 1 };
+  let step = 0;
+  while (step < flatSequence.length && flatSequence[step] !== 'end') {
+    let skipTarget: number | null = null;
+    if (findFuncBlock(flatSequence[step], sequence)) {
+      let funcIndex = 0;
+      let answer = findSubmitted({ step, funcIndex });
+      while (answer && skipTarget === null) {
+        skipTarget = getSkipTarget(step, answer);
+        funcIndex += 1;
+        answer = findSubmitted({ step, funcIndex });
+      }
+      // The block ends only when its function returns no task, which is not saved; a later submission shows it ended.
+      if (skipTarget === null && lastSubmittedStep <= step) return { step, funcIndex };
+    } else {
+      const answer = findSubmitted({ step });
+      if (!answer) return { step };
+      skipTarget = getSkipTarget(step, answer);
+    }
+    step = skipTarget ?? step + 1;
+  }
+  return { step };
 }

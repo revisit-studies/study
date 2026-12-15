@@ -186,7 +186,7 @@ describe('StudyRouteGuard', () => {
   });
 
   test.each([
-    ['the next unanswered trial', encryptIndex(1)],
+    ['the next unanswered trial', `${encryptIndex(1)}/${encryptIndex(0)}`],
     ['a later trial', encryptIndex(2)],
   ])('stays on %s', (_, path) => {
     submit('intro_0', 'intro', '0');
@@ -199,7 +199,6 @@ describe('StudyRouteGuard', () => {
 
   test.each([
     ['Development Mode', () => { developmentModeEnabled = true; }],
-    ['global store studies', () => { config = { ...studyConfig, globalVariables: {} }; }],
   ])('keeps a submitted trial open for %s', (_, configure) => {
     submit('intro_0', 'intro', '0');
     configure();
@@ -208,6 +207,15 @@ describe('StudyRouteGuard', () => {
 
     expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
     expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test('resumes global store studies', async () => {
+    config = { ...studyConfig, globalVariables: {} };
+    submit('intro_0', 'intro', '0');
+
+    renderLivePath(encryptIndex(0));
+
+    expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(0)}`)).toBeTruthy();
   });
 
   test('keeps a submitted trial open for analysis', () => {

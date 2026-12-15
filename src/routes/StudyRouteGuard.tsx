@@ -2,6 +2,7 @@ import { ReactNode, useRef } from 'react';
 import { useParams } from 'react-router';
 import { useStartupInteractionBlocked } from '../components/StartupContext';
 import { ResourceNotFound } from '../ResourceNotFound';
+import { getActiveGlobalStoreSubmissions } from '../store/globalStoreProvenance';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useFlatSequence, useStoreSelector } from '../store/store';
@@ -18,6 +19,7 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const flatSequence = useFlatSequence();
   const answers = useStoreSelector((state) => state.answers);
   const sequence = useStoreSelector((state) => state.sequence);
+  const globalStoreGraph = useStoreSelector((state) => state.globalStoreGraph);
   const developmentModeEnabled = useStoreSelector((state) => state.modes.developmentModeEnabled);
   const isAnalysis = useIsAnalysis();
   const studyId = useStudyId();
@@ -79,11 +81,12 @@ export function StudyRouteGuard({ children }: { children: ReactNode }) {
   const step = index === undefined ? null : parseStepIndex(index);
   if (step !== null && !resumeChecked.current) {
     // Redirect before a submitted or skipped trial, or its permission prompts, can render.
-    // Global store studies keep their own history navigation.
-    if (!studyConfig.globalVariables && !isAnalysis && !developmentModeEnabled) {
-      const resume = getResumePosition(answers, sequence, flatSequence, studyConfig);
+    if (!isAnalysis && !developmentModeEnabled) {
+      const storesAfterSubmission = Object.fromEntries(getActiveGlobalStoreSubmissions(globalStoreGraph)
+        .map(({ submission, values }) => [submission.answer.identifier, values]));
+      const resume = getResumePosition(answers, sequence, flatSequence, studyConfig, storesAfterSubmission);
       const current = { step, funcIndex: funcIndex === undefined ? undefined : parseStepIndex(funcIndex)! };
-      if (resume && compareTrialPositions(current, resume) < 0) {
+      if (compareTrialPositions(current, resume) < 0) {
         const resumeFuncIndex = resume.funcIndex === undefined ? '' : `/${encryptIndex(resume.funcIndex)}`;
         return <NavigateWithParams to={`/${studyId}/${encryptIndex(resume.step)}${resumeFuncIndex}`} replace />;
       }

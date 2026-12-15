@@ -14,10 +14,11 @@ const studyConfig = makeStudyConfig({
     },
     middle: { type: 'markdown', path: 'middle.md', response: [] },
     target: { type: 'markdown', path: 'target.md', response: [] },
+    outro: { type: 'markdown', path: 'outro.md', response: [] },
   },
 });
 
-// intro (0), gated block [gate (1)] that skips to target, middle (2), target (3), adaptive (4), end (5).
+// intro (0), gated block [gate (1)] that skips to target, middle (2), target (3), adaptive (4), outro (5), end (6).
 const sequence: Sequence = {
   orderPath: 'root',
   order: 'fixed',
@@ -37,9 +38,10 @@ const sequence: Sequence = {
     {
       id: 'adaptive', orderPath: 'root-4', order: 'dynamic', components: [], skip: [],
     },
+    'outro',
   ],
 };
-const flatSequence = ['intro', 'gate', 'middle', 'target', 'adaptive', 'end'];
+const flatSequence = ['intro', 'gate', 'middle', 'target', 'adaptive', 'outro', 'end'];
 
 function submitted(identifier: string, trialOrder: string, answer: StoredAnswer['answer'] = {}) {
   return {
@@ -56,11 +58,11 @@ function unanswered(identifier: string, trialOrder: string) {
 const resume = (answers: Record<string, StoredAnswer>) => getResumePosition(answers, sequence, flatSequence, studyConfig);
 
 describe('getResumePosition', () => {
-  test('does not resume before anything is submitted', () => {
-    expect(resume({ ...unanswered('intro_0', '0'), ...unanswered('gate_1', '1') })).toBeNull();
+  test('starts at the first trial before anything is submitted', () => {
+    expect(resume({ ...unanswered('intro_0', '0'), ...unanswered('gate_1', '1') })).toEqual({ step: 0 });
   });
 
-  test('resumes after the furthest submitted trial regardless of answer order', () => {
+  test('resumes at the first unanswered trial regardless of answer order', () => {
     expect(resume({
       ...submitted('middle_2', '2'),
       ...submitted('intro_0', '0'),
@@ -69,31 +71,61 @@ describe('getResumePosition', () => {
     })).toEqual({ step: 3 });
   });
 
-  test('follows the skip rule of the furthest submitted trial', () => {
-    expect(resume({
+  test('follows skip rules past skipped trials', () => {
+    const answers = {
       ...submitted('intro_0', '0'),
       ...submitted('gate_1', '1', { q: 'no' }),
       ...unanswered('middle_2', '2'),
       ...unanswered('target_3', '3'),
-    })).toEqual({ step: 3 });
+    };
+    expect(resume(answers)).toEqual({ step: 3 });
+    expect(resume({ ...answers, ...submitted('target_3', '3') })).toEqual({ step: 4, funcIndex: 0 });
   });
 
-  test('does not return a skipped trial behind the furthest submitted trial', () => {
+  test('returns a trial that became reachable after an earlier answer changed', () => {
+    // The participant skipped middle, submitted target, then used Previous to change gate so middle is required.
     expect(resume({
       ...submitted('intro_0', '0'),
-      ...submitted('gate_1', '1', { q: 'no' }),
+      ...submitted('gate_1', '1', { q: 'yes' }),
       ...unanswered('middle_2', '2'),
       ...submitted('target_3', '3'),
-    })).toEqual({ step: 4 });
+    })).toEqual({ step: 2 });
   });
 
-  test('resumes a dynamic block at the iteration after its furthest submitted iteration', () => {
-    expect(resume({
+  test('evaluates global variable skip rules with the store after each submission', () => {
+    const globalConfig = { ...studyConfig, globalVariables: { skipMiddle: false } };
+    const globalSequence: Sequence = {
+      ...sequence,
+      components: sequence.components.map((component) => (typeof component === 'string' || component.order === 'dynamic' ? component : {
+        ...component,
+        skip: [{
+          check: 'globalVariable', variable: 'skipMiddle', comparison: 'equals', value: true, to: 'target',
+        }],
+      })),
+    };
+    const answers = { ...submitted('intro_0', '0'), ...submitted('gate_1', '1') };
+
+    expect(getResumePosition(answers, globalSequence, flatSequence, globalConfig, { gate_1: { skipMiddle: true } })).toEqual({ step: 3 });
+    expect(getResumePosition(answers, globalSequence, flatSequence, globalConfig, { gate_1: { skipMiddle: false } })).toEqual({ step: 2 });
+  });
+
+  describe('with a dynamic block', () => {
+    const throughBlock = {
+      ...submitted('intro_0', '0'),
+      ...submitted('gate_1', '1', { q: 'yes' }),
+      ...submitted('middle_2', '2'),
       ...submitted('target_3', '3'),
       ...submitted('adaptive_4_intro_0', '4_0'),
       ...submitted('adaptive_4_middle_1', '4_1'),
-      ...unanswered('adaptive_4_intro_2', '4_2'),
-    })).toEqual({ step: 4, funcIndex: 2 });
+    };
+
+    test('resumes at the next iteration while nothing later is submitted', () => {
+      expect(resume({ ...throughBlock, ...unanswered('outro_5', '5') })).toEqual({ step: 4, funcIndex: 2 });
+    });
+
+    test('moves past the block once a later trial is submitted, ending the study when nothing is left', () => {
+      expect(resume({ ...throughBlock, ...submitted('outro_5', '5') })).toEqual({ step: 6 });
+    });
   });
 
   test('ignores answers without a trial order', () => {
