@@ -29,7 +29,7 @@ import { studyComponentToIndividualComponent } from '../utils/handleComponentInh
 import { useCurrentComponent, useCurrentIdentifier, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
-import { RecordingControls } from './interface/RecordingControls';
+import { RecordingStatus } from './interface/RecordingStatus';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
@@ -409,7 +409,7 @@ export function StepRenderer({
                   position: 'fixed', right: 10, top: 10, zIndex: 100,
                 }}
               >
-                <RecordingControls />
+                <RecordingStatus developmentModeEnabled={developmentModeEnabled} />
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
                     <ActionIcon

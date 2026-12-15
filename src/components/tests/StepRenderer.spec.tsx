@@ -87,7 +87,7 @@ vi.mock('../interface/AppAside', () => ({
   AppAside: () => <div data-testid="app-aside" />,
 }));
 
-vi.mock('../interface/RecordingControls', () => ({ RecordingControls: () => null }));
+vi.mock('../interface/RecordingStatus', () => ({ RecordingStatus: () => <div data-testid="recording-status" /> }));
 
 vi.mock('../interface/AppHeader', () => ({
   AppHeader: ({
@@ -655,9 +655,11 @@ describe('StepRenderer', () => {
 
   test('offers PDF export when the title bar is hidden', async () => {
     mockShowTitleBar = false;
-    const { getByRole, queryByRole } = await act(async () => render(<StepRenderer />));
+    const { getByRole, getByTestId, queryByRole } = await act(async () => render(<StepRenderer />));
 
     expect(getByRole('button', { name: 'Study actions' })).toBeDefined();
+    // Recording status and warnings stay visible without the header.
+    expect(getByTestId('recording-status')).toBeDefined();
     expect(queryByRole('button', { name: 'Export PDF' })).toBeNull();
     getByRole('button', { name: 'Export page as PDF' }).click();
 
