@@ -413,6 +413,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         answersForSkipEvaluation[identifier] = {
           answer: answerToPersist,
           timedOut: false,
+          trialOrder: storedAnswer.trialOrder,
+          componentName: storedAnswer.componentName,
           checkAnswer: submissionCheckAnswer,
           correctAnswer: correctAnswerConfig,
           store: entryStore,

@@ -118,6 +118,13 @@ describe('findIndexOfBlock', () => {
     const root = seq(['a', inner, 'b']);
     expect(findIndexOfBlock(root, 'inner')).toBe(1);
   });
+
+  test('returns the first matching block at or after the start index', () => {
+    const repeated = (orderPath: string) => seq(['x'], { id: 'repeated', orderPath });
+    const root = seq([repeated('r-0'), 'a', repeated('r-2')]);
+    expect(findIndexOfBlock(root, 'repeated', 1)).toBe(2);
+    expect(findIndexOfBlock(root, 'repeated', 3)).toBe(-1);
+  });
 });
 
 describe('addPathToComponentBlock', () => {

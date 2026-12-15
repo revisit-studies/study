@@ -118,8 +118,8 @@ export function findBlockForStep(sequence: Sequence, pathOrStep: string | number
   return typeof toReturn === 'number' ? null : toReturn;
 }
 
-function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { found: boolean, distance: number } {
-  if (sequence.id === to) {
+function _findIndexOfBlock(sequence: Sequence, to: string, from: number, distance: number): { found: boolean, distance: number } {
+  if (sequence.id === to && distance >= from) {
     return { found: true, distance };
   }
   if (isDynamicBlock(sequence) || isFactorBlock(sequence)) return { found: false, distance: 1 };
@@ -129,7 +129,7 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { 
     if (typeof component === 'string') {
       componentsSeen += 1;
     } else {
-      const result = _findIndexOfBlock(component, to, distance + componentsSeen);
+      const result = _findIndexOfBlock(component, to, from, distance + componentsSeen);
       if (result.found) {
         return result;
       }
@@ -139,8 +139,9 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { 
   return { found: false, distance: componentsSeen };
 }
 
-export function findIndexOfBlock(sequence: Sequence, to: string): number {
-  const toReturn = _findIndexOfBlock(sequence, to, 0);
+/** Returns the flat index of the first block with id `to` that starts at or after `from`, or -1. */
+export function findIndexOfBlock(sequence: Sequence, to: string, from = 0): number {
+  const toReturn = _findIndexOfBlock(sequence, to, from, 0);
   return toReturn.found ? toReturn.distance : -1;
 }
 

@@ -55,9 +55,9 @@ export function getResumePosition(
         funcIndex += 1;
         answer = findSubmitted({ step, funcIndex });
       }
-      // The block ends only when its function returns no task, which is not saved. A later trial submitted after
-      // the block's last answer shows it ended; resubmitting an iteration through Previous reopens the block.
-      if (skipTarget === null && !endedAfter(step, lastEndTime)) return { step, funcIndex };
+      // With no submitted iterations, let the function decide whether to start or end the block.
+      // Otherwise, a later trial submitted after the last iteration indicates that the block ended.
+      if (skipTarget === null && (funcIndex === 0 || !endedAfter(step, lastEndTime))) return { step, funcIndex };
     } else {
       const answer = findSubmitted({ step });
       if (!answer) return { step };

@@ -39,7 +39,7 @@ test('Check Answer, correctness skips and analysis exclude hidden correct answer
   expect(getApplicableCorrectAnswers(component.response, answer, component.correctAnswer)).toEqual([{ id: 'gate', answer: 'no' }]);
   expect(componentAnswersAreCorrect(answer, component.correctAnswer, component.response)).toBe(true);
   const config = makeStudyConfig({ components: { form: component } });
-  expect(getSkipConditionCorrectAnswers([['form_0', { answer }]], config)).toEqual([true]);
+  expect(getSkipConditionCorrectAnswers([{ componentName: 'form', answer }], config)).toEqual([true]);
   expect(getComponentAnswerStatus(makeStoredAnswer({ answer, endTime: 100 }), component.correctAnswer, component.response)).toBe('correct');
 });
 
@@ -71,8 +71,12 @@ test('component status is unknown when its response module cannot load', () => {
       form: { type: 'questionnaire', response: responses, correctAnswer: [{ id: 'score', answer: 10 }] },
     },
   });
-  const answers = { form_0: { answer: { score: 10 }, timedOut: false } };
-  expect(getSkipConditionCorrectAnswers([['form_0', answers.form_0]], config)).toEqual([null]);
+  const answers = {
+    form_0: {
+      componentName: 'form', trialOrder: '0', answer: { score: 10 }, timedOut: false,
+    },
+  };
+  expect(getSkipConditionCorrectAnswers([answers.form_0], config)).toEqual([null]);
   expect(conditionIsTriggered({
     name: 'form', check: 'responses', to: 'end', firstIndex: 0, lastIndex: 0,
   }, answers, config)).toBe(false);
@@ -206,6 +210,7 @@ test('skip evaluation honors saved standalone scores when the scorer is unavaila
     components: { form: { type: 'questionnaire', response: responses } },
   });
   const storedAnswer = makeStoredAnswer({
+    componentName: 'form',
     answer: { score: 5 },
     checkAnswer: {
       attemptsUsed: 1,
@@ -216,11 +221,11 @@ test('skip evaluation honors saved standalone scores when the scorer is unavaila
     },
   });
 
-  expect(getSkipConditionCorrectAnswers([['form_0', storedAnswer]], config)).toEqual([true]);
-  expect(getSkipConditionCorrectAnswers([['form_0', {
+  expect(getSkipConditionCorrectAnswers([storedAnswer], config)).toEqual([true]);
+  expect(getSkipConditionCorrectAnswers([{
     ...storedAnswer,
     answer: { score: 4 },
-  }]], config)).toEqual([null]);
+  }], config)).toEqual([null]);
 });
 
 test('skip evaluation keeps an unresolved configured standalone scorer unknown', () => {
@@ -231,9 +236,9 @@ test('skip evaluation keeps an unresolved configured standalone scorer unknown',
     components: { form: { type: 'questionnaire', response: responses } },
   });
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const storedAnswer = makeStoredAnswer({ answer: { score: 5 } });
+  const storedAnswer = makeStoredAnswer({ componentName: 'form', answer: { score: 5 } });
 
-  expect(getSkipConditionCorrectAnswers([['form_0', storedAnswer]], config)).toEqual([null]);
+  expect(getSkipConditionCorrectAnswers([storedAnswer], config)).toEqual([null]);
   expect(conditionIsTriggered({
     name: 'form', check: 'responses', to: 'end', firstIndex: 0, lastIndex: 0,
   }, { form_0: storedAnswer }, config)).toBe(false);
@@ -261,7 +266,9 @@ test('validation-only modules do not change numCorrect skip grading', () => {
   const config = makeStudyConfig({
     components: { form: { type: 'questionnaire', response } },
   });
-  const storedAnswer = { answer: { even: 4 }, timedOut: false };
+  const storedAnswer = {
+    componentName: 'form', trialOrder: '0', answer: { even: 4 }, timedOut: false,
+  };
   const answers = { form_0: storedAnswer };
   const condition = {
     check: 'block' as const,
@@ -272,7 +279,7 @@ test('validation-only modules do not change numCorrect skip grading', () => {
     lastIndex: 0,
   };
 
-  expect(getSkipConditionCorrectAnswers([['form_0', storedAnswer]], config)).toEqual([true]);
+  expect(getSkipConditionCorrectAnswers([storedAnswer], config)).toEqual([true]);
   expect(conditionIsTriggered(condition, answers, config)).toBe(true);
 });
 
@@ -295,10 +302,14 @@ test('an unanswered validation-only response with I do not know does not block c
   });
 
   expect(componentAnswersAreCorrect(answer, correctAnswers, responses)).toBe(true);
-  expect(getSkipConditionCorrectAnswers([['form_0', { answer }]], config)).toEqual([true]);
+  expect(getSkipConditionCorrectAnswers([{ componentName: 'form', answer }], config)).toEqual([true]);
   expect(conditionIsTriggered({
     check: 'block', condition: 'numCorrect', value: 1, to: 'end', firstIndex: 0, lastIndex: 0,
-  }, { form_0: { answer, timedOut: false } }, config)).toBe(true);
+  }, {
+    form_0: {
+      componentName: 'form', trialOrder: '0', answer, timedOut: false,
+    },
+  }, config)).toBe(true);
 });
 
 test.each([
@@ -313,7 +324,7 @@ test.each([
   const config = makeStudyConfig({ components: { form: { type: 'questionnaire', response } } });
 
   expect(componentAnswersAreCorrect(answers, undefined, response)).toBeNull();
-  expect(getSkipConditionCorrectAnswers([['form_0', { answer: answers }]], config)).toEqual([null]);
+  expect(getSkipConditionCorrectAnswers([{ componentName: 'form', answer: answers }], config)).toEqual([null]);
 });
 
 test('a missing standalone scorer answer does not make the component vacuously correct', () => {
@@ -346,10 +357,14 @@ test('an unanswered required scorer-only response keeps a mixed component unknow
   });
 
   expect(componentAnswersAreCorrect(answer, correctAnswers, responses)).toBeNull();
-  expect(getSkipConditionCorrectAnswers([['form_0', { answer }]], config)).toEqual([null]);
+  expect(getSkipConditionCorrectAnswers([{ componentName: 'form', answer }], config)).toEqual([null]);
   expect(conditionIsTriggered({
     name: 'form', check: 'responses', to: 'end', firstIndex: 0, lastIndex: 0,
-  }, { form_0: { answer, timedOut: false } }, config)).toBe(false);
+  }, {
+    form_0: {
+      componentName: 'form', trialOrder: '0', answer, timedOut: false,
+    },
+  }, config)).toBe(false);
 });
 
 test('an unanswered response with an unavailable scorer keeps a mixed component unknown', () => {
@@ -422,10 +437,14 @@ test('a scorer failure cannot be masked by another correct response', () => {
   });
 
   expect(componentAnswersAreCorrect(answer, correctAnswers, responses)).toBeNull();
-  expect(getSkipConditionCorrectAnswers([['form_0', { answer }]], config)).toEqual([null]);
+  expect(getSkipConditionCorrectAnswers([{ componentName: 'form', answer }], config)).toEqual([null]);
   expect(conditionIsTriggered({
     name: 'form', check: 'responses', to: 'end', firstIndex: 0, lastIndex: 0,
-  }, { form_0: { answer, timedOut: false } }, config)).toBe(false);
+  }, {
+    form_0: {
+      componentName: 'form', trialOrder: '0', answer, timedOut: false,
+    },
+  }, config)).toBe(false);
   consoleError.mockRestore();
 });
 
