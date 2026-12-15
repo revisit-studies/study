@@ -153,8 +153,9 @@ export function useRecording(onTabCapture?: () => void) {
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
   const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
     || (studyHasScreenRecording && clickedPrevious);
+  // A dynamic block may still move on to an unrecorded task or the end, so wait until it resolves.
   const requiresScreenCapture = canRecordScreenVisit && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
-    && !isAnalysis && !completed && currentComponent !== 'end'
+    && !isAnalysis && !completed && currentComponent !== 'end' && currentComponent !== '__dynamicLoading'
     && dataCollectionEnabled && !developmentModeEnabled;
   const getEntireScreenVerification = useCallback((): EntireScreenVerification | undefined => {
     const videoTrack = screenMediaStream.current?.getVideoTracks()[0];
