@@ -170,13 +170,14 @@ export function IframeController({ currentConfig, provState, answers }: { curren
   useAssetStatus(resumeStatus === 'pending' ? 'loading' : resumeStatus === 'error' ? 'error' : assetStatus);
 
   const sendMessage = useCallback(
-    (tag: string, message: unknown) => {
+    (tag: string, message: unknown, studyFactors?: Record<string, Factor>) => {
       ref.current?.contentWindow?.postMessage(
         {
           error: false,
           type: `${PREFIX}/${tag}`,
           iframeId,
           message,
+          ...(studyFactors && { factorDefinitions: studyFactors }),
         },
         '*',
       );
@@ -241,9 +242,7 @@ export function IframeController({ currentConfig, provState, answers }: { curren
               setResumeStatus('unknown');
             }
             sendMessage('GLOBAL_STORE', store);
-            if (currentConfig.parameters) {
-              sendMessage('STUDY_DATA', { ...currentConfig.parameters, factor_definitions: factorDefinitions });
-            }
+            sendMessage('STUDY_DATA', currentConfig.parameters ?? {}, factorDefinitions);
             if (provState && shouldSendProvenance) {
               sendMessage('PROVENANCE', provState);
             }

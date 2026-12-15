@@ -31,9 +31,9 @@
   const onReceive = (tag, fn) => {
     receiveCallbacks.set(tag, fn);
     if (pendingMessages.has(tag)) {
-      const message = pendingMessages.get(tag);
+      const args = pendingMessages.get(tag);
       pendingMessages.delete(tag);
-      fn(message);
+      fn(...args);
     }
   };
   let onGlobalVariablesReceiveCallback = null;
@@ -187,8 +187,9 @@
       ['STUDY_DATA', 'PROVENANCE', 'ANSWERS'].forEach((tag) => {
         if (data.type !== `${PREFIX}/${tag}`) return;
         const callback = receiveCallbacks.get(tag);
-        if (callback) callback(data.message);
-        else if (registrationStarted) pendingMessages.set(tag, data.message);
+        const args = tag === 'STUDY_DATA' ? [data.message, data.factorDefinitions ?? {}] : [data.message];
+        if (callback) callback(...args);
+        else if (registrationStarted) pendingMessages.set(tag, args);
       });
       if (data.type === `${PREFIX}/GLOBAL_STORE`) {
         globalStore = Object.freeze({ ...data.message });
@@ -284,6 +285,7 @@
         documentWidth: document.documentElement.scrollWidth,
       });
     },
+    /** Register a callback that receives trial parameters and the study's factor definitions. */
     onDataReceive: (fn) => onReceive('STUDY_DATA', fn),
     onProvenanceReceive: (fn) => onReceive('PROVENANCE', fn),
     onAnswersReceive: (fn) => onReceive('ANSWERS', fn),

@@ -4,7 +4,7 @@ import type { ConfigureTrrackOptions, Trrack } from '@trrack/core';
 import type { GetInputPropsReturnType } from '@mantine/form/lib/types';
 import type { GlobalStoreGraph, GlobalStoreProvenanceState } from './globalStoreProvenance';
 import type {
-  GlobalStoreValues, Answer, ComponentBlock, ConfigResponseBlockLocation, CustomResponse, InterruptionBlock, JsonValue, ParsedStringOption, ParticipantData, ResponseBlockLocation, SkipConditions, StudyConfig, ValueOf,
+  GlobalStoreValues, Answer, ComponentBlock, ConfigResponseBlockLocation, CustomResponse, Factor, InterruptionBlock, JsonValue, ParsedStringOption, ParticipantData, ResponseBlockLocation, SkipConditions, StudyConfig, ValueOf,
 } from '../parser/types';
 import { type REVISIT_MODE } from '../storage/engines/types';
 import type { StimulusIssueReason } from '../components/response/stimulusErrors';
@@ -260,6 +260,8 @@ export interface StimulusParams<T, S = never> {
   globalVariables: Readonly<GlobalStoreValues>;
   registerGlobalStoreUpdater: RegisterGlobalStoreUpdater;
   parameters: T;
+  /** Full factor definitions by name. The study runner always supplies this prop. */
+  factorDefinitions?: Readonly<Record<string, Factor>>;
   provenanceState?: S;
   answers: ParticipantData['answers'];
   /** Creates a managed Trrack instance whose complete traversal history is automatically captured by reVISit. */

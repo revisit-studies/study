@@ -404,12 +404,12 @@ describe('IframeController', () => {
     expect(mockUpdateResponseBlockValidation).not.toHaveBeenCalled();
   });
 
-  test('sends STUDY_DATA when a WINDOW_READY message arrives and parameters are set', async () => {
+  test('sends STUDY_DATA with factor definitions separate from configured parameters', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(
       '11111111-2222-3333-4444-555555555555' as `${string}-${string}-${string}-${string}-${string}`,
     );
     const websiteWithParams: WebsiteComponent = {
-      type: 'website', path: 'https://example.com', parameters: { key: 'val' }, response: [],
+      type: 'website', path: 'https://example.com', parameters: { factor_definitions: 'configured' }, response: [],
     };
     render(<IframeController currentConfig={websiteWithParams} answers={{}} />);
     const frameWindow = document.querySelector('iframe')!.contentWindow!;
@@ -421,7 +421,8 @@ describe('IframeController', () => {
 
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: '@REVISIT_COMMS/STUDY_DATA',
-      message: { key: 'val', factor_definitions: mockFactors },
+      message: { factor_definitions: 'configured' },
+      factorDefinitions: mockFactors,
     }), '*');
   });
 

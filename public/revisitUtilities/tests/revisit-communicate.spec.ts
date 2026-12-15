@@ -19,13 +19,18 @@ function setup(query = '?id=frame', uuidAvailable = true) {
     beginRegistration: () => void;
     completeRegistration: () => void;
     postAnswers: (answers: Record<string, unknown>) => void;
-    onDataReceive: (callback: (data: unknown) => void) => void;
+    onDataReceive: (callback: (data: unknown, factorDefinitions: Record<string, unknown>) => void) => void;
     onProvenanceReceive: (callback: (data: unknown) => void) => void;
     onAnswersReceive: (callback: (data: unknown) => void) => void;
   } }).Revisit;
   return {
     api, parent,
-    send: (tag: string, message: unknown, sender = parent) => listeners.get('message')?.({ source: sender, data: { iframeId: 'frame', type: `@REVISIT_COMMS/${tag}`, message } }),
+    send: (tag: string, message: unknown, sender = parent, factorDefinitions?: Record<string, unknown>) => listeners.get('message')?.({
+      source: sender,
+      data: {
+        iframeId: 'frame', type: `@REVISIT_COMMS/${tag}`, message, factorDefinitions,
+      },
+    }),
     load: () => listeners.get('load')?.({}),
     messages: (tag: string) => parent.postMessage.mock.calls.map(([data]) => data).filter((data) => data.type === `@REVISIT_COMMS/${tag}`),
   };
@@ -176,7 +181,6 @@ test('pages without early registration retain legacy answer publications', () =>
 
 
 test.each([
-  ['STUDY_DATA', 'onDataReceive'],
   ['PROVENANCE', 'onProvenanceReceive'],
   ['ANSWERS', 'onAnswersReceive'],
 ] as const)('delivers the latest %s snapshot to its late handler', (tag, register) => {
@@ -191,6 +195,24 @@ test.each([
   expect(receive.mock.calls).toEqual([[{ taskId: 'configured-task' }], [{ taskId: 'next-task' }]]);
 });
 
+
+test('delivers factor definitions as the second argument for buffered and live study data', () => {
+  const helper = setup();
+  const factorDefinitions = { color: ['RED', 'BLUE'] };
+  const parameters = { color: 'RED', factor_definitions: 'configured' };
+  helper.api.beginRegistration();
+  helper.send('STUDY_DATA', { color: 'BLUE' }, helper.parent, factorDefinitions);
+  helper.send('STUDY_DATA', parameters, helper.parent, factorDefinitions);
+  const receive = vi.fn();
+  helper.api.onDataReceive(receive);
+  expect(receive.mock.calls).toEqual([[parameters, factorDefinitions]]);
+
+  const nextParameters = { ...parameters, color: 'BLUE' };
+  helper.send('STUDY_DATA', nextParameters, helper.parent, factorDefinitions);
+  expect(receive).toHaveBeenLastCalledWith(nextParameters, factorDefinitions);
+  helper.send('STUDY_DATA', parameters);
+  expect(receive).toHaveBeenLastCalledWith(parameters, {});
+});
 
 test('delivering a late replay snapshot cannot publish participant data', async () => {
   const helper = setup();

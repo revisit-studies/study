@@ -9,10 +9,13 @@ import type { StimulusParams } from '../../store/types';
 
 vi.mock('../../store/hooks/useGlobalStore', () => ({ useGlobalStore: () => ({ budget: 100 }), useGlobalStoreUpdaterRegistration: () => vi.fn() }));
 vi.mock('../../public/demo-react-trrack/assets/DemoReactTrrack', () => ({
-  default: ({ globalVariables, parameters }: Pick<StimulusParams<{ factor_definitions?: Record<string, string[]> }>, 'globalVariables' | 'parameters'>) => (
+  default: ({
+    globalVariables, parameters, factorDefinitions,
+  }: Pick<StimulusParams<{ factor_definitions: string } | undefined>, 'globalVariables' | 'parameters' | 'factorDefinitions'>) => (
     <>
       <p>{`Budget: ${globalVariables?.budget}`}</p>
-      <p>{`Colors: ${parameters.factor_definitions?.color.join(',')}`}</p>
+      <p>{`Parameter: ${parameters?.factor_definitions}`}</p>
+      <p>{`Factors: ${JSON.stringify(factorDefinitions)}`}</p>
     </>
   ),
 }));
@@ -48,14 +51,20 @@ test('React content receives the globalVariables prop directly', async () => {
   expect(await screen.findByText('Budget: 100')).toBeDefined();
 });
 
-test('React content receives the study factor definitions in parameters', async () => {
+test('React content receives factor definitions separately from configured parameters', async () => {
   render(
     <MantineProvider>
       <ReactComponentController
-        currentConfig={{ type: 'react-component', path: 'demo-react-trrack/assets/DemoReactTrrack.tsx', response: [] }}
+        currentConfig={{
+          type: 'react-component',
+          path: 'demo-react-trrack/assets/DemoReactTrrack.tsx',
+          response: [],
+          parameters: { factor_definitions: 'configured' },
+        }}
         answers={{ trial_0: makeStoredAnswer({ identifier: 'trial_0' }) }}
       />
     </MantineProvider>,
   );
-  expect(await screen.findByText('Colors: RED,BLUE')).toBeDefined();
+  expect(await screen.findByText('Factors: {"color":["RED","BLUE"]}')).toBeDefined();
+  expect(screen.getByText('Parameter: configured')).toBeDefined();
 });

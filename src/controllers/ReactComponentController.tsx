@@ -2,7 +2,7 @@ import {
   ComponentType, Suspense, useCallback, useMemo, useState,
 } from 'react';
 import { useGlobalStore, useGlobalStoreUpdaterRegistration } from '../store/hooks/useGlobalStore';
-import { ParticipantData, ReactComponent } from '../parser/types';
+import { Factor, ParticipantData, ReactComponent } from '../parser/types';
 import { StimulusParams, TrrackedProvenance } from '../store/types';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -20,15 +20,13 @@ import { useTemplateAnswerContext } from '../store/hooks/useTemplateAnswerContex
 import { useAssetStatus, useAssetLoadStatus } from '../store/hooks/useAssetStatus';
 import { getStudyModule, getStudyModuleStatus, useStudyModules } from '../utils/studyModules';
 
+const EMPTY_FACTORS: Record<string, Factor> = {};
+
 export function ReactComponentController({ currentConfig, provState, answers }: { currentConfig: ReactComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
   const globalVariables = useGlobalStore();
   const registerGlobalStoreUpdater = useGlobalStoreUpdaterRegistration();
   const studyConfig = useStudyConfig();
   const templateData = useTemplateAnswerContext();
-  const parameters = useMemo(
-    () => ({ ...currentConfig.parameters, factor_definitions: studyConfig.factors ?? {} }),
-    [currentConfig.parameters, studyConfig.factors],
-  );
   const templatedPath = templateData ? compileTemplate(currentConfig.path, currentConfig.parameters ?? {}, { noEscape: true, data: templateData }) : undefined;
   const reactPath = templatedPath ? `../public/${templatedPath}` : undefined;
   // Re-render once this stimulus's code arrives. The parser preloads paths named
@@ -111,7 +109,8 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
                   <StimulusComponent
                     globalVariables={globalVariables}
                     registerGlobalStoreUpdater={registerGlobalStoreUpdater}
-                    parameters={parameters}
+                    parameters={currentConfig.parameters}
+                    factorDefinitions={studyConfig.factors ?? EMPTY_FACTORS}
                     setAnswer={setAnswer}
                     answers={answers}
                     provenanceState={provState}
