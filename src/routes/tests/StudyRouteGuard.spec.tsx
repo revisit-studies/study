@@ -1,8 +1,13 @@
 import { MantineProvider } from '@mantine/core';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter, Route, Routes } from 'react-router';
 import {
-  beforeEach, describe, expect, test, vi,
+  cleanup, fireEvent, render, screen,
+} from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  MemoryRouter, Route, Routes, useLocation, useNavigate,
+} from 'react-router';
+import {
+  afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { StudyRouteGuard } from '../StudyRouteGuard';
 import { encryptIndex } from '../../utils/encryptDecryptIndex';
@@ -19,16 +24,32 @@ const studyConfig = makeStudyConfig({
     components: ['intro', { id: 'adaptive', order: 'dynamic', functionPath: 'adaptive.ts' }],
   },
 });
+const baseSequence: StoreState['sequence'] = {
+  orderPath: 'root',
+  order: 'fixed',
+  skip: [],
+  components: ['intro', {
+    id: 'adaptive', orderPath: 'root-1', order: 'dynamic', components: [], skip: [],
+  }],
+};
 const renderStudy = vi.fn(() => <div>Study content</div>);
 let answers: StoreState['answers'] = {};
+let flatSequence = ['intro', 'adaptive', 'end'];
+let sequence = baseSequence;
+let config = studyConfig;
+let developmentModeEnabled = false;
 
 vi.mock('../../store/hooks/useStudyConfig', () => ({
-  useStudyConfig: () => studyConfig,
+  useStudyConfig: () => config,
 }));
 
 vi.mock('../../store/store', () => ({
-  useFlatSequence: () => ['intro', 'adaptive', 'end'],
-  useStoreSelector: (selector: (state: Pick<StoreState, 'answers'>) => unknown) => selector({ answers }),
+  useFlatSequence: () => flatSequence,
+  useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'sequence' | 'modes'>) => unknown) => selector({
+    answers,
+    sequence,
+    modes: { developmentModeEnabled, dataCollectionEnabled: true, dataSharingEnabled: false },
+  }),
 }));
 
 function StudyContent() {
@@ -41,7 +62,7 @@ function renderPath(path: string) {
       <MemoryRouter initialEntries={[`/study/${path}`]}>
         <Routes>
           <Route
-            path="/study/:index?/:funcIndex?"
+            path="/:studyId/:index?/:funcIndex?"
             element={<StudyRouteGuard><StudyContent /></StudyRouteGuard>}
           />
         </Routes>
@@ -50,11 +71,53 @@ function renderPath(path: string) {
   );
 }
 
+function CurrentLocation() {
+  const { pathname, search } = useLocation();
+  return <output>{`${pathname}${search}`}</output>;
+}
+
+function GoTo({ label, step }: { label: string; step: number }) {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(`/study/${encryptIndex(step)}`)}>{label}</button>;
+}
+
+function LiveStudy({ path }: { path: string }) {
+  return (
+    <MemoryRouter initialEntries={[`/study/${path}`]}>
+      <Routes>
+        <Route
+          path="/:studyId/:index?/:funcIndex?"
+          element={<StudyRouteGuard><StudyContent /></StudyRouteGuard>}
+        />
+      </Routes>
+      <CurrentLocation />
+      <GoTo label="Open first step" step={0} />
+      <GoTo label="Leave dynamic block" step={2} />
+    </MemoryRouter>
+  );
+}
+
+function renderLivePath(path: string) {
+  return render(<LiveStudy path={path} />);
+}
+
+function submit(identifier: string, componentName: string, trialOrder: string, endTime = 1) {
+  answers[identifier] = makeStoredAnswer({
+    identifier, componentName, trialOrder, endTime,
+  });
+}
+
 describe('StudyRouteGuard', () => {
   beforeEach(() => {
     renderStudy.mockClear();
     answers = {};
+    flatSequence = ['intro', 'adaptive', 'end'];
+    sequence = baseSequence;
+    config = studyConfig;
+    developmentModeEnabled = false;
   });
+
+  afterEach(cleanup);
 
   test.each([
     '', encryptIndex(0), encryptIndex(2),
@@ -111,5 +174,121 @@ describe('StudyRouteGuard', () => {
     expect(renderPath(`${encryptIndex(1)}/${encryptIndex(1)}`)).toContain('404');
     expect(renderStudy).not.toHaveBeenCalled();
     expect(renderPath(`${encryptIndex(1)}/${encryptIndex(0)}`)).toContain('Study content');
+  });
+
+  test.each([
+    ['a submitted trial', encryptIndex(0)],
+    ['a submitted iteration', `${encryptIndex(1)}/${encryptIndex(0)}`],
+    ['a dynamic block before its iterations', encryptIndex(1)],
+  ])('resumes %s at the next unanswered iteration before rendering it', async (_, path) => {
+    submit('intro_0', 'intro', '0');
+    submit('adaptive_1_intro_0', 'intro', '1_0');
+
+    renderLivePath(`${path}?keep=1`);
+
+    expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(1)}?keep=1`)).toBeTruthy();
+    expect(renderStudy).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['the next unanswered trial', `${encryptIndex(1)}/${encryptIndex(0)}`],
+    ['a later trial', encryptIndex(2)],
+  ])('stays on %s', (_, path) => {
+    submit('intro_0', 'intro', '0');
+
+    renderLivePath(path);
+
+    expect(screen.getByText(`/study/${path}`)).toBeTruthy();
+    expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test.each([
+    ['Development Mode', () => { developmentModeEnabled = true; }],
+  ])('keeps a submitted trial open for %s', (_, configure) => {
+    submit('intro_0', 'intro', '0');
+    configure();
+
+    renderLivePath(encryptIndex(0));
+
+    expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+    expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test('moves a submitted trial back to an earlier unanswered trial', async () => {
+    // Previous can change an earlier answer so a trial before a submitted one becomes required.
+    submit('adaptive_1_intro_0', 'intro', '1_0');
+
+    renderLivePath(`${encryptIndex(1)}/${encryptIndex(0)}`);
+
+    expect(await screen.findByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+  });
+
+  describe('after an iteration was resubmitted through Previous', () => {
+    beforeEach(() => {
+      flatSequence = ['intro', 'adaptive', 'outro', 'end'];
+      sequence = { ...baseSequence, components: [...baseSequence.components, 'outro'] };
+      submit('intro_0', 'intro', '0', 1);
+      submit('outro_2', 'intro', '2', 2);
+      submit('adaptive_1_intro_0', 'intro', '1_0', 3);
+    });
+
+    test('continues past submitted trials when the block\'s function ends the block', async () => {
+      renderLivePath(encryptIndex(2));
+      expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(1)}`)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Leave dynamic block' }));
+
+      expect(await screen.findByText(`/study/${encryptIndex(3)}`)).toBeTruthy();
+    });
+
+    test('stops resuming once the block\'s function creates the next task', async () => {
+      const { rerender } = renderLivePath(encryptIndex(2));
+      expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(1)}`)).toBeTruthy();
+      answers.adaptive_1_intro_1 = makeStoredAnswer({ identifier: 'adaptive_1_intro_1', componentName: 'intro', trialOrder: '1_1' });
+      rerender(<LiveStudy path={encryptIndex(2)} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open first step' }));
+
+      expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+    });
+  });
+
+  test('resumes global store studies', async () => {
+    config = { ...studyConfig, globalVariables: {} };
+    submit('intro_0', 'intro', '0');
+
+    renderLivePath(encryptIndex(0));
+
+    expect(await screen.findByText(`/study/${encryptIndex(1)}/${encryptIndex(0)}`)).toBeTruthy();
+  });
+
+  test('keeps a submitted trial open for analysis', () => {
+    submit('intro_0', 'intro', '0');
+
+    renderLivePath(`${encryptIndex(0)}?participantId=participant`);
+
+    expect(screen.getByText(`/study/${encryptIndex(0)}?participantId=participant`)).toBeTruthy();
+    expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test('does not redirect in-app navigation back to a submitted trial', () => {
+    submit('intro_0', 'intro', '0');
+    answers.adaptive_1_intro_0 = makeStoredAnswer({ identifier: 'adaptive_1_intro_0', componentName: 'intro', trialOrder: '1_0' });
+    renderLivePath(`${encryptIndex(1)}/${encryptIndex(0)}`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open first step' }));
+
+    expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+    expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test('keeps the current trial mounted when its answer is saved before Next navigates', () => {
+    const { rerender } = renderLivePath(encryptIndex(0));
+    submit('intro_0', 'intro', '0');
+
+    rerender(<LiveStudy path={encryptIndex(0)} />);
+
+    expect(screen.getByText(`/study/${encryptIndex(0)}`)).toBeTruthy();
+    expect(screen.getByText('Study content')).toBeTruthy();
   });
 });

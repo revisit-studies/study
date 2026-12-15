@@ -13,7 +13,7 @@
 
   let id = urlParams.get("id") || injectedParams.id || null;
 
-  const sendMessage = (tag, message) => {
+  const sendMessage = (tag, message, targetOrigin = "*") => {
     window.parent.postMessage(
       {
         error: false,
@@ -22,7 +22,7 @@
         requestId: resume?.requestId,
         message,
       },
-      "*"
+      targetOrigin
     );
   };
 
@@ -162,8 +162,44 @@
     managedTrrackSubscriptions.clear();
   };
 
+  let focusObserver;
+  const endFocusObservation = () => {
+    if (!focusObserver) return;
+    sendMessage('FOCUS_TRACKING_ENDED', { token: focusObserver.token }, focusObserver.origin);
+    focusObserver = undefined;
+  };
+  const reportFocus = (observer, timestamp, focused) => {
+    if (observer !== focusObserver) return;
+    sendMessage('FOCUS_STATE', {
+      token: observer.token,
+      timestamp,
+      focused,
+      nestedFrame: document.activeElement?.localName === 'iframe',
+    }, observer.origin);
+  };
+  const onFocusChanged = () => {
+    const observer = focusObserver;
+    if (!observer) return;
+    const timestamp = Date.now();
+    const focused = document.hasFocus();
+    // Wait for activeElement to settle while preserving the time and state of the event.
+    queueMicrotask(() => reportFocus(observer, timestamp, focused));
+  };
+  window.addEventListener('focus', onFocusChanged);
+  window.addEventListener('blur', onFocusChanged);
+
   window.addEventListener('message', function (e) {
     const data = e.data;
+    if (e.source === window.parent && data?.type === `${PREFIX}/FOCUS_TRACKING`
+        && typeof data.message?.token === 'string') {
+      if (data.message.enabled === true) {
+        focusObserver = { token: data.message.token, origin: e.origin === 'null' ? '*' : e.origin };
+        reportFocus(focusObserver, Date.now(), document.hasFocus());
+      } else if (data.message.enabled === false && focusObserver?.token === data.message.token) {
+        endFocusObservation();
+      }
+      return;
+    }
     const isBootstrap = data?.type === `${PREFIX}/RESUME` && data.message?.documentId === documentId;
     if (data && typeof data === 'object' && (id === data.iframeId || isBootstrap) && e.source === window.parent) {
       if (isBootstrap) id = data.iframeId;
@@ -305,6 +341,7 @@
     false
   );
   window.addEventListener('pagehide', (event) => {
+    endFocusObservation();
     if (globalStoreUpdater) sendMessage('GLOBAL_STORE_UPDATER', { documentId, enabled: false });
     if (!event.persisted) {
       disposeManagedTrracks();

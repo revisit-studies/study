@@ -369,6 +369,20 @@ describe('useRecording startScreenCapture', () => {
     expect(result.current.requiresScreenCapture).toBe(false);
   });
 
+  test('waits for a dynamic task to resolve before requiring screen capture', () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    mockCurrentComponent = '__dynamicLoading';
+    const { result, rerender } = renderHook(() => useRecording());
+
+    expect(result.current.requiresScreenCapture).toBe(false);
+    expect(result.current.isScreenShareBlocked).toBe(false);
+
+    mockCurrentComponent = 'trial';
+    rerender();
+    expect(result.current.isScreenShareBlocked).toBe(true);
+  });
+
   test('success path: sets isScreenCapturing, isAudioCapturing, isMediaCapturing', async () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,
