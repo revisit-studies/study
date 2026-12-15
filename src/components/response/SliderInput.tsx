@@ -1,12 +1,14 @@
 import {
   Box, Flex, Input, Slider, SliderProps, Tooltip,
 } from '@mantine/core';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useEffect, useId, useMemo, useRef, useState,
+} from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useMove } from '@mantine/hooks';
 import { SliderResponse } from '../../parser/types';
 import classes from './css/SliderInput.module.css';
-import { InputLabel } from './InputLabel';
+import { InputLabel, withInfoText } from './InputLabel';
 import { useOptionTextTemplate } from './OptionLabel';
 import {
   generateSliderBreakValues,
@@ -52,6 +54,20 @@ export function SliderInput({
   const sliderStep = step ?? (snap ? 0.001 : (max - min) / 100);
   const sliderPrecision = getSliderPrecision(min, sliderStep);
   const hasLabels = options.some((opt) => opt.label !== '');
+
+  // Only the end labels are read out, they tell the direction of the scale
+  const endLabels = useMemo(() => ({
+    [min]: options.find((opt) => opt.value === min)?.label,
+    [max]: options.find((opt) => opt.value === max)?.label,
+  }), [options, min, max]);
+  const valueText = (value: number) => (endLabels[value] ? `${value}, ${endLabels[value]}` : `${value}`);
+
+  // Mantine has no prop for labelling the thumb by the question, so it is set here
+  const wrapperId = useId();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    wrapperRef.current?.querySelector('[role="slider"]')?.setAttribute('aria-labelledby', `${wrapperId}-label`);
+  });
 
   // Numeric label
   const labelValues = useMemo(
@@ -153,6 +169,7 @@ export function SliderInput({
         thumb: tlxStyle ? classes.fixDisabledThumb : '',
       }}
       restrictToMarks={snap}
+      thumbValueText={valueText}
       label={(value) => value}
       showLabelOnHover={!tlxStyle}
       styles={(theme) => ({
@@ -188,8 +205,10 @@ export function SliderInput({
 
   return (
     <Input.Wrapper
+      id={wrapperId}
+      ref={wrapperRef}
       label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}
-      description={secondaryText}
+      description={withInfoText(secondaryText, infoText)}
       error={error}
       style={{ '--input-description-size': 'calc(var(--mantine-font-size-md) - calc(0.125rem * var(--mantine-scale)))' }}
       errorProps={{ c: required ? 'red' : 'orange', fz: 'sm', mt: 'xs' }}

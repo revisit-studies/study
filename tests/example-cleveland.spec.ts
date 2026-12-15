@@ -89,7 +89,7 @@ test('Test example cleveland', async ({ page }) => {
   await page.getByPlaceholder('Enter your preference').click();
   await page.getByRole('option', { name: 'Bar', exact: true }).click();
   await page.getByPlaceholder('Enter your age here, range from 0 - 100').fill('25');
-  await page.getByLabel('5', { exact: true }).check();
+  await page.getByRole('radio', { name: '5 Like', exact: true }).check();
   await page.getByPlaceholder('Enter your comments here').fill('Test Test');
   await nextClick(page);
 

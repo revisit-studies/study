@@ -37,7 +37,7 @@ export function OptionLabel({
         : <ReactMarkdownWrapper text={renderedLabel} inline />}
       {renderedInfoText && (
         <Tooltip label={renderedInfoText} multiline maw={400} position="bottom">
-          <IconInfoCircle size={16} opacity={0.5} />
+          <IconInfoCircle size={16} opacity={0.5} aria-hidden />
         </Tooltip>
       )}
     </Flex>

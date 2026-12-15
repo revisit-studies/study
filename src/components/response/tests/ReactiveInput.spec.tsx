@@ -23,6 +23,7 @@ vi.mock('@mantine/core', () => ({
 
 vi.mock('../InputLabel', () => ({
   InputLabel: ({ prompt }: { prompt: string }) => <span>{prompt}</span>,
+  withInfoText: (description: ReactNode) => description,
 }));
 
 const response = {

@@ -9,7 +9,7 @@ import ClearSelectionButton from './ClearSelectionButton';
 import { ButtonsResponse, ParsedStringOption } from '../../parser/types';
 import classes from './css/ButtonsInput.module.css';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
-import { InputLabel } from './InputLabel';
+import { InputLabel, withInfoText } from './InputLabel';
 import { OptionLabel } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import { KeyMapper } from './KeyMapper';
@@ -155,7 +155,7 @@ export function ButtonsInput({
           )}
         />
       )}
-      description={secondaryText}
+      description={withInfoText(secondaryText, infoText)}
       key={response.id}
       value={selectedValue}
       onChange={(value) => handleValueChange(value, 'click')}

@@ -9,7 +9,7 @@ import {
   toPickerDateValue,
 } from '../../utils/dateTimeValidation';
 import classes from './css/Input.module.css';
-import { InputLabel } from './InputLabel';
+import { InputLabel, infoTextStyles, withInfoText } from './InputLabel';
 import { getDateValidationMessage } from './responseValidation';
 
 type DateResponseAnswer = {
@@ -76,7 +76,8 @@ export function DateResponseInput({
         readOnly={readOnly}
         placeholder={placeholder}
         label={label}
-        description={secondaryText}
+        description={withInfoText(secondaryText, infoText)}
+        styles={infoTextStyles(secondaryText, infoText)}
         radius="md"
         size="md"
         value={dateValue}
@@ -87,6 +88,7 @@ export function DateResponseInput({
         minDate={minDate ?? undefined}
         maxDate={maxDate ?? undefined}
         clearable
+        clearButtonProps={{ 'aria-label': 'Clear date' }}
         error={error}
         withErrorStyles={required}
         errorProps={{ c: required ? 'red' : 'orange', fz: 'sm', mt: 'xs' }}
@@ -103,7 +105,8 @@ export function DateResponseInput({
       readOnly={readOnly}
       placeholder={placeholder}
       label={label}
-      description={secondaryText}
+      description={withInfoText(secondaryText, infoText)}
+      styles={infoTextStyles(secondaryText, infoText)}
       radius="md"
       size="md"
       value={dateValue}
@@ -128,6 +131,7 @@ export function DateResponseInput({
       maxLength={10}
       fixOnBlur={false}
       clearable
+      clearButtonProps={{ 'aria-label': 'Clear date' }}
       error={displayedError}
       withErrorStyles={required}
       errorProps={{ c: required ? 'red' : 'orange', fz: 'sm', mt: 'xs' }}

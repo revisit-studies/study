@@ -1,14 +1,14 @@
 import {
-  Group, Input, Radio, rem, Text,
+  Group, Input, Radio, rem, Text, VisuallyHidden,
 } from '@mantine/core';
-import { useState, useMemo } from 'react';
+import { useId, useState, useMemo } from 'react';
 import ClearSelectionButton from './ClearSelectionButton';
 import { ParsedStringOption, RadioResponse } from '../../parser/types';
 import { HorizontalHandler } from './HorizontalHandler';
 import classes from './css/Radio.module.css';
 import inputClasses from './css/Input.module.css';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
-import { InputLabel } from './InputLabel';
+import { InputLabel, withInfoText } from './InputLabel';
 import { OptionLabel, useOptionTextTemplate } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 
@@ -55,8 +55,20 @@ export function RadioInput({
     [optionOrders, options, response.id],
   );
 
+  const infoIdPrefix = useId();
   const [otherSelected, setOtherSelected] = useState(false);
   const label = useMemo(() => ((horizontal && labelLocation) ? labelLocation : 'inline'), [labelLocation, horizontal]);
+
+  // Horizontal options are named by the label shown above them, and the first and last also by the end labels
+  const endLabel = (i: number) => {
+    if (i === 0 && renderedLeftLabel) {
+      return renderedLeftLabel;
+    }
+    if (i === orderedOptions.length - 1 && renderedRightLabel) {
+      return renderedRightLabel;
+    }
+    return undefined;
+  };
 
   return (
     <Radio.Group
@@ -73,7 +85,7 @@ export function RadioInput({
           )}
         />
       )}
-      description={secondaryText}
+      description={withInfoText(secondaryText, infoText)}
       key={response.id}
       value={answer?.value}
       onChange={() => { }}
@@ -83,14 +95,14 @@ export function RadioInput({
     >
       {horizontal && label === 'above' && (renderedLeftLabel || renderedRightLabel) && (
         <Group gap="lg" justify="space-between" mt={0}>
-          {renderedLeftLabel && <Text>{renderedLeftLabel}</Text>}
-          {renderedRightLabel && <Text>{renderedRightLabel}</Text>}
+          {renderedLeftLabel && <Text aria-hidden>{renderedLeftLabel}</Text>}
+          {renderedRightLabel && <Text aria-hidden>{renderedRightLabel}</Text>}
         </Group>
       )}
       <Group gap="lg" align="flex-end" mt={horizontal ? 0 : 'sm'}>
-        {horizontal && label === 'inline' && renderedLeftLabel && <Text>{renderedLeftLabel}</Text>}
+        {horizontal && label === 'inline' && renderedLeftLabel && <Text aria-hidden>{renderedLeftLabel}</Text>}
         <HorizontalHandler horizontal={!!horizontal} style={{ flexGrow: 1 }}>
-          {orderedOptions.map((radio) => (
+          {orderedOptions.map((radio, i) => (
             <div
               key={`${radio.value}-${response.id}`}
               style={{
@@ -101,10 +113,13 @@ export function RadioInput({
                 alignItems: 'center',
               }}
             >
-              {horizontal && <OptionLabel label={radio.label} infoText={radio.infoText} />}
+              {horizontal && <div id={`${infoIdPrefix}-label-${i}`} aria-hidden><OptionLabel label={radio.label} infoText={radio.infoText} /></div>}
+              {horizontal && endLabel(i) && <span id={`${infoIdPrefix}-end-${i}`} hidden>{endLabel(i)}</span>}
               <Radio
                 disabled={disabled}
                 value={radio.value}
+                aria-labelledby={horizontal ? `${infoIdPrefix}-label-${i}${endLabel(i) ? ` ${infoIdPrefix}-end-${i}` : ''}` : undefined}
+                aria-describedby={radio.infoText ? `${infoIdPrefix}-${i}` : undefined}
                 label={<OptionLabel label={radio.label} infoText={radio.infoText} />}
                 styles={{
                   label: { display: !horizontal ? 'initial' : 'none' },
@@ -122,6 +137,7 @@ export function RadioInput({
                 }}
                 classNames={{ radio: classes.fixDisabled, label: classes.fixDisabledLabel, icon: classes.fixDisabledIcon }}
               />
+              {radio.infoText && <VisuallyHidden id={`${infoIdPrefix}-${i}`}>{template(radio.infoText, true)}</VisuallyHidden>}
             </div>
           ))}
           {withOther && (
@@ -138,6 +154,7 @@ export function RadioInput({
               <Radio
                 disabled={disabled}
                 value="other"
+                aria-label="Other"
                 checked={otherSelected}
                 onChange={() => { }}
                 onClick={() => {
@@ -154,6 +171,7 @@ export function RadioInput({
                   <Input
                     mt={-8}
                     placeholder="Other"
+                    aria-label="Other"
                     disabled={!otherSelected}
                     {...otherValue}
                     classNames={{ input: inputClasses.fixDisabled }}
@@ -165,12 +183,13 @@ export function RadioInput({
             </div>
           )}
         </HorizontalHandler>
-        {horizontal && label === 'inline' && renderedRightLabel && <Text>{renderedRightLabel}</Text>}
+        {horizontal && label === 'inline' && renderedRightLabel && <Text aria-hidden>{renderedRightLabel}</Text>}
       </Group>
       {horizontal && withOther && (
         <Input
           mt="sm"
           placeholder="Other"
+          aria-label="Other"
           disabled={!otherSelected}
           {...otherValue}
           w={216}
@@ -179,8 +198,8 @@ export function RadioInput({
       )}
       {horizontal && label === 'below' && (renderedLeftLabel || renderedRightLabel) && (
         <Group gap="lg" justify="space-between" mt="sm">
-          {renderedLeftLabel && <Text>{renderedLeftLabel}</Text>}
-          {renderedRightLabel && <Text>{renderedRightLabel}</Text>}
+          {renderedLeftLabel && <Text aria-hidden>{renderedLeftLabel}</Text>}
+          {renderedRightLabel && <Text aria-hidden>{renderedRightLabel}</Text>}
         </Group>
       )}
     </Radio.Group>

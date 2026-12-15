@@ -1,5 +1,6 @@
 import { ComponentPropsWithoutRef } from 'react';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, screen } from '@testing-library/react';
+import { useSearchParams } from 'react-router';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -14,6 +15,7 @@ const {
 } = vi.hoisted(() => ({
   capturedStringInputProps: {
     disabled: undefined as boolean | undefined,
+    readOnly: undefined as boolean | undefined,
     answer: undefined as { value?: unknown; readOnly?: boolean } | undefined,
   },
   capturedCustomInputProps: { disabled: undefined as boolean | undefined },
@@ -30,7 +32,7 @@ const {
 
 vi.mock('@mantine/core', () => ({
   Box: ({ children, ...props }: ComponentPropsWithoutRef<'div'>) => <div {...props}>{children}</div>,
-  Checkbox: () => <input type="checkbox" />,
+  Checkbox: ({ disabled, label }: { disabled?: boolean; label?: string }) => <input type="checkbox" disabled={disabled} aria-label={label} />,
   Divider: () => <hr />,
 }));
 
@@ -69,8 +71,9 @@ vi.mock('../CustomResponseInput', () => ({
 }));
 
 vi.mock('../StringInput', () => ({
-  StringInput: ({ disabled, answer }: { disabled: boolean; answer: { value?: unknown; readOnly?: boolean } }) => {
+  StringInput: ({ disabled, readOnly, answer }: { disabled: boolean; readOnly?: boolean; answer: { value?: unknown; readOnly?: boolean } }) => {
     capturedStringInputProps.disabled = disabled;
+    capturedStringInputProps.readOnly = readOnly;
     capturedStringInputProps.answer = answer;
     return <input data-testid="string-input" />;
   },
@@ -129,6 +132,7 @@ function renderSwitcher({ storedAnswer, answerFinalized, isDelayedDisabled }: {
 
 beforeEach(() => {
   capturedStringInputProps.disabled = undefined;
+  capturedStringInputProps.readOnly = undefined;
   capturedStringInputProps.answer = undefined;
   capturedCustomInputProps.disabled = undefined;
   mockIsAnalysis.value = false;
@@ -226,6 +230,27 @@ describe('ResponseSwitcher stored answer locking', () => {
     expect(capturedStringInputProps.disabled).toBe(true);
     expect(capturedStringInputProps.answer).toMatchObject({ value: undefined, readOnly: true });
   });
+});
+
+test('keeps a captured text field readable and its "I don\'t know" option locked', () => {
+  vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams('PROLIFIC_PID=abc'), vi.fn()]);
+  const capturedResponse = {
+    ...response, paramCapture: 'PROLIFIC_PID', withDontKnow: true,
+  } as Response;
+
+  render(
+    <ResponseSwitcher
+      response={capturedResponse}
+      form={form}
+      index={1}
+      config={{} as IndividualComponent}
+    />,
+  );
+
+  expect(capturedStringInputProps.disabled).toBe(false);
+  expect(capturedStringInputProps.readOnly).toBe(true);
+  expect((screen.getByRole('checkbox', { name: "I don't know" }) as HTMLInputElement).disabled).toBe(true);
+  vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams(), vi.fn()]);
 });
 
 test('does not replace sibling response values with unsupported auxiliary fields', () => {

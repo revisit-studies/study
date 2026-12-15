@@ -1,15 +1,17 @@
 import {
-  Box, Checkbox, Input,
+  Box, Checkbox, Input, VisuallyHidden,
 } from '@mantine/core';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  Fragment, useEffect, useId, useMemo, useState,
+} from 'react';
 import { CheckboxResponse, ParsedStringOption } from '../../parser/types';
 import { DONT_KNOW_DEFAULT_VALUE, normalizeCheckboxDontKnowValue, normalizeCheckboxValue } from './utils';
 import { HorizontalHandler } from './HorizontalHandler';
 import classes from './css/Checkbox.module.css';
 import inputClasses from './css/Input.module.css';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
-import { InputLabel } from './InputLabel';
-import { OptionLabel } from './OptionLabel';
+import { InputLabel, withInfoText } from './InputLabel';
+import { OptionLabel, useOptionTextTemplate } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import ClearSelectionButton from './ClearSelectionButton';
 
@@ -52,6 +54,8 @@ export function CheckBoxInput({
     [optionOrders, options, response.id],
   );
 
+  const infoIdPrefix = useId();
+  const template = useOptionTextTemplate();
   const [otherSelected, setOtherSelected] = useState(false);
   const selectedValues = useMemo(() => normalizeCheckboxValue(answer.value), [answer.value]);
 
@@ -97,7 +101,7 @@ export function CheckBoxInput({
           )}
         />
       )}
-      description={secondaryText}
+      description={withInfoText(secondaryText, infoText)}
       {...answer}
       value={selectedValues}
       error={error}
@@ -106,26 +110,31 @@ export function CheckBoxInput({
     >
       <Box mt="xs">
         <HorizontalHandler horizontal={!!horizontal} style={{ flexGrow: 1 }}>
-          {orderedOptions.map((option) => (
-            <Checkbox
-              key={option.value}
-              disabled={disabled}
-              value={option.value}
-              label={<OptionLabel label={option.label} infoText={option.infoText} />}
-              classNames={{ input: classes.fixDisabled, label: classes.fixDisabledLabel, icon: classes.fixDisabledIcon }}
-            />
+          {orderedOptions.map((option, i) => (
+            <Fragment key={option.value}>
+              <Checkbox
+                disabled={disabled}
+                value={option.value}
+                aria-describedby={option.infoText ? `${infoIdPrefix}-${i}` : undefined}
+                label={<OptionLabel label={option.label} infoText={option.infoText} />}
+                classNames={{ input: classes.fixDisabled, label: classes.fixDisabledLabel, icon: classes.fixDisabledIcon }}
+              />
+              {option.infoText && <VisuallyHidden id={`${infoIdPrefix}-${i}`}>{template(option.infoText, true)}</VisuallyHidden>}
+            </Fragment>
           ))}
           {withOther && (
             <Checkbox
               key="__other"
               disabled={disabled}
               value="__other"
+              aria-label="Other"
               checked={otherSelected}
               onClick={(event) => setOtherSelected(event.currentTarget.checked)}
               label={horizontal ? 'Other' : (
                 <Input
                   mt={-8}
                   placeholder="Other"
+                  aria-label="Other"
                   disabled={!otherSelected}
                   {...otherValue}
                   classNames={{ input: inputClasses.fixDisabled }}
@@ -140,6 +149,7 @@ export function CheckBoxInput({
         <Input
           mt="sm"
           placeholder="Other"
+          aria-label="Other"
           disabled={!otherSelected}
           {...otherValue}
           w={216}
