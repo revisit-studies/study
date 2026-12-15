@@ -327,13 +327,13 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     } as SequenceAssignment;
   }
 
-  protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
+  protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>, targetStudyId = this.studyId) {
     await this.verifyStudyDatabase();
-    if (!this.studyId) {
+    if (!targetStudyId) {
       throw new Error('Study ID is not set');
     }
 
-    const studyId = `${this.collectionPrefix}${this.studyId}`;
+    const studyId = `${this.collectionPrefix}${targetStudyId}`;
     const lockDocumentId = `lock_${lockKey}`;
     const token = uuidv4();
     const expiresInMs = 60_000;

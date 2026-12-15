@@ -477,6 +477,27 @@ describe.each([
       .toContainEqual(expect.objectContaining({ stageName: 'Pilot', maxParticipants: 7 }));
   });
 
+  test('stage lookup keeps the stage saved after its initial settings read', async () => {
+    const designer = new SupabaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    const readModes = storageEngine.getModes.bind(storageEngine);
+    const stageRead = vi.spyOn(storageEngine, 'getModes').mockImplementationOnce(async (id) => {
+      const snapshot = await readModes(id);
+      expect(snapshot.stage).toBeUndefined();
+      await designer.setCurrentStage(studyId, 'LIVE');
+      return snapshot;
+    });
+
+    try {
+      const stageData = await storageEngine.getStageData(studyId);
+      expect(stageData.currentStage.stageName).toBe('LIVE');
+      expect((await designer.getModes(studyId)).stage).toEqual(stageData);
+    } finally {
+      stageRead.mockRestore();
+    }
+  });
+
   test('stores a study-scoped disconnect setting after administrator verification', async () => {
     expect(await storageEngine.getStorageDisconnected(studyId)).toBe(false);
     await expect(storageEngine.setStorageDisconnected(studyId, true)).rejects.toThrow('verified administrator');

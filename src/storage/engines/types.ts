@@ -703,10 +703,10 @@ export abstract class StorageEngine {
    */
   protected abstract _getServerTimeMs(): Promise<number>;
 
-  // Runs an operation while holding a distributed lock for this study. This is used for
+  // Runs an operation while holding a lock for the given study or the active study. This is used for
   // operations whose correctness depends on multiple reads and writes, such as assigning
   // the final available participant slot or rejecting a participant with a pending save.
-  protected abstract _runWithLock<T>(lockKey: string, operation: () => Promise<T>): Promise<T>;
+  protected abstract _runWithLock<T>(lockKey: string, operation: () => Promise<T>, studyId?: string): Promise<T>;
 
   /** Waits for lock releases still committing in the background, if the engine has any. */
   async settleLockReleases(): Promise<void> {
@@ -771,8 +771,7 @@ export abstract class StorageEngine {
    * that can merge field by field should override it and skip the lock.
    */
   protected async _updateModesFields(studyId: string, fields: Partial<RuntimeStudySettings>): Promise<void> {
-    await this._runWithLock('study-settings', async () => {
-      const modes = await this._readModesForUpdate(studyId);
+    await this.updateModes(studyId, (modes) => {
       const updatedModes: Record<string, unknown> = { ...modes };
       Object.entries(fields).forEach(([field, value]) => {
         if (value === undefined) {
@@ -781,17 +780,33 @@ export abstract class StorageEngine {
           updatedModes[field] = value;
         }
       });
-      const settings = updatedModes as RuntimeStudySettings;
+      return updatedModes as RuntimeStudySettings;
+    });
+  }
+
+  // Returns the settings with either the existing stage or the newly stored default.
+  protected async _initializeDefaultStage(studyId: string, defaultStage: StageData): Promise<RuntimeStudySettings> {
+    return this.updateModes(studyId, (modes) => (modes.stage ? modes : { ...modes, stage: defaultStage }));
+  }
+
+  protected async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
+    return this._runWithLock('study-settings', async () => {
+      const modes = await this._readModesForUpdate(studyId);
+      const settings = await update(modes);
+      if (settings === modes) return modes;
       if (shouldValidateAutoTimeoutStage(modes, settings)) {
         assertAutoTimeoutStageSupported(await this.getAllSequenceAssignments(studyId), settings.stage?.currentStage.stageName ?? 'DEFAULT');
       }
       await this._setModesDocument(studyId, settings);
-    });
+      return settings;
+    }, studyId);
   }
 
-  // Protected helper: reads the settings that `_updateModesFields` merges into
-  // while it holds the settings lock. An engine whose `getModes` takes that lock
-  // must override this to read without it.
+  // An engine whose `getModes` acquires the settings lock must override this
+  // to read settings while already holding that lock.
   protected async _readModesForUpdate(studyId: string): Promise<RuntimeStudySettings> {
     return await this.getModes(studyId);
   }
@@ -956,13 +971,11 @@ export abstract class StorageEngine {
 
   protected async getModesAndStageData(
     studyId: string,
-    existingModesDocument?: Record<REVISIT_MODE, boolean> & { stage?: StageData },
+    existingModesDocument?: RuntimeStudySettings,
   ): Promise<ModesAndStageData> {
-    const modesDoc = existingModesDocument ?? await this.getModes(studyId);
-    const { stage, ...modeValues } = modesDoc;
-
+    const { stage, ...modes } = existingModesDocument ?? await this.getModes(studyId);
     if (stage) {
-      return { modes: modeValues, stageData: stage };
+      return { modes, stageData: stage };
     }
 
     const defaultStageData: StageData = {
@@ -970,9 +983,8 @@ export abstract class StorageEngine {
       allStages: [{ stageName: 'DEFAULT', color: defaultStageColor }],
     };
 
-    await this._updateModesFields(studyId, { stage: defaultStageData });
-
-    return { modes: modeValues, stageData: defaultStageData };
+    const { stage: storedStage, ...storedModes } = await this._initializeDefaultStage(studyId, defaultStageData);
+    return { modes: storedModes, stageData: storedStage! };
   }
 
   private clearPendingParticipantDataWriteTimer() {
@@ -1619,8 +1631,17 @@ export abstract class StorageEngine {
     const state = await this.getStageAllocation(stage.stageName, keys, modes.dataCollectionEnabled && betweenSubjects.length === 0
       ? { configHash: participantConfigHash, sequenceCount: sequences.length } : undefined);
     if (JSON.stringify(stage.conditionKeys) !== JSON.stringify(keys)) {
-      if (stage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) assertAppendOnlyConditions(stage.conditionKeys || [], keys);
-      await this._updateModesFields(this.studyId, { stage: applyStageUpdates(stageData, stage.stageName, { conditionKeys: keys }) });
+      // The designer may have switched stages since startup read the settings.
+      await this.updateModes(this.studyId, async (settings) => {
+        const storedStageData = settings.stage;
+        const storedStage = storedStageData?.allStages.find((item) => item.stageName === stage.stageName);
+        if (!storedStageData || !storedStage) throw new Error(`Stage ${stage.stageName} not found`);
+        if (JSON.stringify(storedStage.conditionKeys) === JSON.stringify(keys)) return settings;
+        if (storedStage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) {
+          assertAppendOnlyConditions(storedStage.conditionKeys, keys);
+        }
+        return { ...settings, stage: applyStageUpdates(storedStageData, stage.stageName, { conditionKeys: keys }) };
+      });
     }
     const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, modes.dataCollectionEnabled);
     if (!modes.dataCollectionEnabled) return { currentRow: eligible[Math.floor(Math.random() * eligible.length)], creationIndex: 1 };
@@ -1685,8 +1706,7 @@ export abstract class StorageEngine {
     }
   }
 
-  // Reads modes directly: `getModesAndStageData` saves a default stage when none
-  // exists, which could overwrite a stage a designer saves meanwhile.
+  // A timeout sweep only needs to read the settings, even before a stage exists.
   private async readTimeoutSettings(studyId: string) {
     const modes = await this.getModes(studyId);
     return {
@@ -1930,8 +1950,7 @@ export abstract class StorageEngine {
       // admission lock. Atomic engines re-read modes inside the reservation
       // transaction, so the startup snapshot can prepare it, but only when it
       // leads into that transaction: a snapshot showing data collection off
-      // would skip it, and one without a stage would write a default stage over
-      // one another session may have set since. Read those afresh.
+      // would skip it. Read settings afresh when there's no stage in the snapshot.
       const startupModes = bootstrapData?.modesDocument;
       const reuseStartupModes = !this.cloudEngine
         || (this.hasAtomicSequenceReservation && !!startupModes?.dataCollectionEnabled && !!startupModes.stage);
