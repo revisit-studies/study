@@ -25,6 +25,7 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 #### Demo Studies
 
 - [ ] `demo-html`
+- [ ] `demo-react`
 - [ ] `demo-form-elements`
 - [ ] `demo-training`
 - [ ] `demo-html-trrack`
