@@ -17,9 +17,10 @@ describe('getButtonRowSizes', () => {
   test.each([
     [6, 300, [2, 2, 2]],
     [7, 500, [4, 3]],
-    [10, 800, [7, 3]],
+    [7, 330, [3, 3, 1]],
+    [10, 800, [5, 5]],
     [14, 500, [4, 4, 4, 2]],
-  ])('fills rows for %i options based on available width', (optionCount, availableWidth, expectedRows) => {
+  ])('uses the fewest rows that fit and keeps them even for %i options', (optionCount, availableWidth, expectedRows) => {
     expect(getButtonRowSizes(Array.from({ length: optionCount }, () => 100), availableWidth, 8)).toEqual(expectedRows);
   });
 });

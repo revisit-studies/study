@@ -42,9 +42,7 @@ export function OptionLabel({
     >
       {/* Option labels don't need bottom padding and should use small text size */}
       {button ? <Text size="sm" fw={fw} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{renderedLabel}</Text>
-        : wrap
-          ? <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><ReactMarkdownWrapper text={renderedLabel} inline /></div>
-          : <ReactMarkdownWrapper text={renderedLabel} inline />}
+        : <ReactMarkdownWrapper text={renderedLabel} inline />}
       {renderedInfoText && (
         <Tooltip label={renderedInfoText} multiline maw={400} position="bottom">
           <IconInfoCircle size={16} opacity={0.5} />

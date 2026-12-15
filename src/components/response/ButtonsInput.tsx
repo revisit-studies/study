@@ -194,7 +194,12 @@ export function ButtonsInput({
     const observer = new ResizeObserver(updateRows);
     observer.observe(container);
     updateRows();
-    return () => observer.disconnect();
+    // Web fonts can widen labels without resizing the container.
+    document.fonts?.addEventListener('loadingdone', updateRows);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', updateRows);
+    };
   }, [orderedOptions]);
 
   const buttonPositions: { row: number; column: number; offsetHalfColumn: boolean }[] = [];

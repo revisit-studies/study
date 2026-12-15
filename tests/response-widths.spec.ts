@@ -79,7 +79,7 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
     const config = await result.json();
     config.uiConfig.withSidebar = false;
     config.components['Form Elements'].response.find((response: { id: string }) => response.id === 'multi-custom').answerOptions = Array.from({ length: 10 }, (_, index) => ({
-      label: `Choice ${index + 1} with a longer descriptive label`,
+      label: `Choice ${index + 1} label`,
       value: `choice-${index + 1}`,
       infoText: `Additional information for choice ${index + 1}`,
     }));
@@ -89,8 +89,10 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
   await page.getByRole('complementary').locator('.mantine-CloseButton-root').click();
   const response = page.locator('#multi-custom');
   const matrix = response.locator('.matrix-grid');
-  const scrollRegion = response.locator('..');
+  const scrollRegion = response.locator('[data-matrix-scroll-region]');
+  const scrollHint = response.locator('[data-matrix-scroll-hint]');
   await expect.poll(() => scrollRegion.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(scrollHint).toHaveCount(0);
   const columnAlignment = await matrix.evaluate((element) => {
     const header = element.children[1].children[0].getBoundingClientRect();
     const checkbox = element.children[3].querySelector('input[type="checkbox"]')!.getBoundingClientRect();
@@ -98,11 +100,42 @@ test('matrix choices fit when possible and scroll inside the form when needed', 
   });
   expect(columnAlignment).toBeLessThanOrEqual(1);
 
-  await page.setViewportSize({ width: 500, height: 900 });
-  await expect.poll(() => scrollRegion.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-  await page.setViewportSize({ width: 350, height: 900 });
-  expect(await scrollRegion.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  for (const width of [500, 350]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => scrollRegion.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(scrollHint).toHaveText('Scroll sideways to see all 10 options');
+    // Headers wrap only between words: every word renders on a single line.
+    const headersBreakOnlyBetweenWords = await matrix.locator('[data-matrix-header-cell]').evaluateAll((cells) => cells.every((cell) => {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const words = [...node.textContent!.matchAll(/\S+/g)];
+        const range = document.createRange();
+        const unbroken = words.every((word) => {
+          range.setStart(node!, word.index!);
+          range.setEnd(node!, word.index! + word[0].length);
+          return range.getClientRects().length === 1;
+        });
+        if (!unbroken) return false;
+      }
+      return true;
+    }));
+    expect(headersBreakOnlyBetweenWords).toBe(true);
+  }
+  await scrollRegion.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+  // Question labels stay in view while the answer columns scroll beneath them.
+  await expect.poll(() => scrollRegion.evaluate((element) => {
+    const label = element.querySelector('.matrix-grid')!.children[2].children[0].getBoundingClientRect();
+    return label.left - element.getBoundingClientRect().left;
+  })).toBeLessThanOrEqual(1);
+  await expect(scrollHint).toBeVisible();
+  const lastColumnAlignment = await matrix.evaluate((element) => {
+    const headers = element.querySelectorAll('[data-matrix-header-cell]');
+    const header = headers[headers.length - 1].getBoundingClientRect();
+    const checkbox = element.children[3].querySelectorAll('input[type="checkbox"]')[headers.length - 1].getBoundingClientRect();
+    return Math.abs((header.left + header.right) / 2 - (checkbox.left + checkbox.right) / 2);
+  });
+  expect(lastColumnAlignment).toBeLessThanOrEqual(1);
   const matrixHeaderCells = matrix.locator(':scope > div').nth(1).locator(':scope > div');
   const headersContainLabelAndInfo = await matrix.locator(':scope > div').nth(1).locator(':scope > div').evaluateAll((cells) => cells.every((cell) => {
     const cellBounds = cell.getBoundingClientRect();
