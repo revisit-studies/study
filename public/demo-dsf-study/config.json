@@ -20,6 +20,7 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "instructionLocation": "aboveStimulus",
     "windowEventDebounceTime": 200,
     "studyEndMsg": "Thank you for completing the data serialization format study demo."
   },
@@ -60,7 +61,6 @@
     "reading": {
       "type": "react-component",
       "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "belowStimulus",
       "response": [],
       "parameters": {
@@ -73,7 +73,6 @@
     "authoring": {
       "type": "react-component",
       "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "belowStimulus",
       "response": [],
       "parameters": {
@@ -86,7 +85,6 @@
     "modifying": {
       "type": "react-component",
       "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "belowStimulus",
       "response": [],
       "parameters": {

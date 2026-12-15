@@ -45,6 +45,8 @@ test('HTML stimulus receives trial data, posts answers back, and embeds an exter
   await advanceStudyStep(page);
   const externalPage = page.locator('iframe[src^="https://ourworldindata.org/grapher/"]');
   await expect(externalPage).toBeVisible();
+  // The external website renders its chart inside the iframe.
+  await expect(externalPage.contentFrame().getByRole('heading', { name: /electricity production by source/i })).toBeVisible();
 
   // Going back keeps the posted answer, and a new click replaces it.
   await advanceStudyStep(page, () => page.getByRole('button', { name: 'Previous', exact: true }).click());
