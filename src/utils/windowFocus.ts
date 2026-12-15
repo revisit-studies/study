@@ -21,7 +21,8 @@ export function getVisitWindowEvents(
 
   return [
     [startTime, 'windowfocus', initialFocus],
-    ...visitEvents,
+    // An iframe can deliver an earlier focus observation after the parent's latest event.
+    ...visitEvents.sort(([left], [right]) => left - right),
     ...(trackedTabCapture ? [] : [[endTime, 'tabcapture', 'browser'] satisfies EventType]),
     [endTime, 'windowfocus', 'visit-end'],
   ];

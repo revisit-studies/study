@@ -163,6 +163,11 @@
   };
 
   let focusObserver;
+  const endFocusObservation = () => {
+    if (!focusObserver) return;
+    sendMessage('FOCUS_TRACKING_ENDED', { token: focusObserver.token }, focusObserver.origin);
+    focusObserver = undefined;
+  };
   const reportFocus = (observer, timestamp, focused) => {
     if (observer !== focusObserver) return;
     sendMessage('FOCUS_STATE', {
@@ -191,7 +196,7 @@
         focusObserver = { token: data.message.token, origin: e.origin === 'null' ? '*' : e.origin };
         reportFocus(focusObserver, Date.now(), document.hasFocus());
       } else if (data.message.enabled === false && focusObserver?.token === data.message.token) {
-        focusObserver = undefined;
+        endFocusObservation();
       }
       return;
     }
@@ -336,10 +341,7 @@
     false
   );
   window.addEventListener('pagehide', (event) => {
-    if (focusObserver) {
-      sendMessage('FOCUS_TRACKING_ENDED', { token: focusObserver.token }, focusObserver.origin);
-      focusObserver = undefined;
-    }
+    endFocusObservation();
     if (globalStoreUpdater) sendMessage('GLOBAL_STORE_UPDATER', { documentId, enabled: false });
     if (!event.persisted) {
       disposeManagedTrracks();

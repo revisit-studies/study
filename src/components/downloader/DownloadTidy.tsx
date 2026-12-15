@@ -101,7 +101,7 @@ const OPTIONAL_PROPERTY_DESCRIPTIONS: Record<OptionalProperty, string> = {
   cleanedDuration: 'Adds task time after subtracting recorded periods when the study page was hidden, for example when another tab was open. Values are in milliseconds; -1 means the time is unavailable or invalid.',
   cleanedDurationStatus: 'Explains why cleaned duration is unavailable. Tab capture can keep the study marked visible when a participant switches tabs.',
   outOfFocusDuration: 'Adds the time in milliseconds that the study window lacked focus during a trial with tab capture. This can include clicks in the address bar.',
-  outOfFocusDurationStatus: 'Marks out-of-focus time as estimated when the study sampled focus while an embedded page held focus. Brief switches can be missed.',
+  outOfFocusDurationStatus: 'Marks out-of-focus time as estimated when the study sampled focus because events from an embedded page were unavailable or incomplete. Brief switches can be missed.',
   meta: 'Adds extra information the Study Designer attached to each task, such as a category or difficulty label.',
   transcript: 'Adds a written transcript of the audio recorded for each task, when available.',
   startTime: 'Adds the date and time each task started, in UTC (the same time zone for everyone).',

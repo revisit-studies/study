@@ -74,6 +74,7 @@ test('relays focus to the parent only while the matching observation is active',
   await Promise.resolve();
   expect(helper.messages('FOCUS_STATE')).toHaveLength(3);
   helper.send('FOCUS_TRACKING', { token: 'track', enabled: false });
+  expect(helper.messages('FOCUS_TRACKING_ENDED').map((data) => data.message)).toEqual([{ token: 'track' }]);
   helper.fire('blur');
   await Promise.resolve();
   expect(helper.messages('FOCUS_STATE')).toHaveLength(3);
