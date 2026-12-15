@@ -66,6 +66,20 @@ async function hasInProgressSession(engine: StorageEngine, studyId: string, requ
   return !persistedAssignment || persistedAssignment.completed === null;
 }
 
+/**
+ * Forgets this browser's participant in every store selectStudyStorageEngine resumes from,
+ * so the next participant route starts a new participant instead of resuming another session.
+ */
+export async function clearStoredParticipantIds(configured: StorageEngine, studyId: string) {
+  const engines = [configured];
+  if (isCloudStorageEngine(configured)) {
+    const local = new LocalStorageEngine();
+    await local.connect();
+    engines.push(local);
+  }
+  await Promise.all(engines.map((engine) => engine.clearCurrentParticipantId(studyId)));
+}
+
 export async function selectStudyStorageEngine(
   configured: StorageEngine,
   studyId: string,

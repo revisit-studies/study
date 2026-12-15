@@ -18,12 +18,15 @@ export function formatTrainingFeedback(text: string, attemptsUsed: number, train
 export function formatCorrectAnswer(answer: Answer): string {
   const format = (value: unknown) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
   let primary = answer.answer === undefined ? undefined : format(answer.answer);
-  if (answer.acceptableLow !== undefined && answer.acceptableHigh !== undefined) {
-    primary = `${answer.acceptableLow} to ${answer.acceptableHigh} (inclusive)`;
-  } else if (answer.acceptableLow !== undefined) {
-    primary = `at least ${answer.acceptableLow}`;
-  } else if (answer.acceptableHigh !== undefined) {
-    primary = `at most ${answer.acceptableHigh}`;
+  // With an answer, the bounds only mark almost-correct values, so reveal the answer itself.
+  if (primary === undefined) {
+    if (answer.acceptableLow !== undefined && answer.acceptableHigh !== undefined) {
+      primary = `${answer.acceptableLow} to ${answer.acceptableHigh} (inclusive)`;
+    } else if (answer.acceptableLow !== undefined) {
+      primary = `at least ${answer.acceptableLow}`;
+    } else if (answer.acceptableHigh !== undefined) {
+      primary = `at most ${answer.acceptableHigh}`;
+    }
   }
   return [...(primary === undefined ? [] : [primary]), ...(answer.acceptableAnswers ?? []).map(format)].join(' or ');
 }

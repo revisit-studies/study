@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
+    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/responses/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -21,7 +21,7 @@
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
-    "withSidebar": true,
+    "withSidebar": false,
     "enumerateQuestions": true
   },
   "components": {
@@ -1316,6 +1316,7 @@
     },
     "Sidebar Form Elements": {
       "type": "questionnaire",
+      "withSidebar": true,
       "response": [
         {
           "id": "title",
@@ -1494,12 +1495,30 @@
     },
     "Answer Feedback": {
       "type": "questionnaire",
+      "provideFeedback": true,
       "response": [
         {
           "id": "selections-title",
           "type": "textOnly",
-          "prompt": "# Alternative Selection Sets\n\nSelect one complete accepted set for each question. Selecting just part of a set or mixing the sets is incorrect.",
+          "prompt": "# Answer Feedback\n\nSelect one complete accepted set for each selection question. The slider accepts 60 exactly and marks values from 55 through 65 as almost correct.",
           "restartEnumeration": true
+        },
+        {
+          "id": "almost-correct-slider",
+          "type": "slider",
+          "prompt": "Estimate the value.",
+          "secondaryText": "The exact answer is 60; values from 55 through 65 are almost correct.",
+          "startingValue": 50,
+          "options": [
+            {
+              "label": "0",
+              "value": 0
+            },
+            {
+              "label": "100",
+              "value": 100
+            }
+          ]
         },
         {
           "id": "checkbox-set",
@@ -1571,6 +1590,39 @@
             "D"
           ],
           "numItems": 2
+        },
+        {
+          "id": "option-feedback-divider",
+          "type": "divider"
+        },
+        {
+          "id": "option-feedback-title",
+          "type": "textOnly",
+          "prompt": "# Option-Specific Feedback\n\nEach incorrect option can explain its own mistake. Try **Mean** or **Range** for a specific explanation, or **Maximum** for the general message. **Median** is correct.",
+          "restartEnumeration": true
+        },
+        {
+          "id": "typical-value",
+          "type": "radio",
+          "prompt": "Which measure is least affected by extreme values?",
+          "options": [
+            {
+              "label": "Mean",
+              "value": "mean"
+            },
+            {
+              "label": "Median",
+              "value": "median"
+            },
+            {
+              "label": "Maximum",
+              "value": "maximum"
+            },
+            {
+              "label": "Range",
+              "value": "range"
+            }
+          ]
         }
       ],
       "correctAnswer": [
@@ -1692,6 +1744,33 @@
             "hints": [
               "Try two letters from the same pair in alphabetical order.",
               "Hint: rank A then B, or C then D."
+            ]
+          }
+        },
+        {
+          "id": "typical-value",
+          "answer": "median",
+          "feedback": {
+            "correctText": "Correct—the median is less affected by extreme values.",
+            "incorrectText": "Try again and consider what happens when one value is unusually large.",
+            "incorrectTextByValue": {
+              "mean": "The mean changes when an extreme value is added.",
+              "range": "The range measures spread, not a typical value."
+            },
+            "exhaustedText": "You used all {attemptsUsed} attempts. Review the accepted answers, then continue."
+          }
+        },
+        {
+          "id": "almost-correct-slider",
+          "answer": 60,
+          "acceptableLow": 55,
+          "acceptableHigh": 65,
+          "feedback": {
+            "correctText": "Your estimate is exactly right.",
+            "incorrectText": "Try an estimate closer to 60.",
+            "hints": [
+              "Try 60 for an exact answer.",
+              "Hint: values from 55 through 65 are almost correct."
             ]
           }
         }

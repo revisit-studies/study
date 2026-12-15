@@ -41,7 +41,7 @@ import {
   getConditionTargetIndex,
   getStoredAnswersForSkipEvaluation,
 } from '../../utils/skipConditions';
-import { useStartupInteractionBlocked } from '../../components/StartupContext';
+import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
@@ -103,10 +103,18 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   const navigate = useNavigate();
 
+  // A first step shown as the startup preview was visible from then, so its first visit
+  // starts when the preview appeared. Later visits start when they mount.
+  const { shownAt: previewShownAt } = useStartupPreview();
+  const visitStartedAt = useMemo(
+    () => (currentStep === 0 && funcIndex === undefined && (storedAnswer?.endTime ?? 0) <= 0 ? previewShownAt : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [funcIndex, currentStep],
+  );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startTime = useMemo(() => Date.now(), [funcIndex, currentStep]);
+  const startTime = useMemo(() => visitStartedAt ?? Date.now(), [funcIndex, currentStep]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const taskStartTime = useMemo(() => getTaskTime(), [getTaskTime, funcIndex, currentStep]);
+  const taskStartTime = useMemo(() => visitStartedAt ?? getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
   const windowEvents = useWindowEvents();
   const getNextStepTiming = useCallback(() => {
@@ -470,5 +478,6 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isScreenShareBlocked() || !!isWaitingForAudioRecording,
     goToNextStep,
     getNextStepTiming,
+    visitStartedAt,
   };
 }

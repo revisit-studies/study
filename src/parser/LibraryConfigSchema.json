@@ -4,7 +4,7 @@
   "definitions": {
     "Answer": {
       "additionalProperties": false,
-      "description": "The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.\n\nAnswers are used to defined correct answers for a task. These are generally used in training tasks or if skip logic is required based on the answer. The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields are used to define a range of acceptable answers (inclusive, also used for skip logic and analysis). For example, if the correct answer is 5, and the acceptableLow is 4 and the acceptableHigh is 6, then any answer between 4 and 6 will be considered correct.\n\nHere's an example of how to use the Answer interface to define the correct answer to a question:\n\n```json {   \"type\": \"markdown\",   \"path\": \"<study-name>/assets/question.md\",   \"response\": [     {       \"id\": \"response1\",       \"prompt\": \"What is 2 + 2?\",       \"location\": \"belowStimulus\",       \"type\": \"numerical\"     }   ],   \"correctAnswer\": [{       \"id\": \"response1\",       \"answer\": 4     }]   } ```\n\nIn this example, the correct answer to the question \"What is 2 + 2?\" is 4. If the participant answers 4, they will be considered correct. If they answer anything other than 4, they will be considered incorrect.",
+      "description": "The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.\n\nThe answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show \"Almost Correct\" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.\n\nHere's an example of how to use the Answer interface to define the correct answer to a question:\n\n```json {   \"type\": \"markdown\",   \"path\": \"<study-name>/assets/question.md\",   \"response\": [     {       \"id\": \"response1\",       \"prompt\": \"What is 2 + 2?\",       \"location\": \"belowStimulus\",       \"type\": \"numerical\"     }   ],   \"correctAnswer\": [{       \"id\": \"response1\",       \"answer\": 4     }]   } ```\n\nIn this example, the correct answer to the question \"What is 2 + 2?\" is 4. If the participant answers 4, they will be considered correct. If they answer anything other than 4, they will be considered incorrect.",
       "properties": {
         "acceptableAnswers": {
           "description": "Accepted complete answers, usable on their own or in addition to answer. Each entry is a complete value, such as a checkbox selection array or a ranking value-to-position object.",
@@ -12,11 +12,11 @@
           "type": "array"
         },
         "acceptableHigh": {
-          "description": "The acceptable high value for the answer. This is used to define a range of acceptable answers.",
+          "description": "Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer.",
           "type": "number"
         },
         "acceptableLow": {
-          "description": "The acceptable low value for the answer. This is used to define a range of acceptable answers.",
+          "description": "Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer.",
           "type": "number"
         },
         "answer": {
@@ -52,6 +52,10 @@
         "properties": {
           "allowFailedTraining": {
             "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+            "type": "boolean"
+          },
+          "allowPauseRecording": {
+            "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
             "type": "boolean"
           },
           "captureGamepad": {
@@ -1803,6 +1807,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -2090,6 +2098,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "baseComponent": {
@@ -2718,6 +2730,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -3436,6 +3452,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -4201,6 +4221,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -4626,6 +4650,13 @@
             }
           ],
           "description": "Message when this response is incorrect. Also used after the final attempt when exhaustedText is absent."
+        },
+        "incorrectTextByValue": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Incorrect-feedback message selected by the submitted option value. Falls back to incorrectText when no value matches.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -5542,6 +5573,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -5738,6 +5773,10 @@
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
           "type": "boolean"
         },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
+          "type": "boolean"
+        },
         "captureGamepad": {
           "description": "Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig.",
           "type": "boolean"
@@ -5932,6 +5971,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {
@@ -6132,6 +6175,10 @@
       "properties": {
         "allowFailedTraining": {
           "description": "Allow continuing with incorrect answers after attempts are exhausted. Overrides uiConfig.allowFailedTraining. Defaults to true.",
+          "type": "boolean"
+        },
+        "allowPauseRecording": {
+          "description": "Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig.",
           "type": "boolean"
         },
         "captureGamepad": {

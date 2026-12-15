@@ -21,6 +21,7 @@ import {
 } from '../../store/store';
 
 import { NextButton } from '../NextButton';
+import { getNextButtonText } from '../nextButtonLayout';
 import {
   generateInitFields, mergeReactiveAnswers, useAnswerField,
 } from './utils';
@@ -44,10 +45,11 @@ import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
-  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
-  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses,
+  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, responseAnswerIsAlmostCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
+  AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses, isResponseDontKnowSelected,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
+import { isMultiselectDropdown } from '../../utils/dropdownOptions';
 import { getCustomResponseModule, getCustomResponseModuleLoadError } from './customResponseModules';
 import { useStudyModules } from '../../utils/studyModules';
 import { appendStimulusShowErrorsToGraph } from './stimulusProvenance';
@@ -894,7 +896,10 @@ export function ResponseBlock({
               ? 'partially correct'
               : 'incorrect'
           : checkAnswerResponses[response.id] ? 'correct' : 'incorrect';
-      return [[response.id, answerStatus]];
+      const isAlmostCorrect = answerStatus === 'correct'
+        && (response.type === 'numerical' || response.type === 'slider')
+        && responseAnswerIsAlmostCorrect(checkedAnswerValues?.[response.id], answer);
+      return [[response.id, isAlmostCorrect ? 'almost correct' : answerStatus]];
     }));
   }, [allResponsesWithDefaults, checkAnswerResponses, checkAnswerScores, checkedAnswerValues, config.correctAnswer, matrixRowFeedback]);
   const alertConfig = useMemo(() => Object.fromEntries(allResponsesWithDefaults.map((response) => {
@@ -908,8 +913,30 @@ export function ResponseBlock({
       return [response.id, hiddenAlert];
     }
     const responseFeedback = config.correctAnswer?.find((answer) => answer.id === response.id)?.feedback;
+    // Grading ignores a value retained behind "I don't know", so its option feedback must too.
+    const checkedValue = checkedAnswerValues && !isResponseDontKnowSelected(response, checkedAnswerValues)
+      ? checkedAnswerValues[response.id]
+      : undefined;
+    const valueFeedback = (response.type === 'radio' || response.type === 'buttons' || response.type === 'likert' || (response.type === 'dropdown' && !isMultiselectDropdown(response)))
+      && (typeof checkedValue === 'string' || typeof checkedValue === 'number')
+      && responseFeedback?.incorrectTextByValue
+      && Object.hasOwn(responseFeedback.incorrectTextByValue, String(checkedValue))
+      ? responseFeedback.incorrectTextByValue[String(checkedValue)]
+      : undefined;
     const responseStatus = responseStatuses[response.id];
     const formatMessage = (text: string) => formatTrainingFeedback(text, attemptsUsed, trainingAttempts);
+    if (responseStatus === 'almost correct') {
+      const preferredAnswer = config.correctAnswer?.find((answer) => answer.id === response.id)?.answer;
+      return [response.id, {
+        visible: true,
+        title: 'Almost Correct',
+        message: `You have answered the question almost correctly. The correct answer is ${preferredAnswer}, but your response is within an acceptable margin of error.`,
+        color: 'lime',
+        retryAllowed: false,
+        showHelpTextLink: false,
+        fitHeight: true,
+      }];
+    }
     if (responseStatus === 'correct') {
       return [response.id, {
         visible: true, title: 'Correct Answer', message: formatMessage(getTrainingFeedbackText(responseFeedback?.correctText, attemptsUsed) ?? 'You have answered the question correctly.'), color: 'green', retryAllowed: false, showHelpTextLink: false, fitHeight: responseFeedback !== undefined,
@@ -929,7 +956,8 @@ export function ResponseBlock({
     }
     const exhausted = trainingAttempts >= 0 && attemptsUsed >= trainingAttempts;
     const isPartiallyCorrect = responseStatus === 'partially correct';
-    message = formatMessage(getTrainingFeedbackText(exhausted ? responseFeedback?.exhaustedText ?? responseFeedback?.incorrectText : responseFeedback?.incorrectText, attemptsUsed) ?? message);
+    const incorrectText = (exhausted ? responseFeedback?.exhaustedText : undefined) ?? valueFeedback ?? responseFeedback?.incorrectText;
+    message = formatMessage(getTrainingFeedbackText(incorrectText, attemptsUsed) ?? message);
     if (isPartiallyCorrect) message = `Your answer is partially correct. ${message}`;
     const hint = exhausted ? undefined : getTrainingFeedbackText(responseFeedback?.hints, attemptsUsed);
     if (partialScore !== undefined && partialScore >= 0 && partialScore <= 1) {
@@ -938,7 +966,7 @@ export function ResponseBlock({
     return [response.id, {
       visible: true, title: isPartiallyCorrect ? 'Partially Correct' : 'Incorrect Answer', message, color: isPartiallyCorrect ? 'orange' : 'red', retryAllowed: !exhausted, showHelpTextLink: responseFeedback === undefined && getHelpTextPath(config, studyConfig) !== undefined, fitHeight: responseFeedback !== undefined, hint: hint === undefined ? undefined : formatMessage(hint),
     }];
-  })), [allResponsesWithDefaults, allowFailedTraining, attemptsUsed, checkAnswerResponses, checkAnswerScores, config, hasCorrectAnswerFeedback, responseStatuses, studyConfig, trainingAttempts]);
+  })), [allResponsesWithDefaults, allowFailedTraining, attemptsUsed, checkAnswerResponses, checkAnswerScores, checkedAnswerValues, config, hasCorrectAnswerFeedback, responseStatuses, studyConfig, trainingAttempts]);
   const checkAnswerProvideFeedback = useCallback(() => {
     if (hasStimulusIssue) {
       revealStimulusErrors();
@@ -1091,7 +1119,7 @@ export function ResponseBlock({
     if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
   }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, buttonAutoAdvancePending, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, identifier, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, storeDispatch, usedAllAttempts]);
 
-  const nextButtonText = useMemo(() => config?.nextButtonText ?? studyConfig.uiConfig.nextButtonText ?? 'Next', [config, studyConfig]);
+  const nextButtonText = useMemo(() => getNextButtonText(config, studyConfig.uiConfig), [config, studyConfig]);
 
   useEffect(() => {
     if (isAnalysis || currentSubmitAttempt !== undefined) {

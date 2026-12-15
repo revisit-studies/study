@@ -3,7 +3,7 @@ import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 
-import { useCurrentStep } from '../../../routes/utils';
+import { useCurrentComponent, useCurrentStep } from '../../../routes/utils';
 import { useStudyConfig } from '../useStudyConfig';
 import { useRecordingConfig } from '../useRecordingConfig';
 import { makeStudyConfig } from '../../../tests/utils';
@@ -52,6 +52,21 @@ describe('useRecordingConfig', () => {
     expect(result.current.currentComponentHasAudioRecording).toBe(false);
     expect(result.current.currentComponentHasWebcamRecording).toBe(false);
     expect(result.current.currentComponentHasClickToRecord).toBe(false);
+    expect(result.current.currentComponentAllowsPauseRecording).toBe(false);
+  });
+
+  test('allows pausing recordings study-wide with a component-level override', () => {
+    const config = makeStudyConfig({
+      uiConfig: { recordScreen: true, allowPauseRecording: true },
+      components: { trial1: {}, trial2: { allowPauseRecording: false } },
+    });
+    vi.mocked(useStudyConfig).mockReturnValueOnce(config).mockReturnValueOnce(config);
+    const { result, rerender } = renderHook(() => useRecordingConfig());
+    expect(result.current.currentComponentAllowsPauseRecording).toBe(true);
+
+    vi.mocked(useCurrentComponent).mockReturnValueOnce('trial2');
+    rerender();
+    expect(result.current.currentComponentAllowsPauseRecording).toBe(false);
   });
 
   test('studyHasScreenRecording is true when uiConfig.recordScreen is set', () => {

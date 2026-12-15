@@ -72,7 +72,8 @@ function HomeRoute({
 
   return (
     <>
-      <PageTitle title="ReVISit | Home" />
+      {/* Matches the <title> in index.html. */}
+      <PageTitle title="Interactive Visualization User Studies | ReVISit" />
       <AppShell
         padding="md"
         header={{ height: 70 }}

@@ -25,6 +25,7 @@ import { StartupInteractionProvider } from '../StartupContext';
 
 let mockIsNextDisabled = false;
 let mockIdentifier = 'intro_0';
+let mockVisitStartedAt: number | undefined;
 const mockGoToNextStep = vi.fn();
 const mockNavigate = vi.fn();
 const mockStorageEngine = makeStorageEngine();
@@ -120,11 +121,13 @@ describe('NextButton', () => {
       isNextDisabled: mockIsNextDisabled,
       goToNextStep: mockGoToNextStep,
       getNextStepTiming: () => ({ eligible: true, retryAfterMs: undefined }),
+      visitStartedAt: mockVisitStartedAt,
     }));
     vi.mocked(useStudyConfig).mockImplementation(() => makeStudyConfig({ uiConfig: mockStudyConfig.uiConfig }));
     vi.mocked(ReactRouter.useNavigate).mockReturnValue(mockNavigate);
     mockIsNextDisabled = false;
     mockIdentifier = 'intro_0';
+    mockVisitStartedAt = undefined;
     mockNavigate.mockReset();
     mockStudyConfig = {
       uiConfig: {
@@ -331,6 +334,20 @@ describe('NextButton', () => {
     });
     expect(screen.getByRole('alert')).toBeDefined();
     expect(screen.getByText('Please wait')).toBeDefined();
+  });
+
+  test('counts the enable time from when the startup preview appeared', async () => {
+    mockStudyConfig = {
+      uiConfig: {
+        ...mockStudyConfig.uiConfig,
+        nextButtonEnableTime: 5000,
+      },
+    };
+    mockVisitStartedAt = Date.now() - 6000;
+    await act(async () => {
+      render(<NextButton onNext={vi.fn()} />);
+    });
+    expect(screen.queryByText('Please wait')).toBeNull();
   });
 
   test('does not show "Please wait" alert when no enable time is configured', async () => {

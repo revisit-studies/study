@@ -1,7 +1,7 @@
 import { forwardRef, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  render, act, cleanup,
+  render, act, cleanup, screen,
 } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
@@ -36,6 +36,7 @@ let mockedRecordingContext = {
   currentComponentHasWebcamRecording: false,
   showDevelopmentRecordingError: true,
   audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
+  isRecordingPaused: false,
   studyHasAudioRecording: false,
   studyHasScreenRecording: false,
   studyHasWebcamRecording: false,
@@ -164,10 +165,6 @@ vi.mock('../../../storage/engines/utils', () => ({
 vi.mock('../../../utils/Prefix', () => ({ PREFIX: '/' }));
 vi.mock('../../../utils/nextParticipant', () => ({ getNewParticipant: vi.fn() }));
 
-vi.mock('../RecordingAudioWaveform', () => ({
-  RecordingAudioWaveform: () => <div data-testid="waveform" />,
-}));
-
 vi.mock('../../../utils/handleComponentInheritance', async (importOriginal) => ({
   ...await importOriginal<typeof HandleComponentInheritanceModule>(),
   studyComponentToIndividualComponent: vi.fn(() => ({
@@ -199,11 +196,15 @@ vi.mock('../../../utils/notifications', () => ({
   showNotification: vi.fn(() => 'notification-id'),
 }));
 
+vi.mock('../RecordingControls', () => ({
+  RecordingControls: () => <div data-testid="recording-controls" />,
+}));
+
 vi.mock('../../../utils/recordingWarnings', () => ({
   getMutedInstruction: () => 'Muted warning',
 }));
 
-/** Reads the recording status icons and waveform in header order. */
+/** Reads the recording status icons in header order. */
 function recordingStatuses(container: HTMLElement) {
   return [...container.querySelectorAll('[role="img"][aria-label]')]
     .filter((element) => element.tagName !== 'IMG')
@@ -266,6 +267,7 @@ describe('AppHeader', () => {
       currentComponentHasWebcamRecording: false,
       showDevelopmentRecordingError: true,
       audioStatus: 'idle',
+      isRecordingPaused: false,
       studyHasAudioRecording: false,
       studyHasScreenRecording: false,
       studyHasWebcamRecording: false,
@@ -490,7 +492,7 @@ describe('AppHeader', () => {
   describe('audio not recorded indicator', () => {
     const audioOffLabel = 'Audio is not being recorded on this page';
 
-    test('shows the waveform and no muted indicator while audio is recording', () => {
+    test('shows the recording controls and no muted indicator while audio is recording', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasAudioRecording: true,
@@ -502,11 +504,11 @@ describe('AppHeader', () => {
 
       const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-      expect(html).toContain('data-testid="waveform"');
+      expect(html).toContain('data-testid="recording-controls"');
       expect(html).not.toContain(audioOffLabel);
     });
 
-    test('shows the muted indicator after the screen icon when permission is granted but this page does not record audio', () => {
+    test('shows the muted indicator after the recording controls when permission is granted but this page does not record audio', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasAudioRecording: true,
@@ -516,14 +518,11 @@ describe('AppHeader', () => {
         isScreenRecording: true,
       };
 
-      const { container, getByText, queryByTestId } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+      const { container, getByRole, getByTestId } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-      expect(getByText('Recording')).toBeDefined();
-      expect(recordingStatuses(container)).toEqual([
-        'Your screen is being recorded',
-        audioOffLabel,
-      ]);
-      expect(queryByTestId('waveform')).toBeNull();
+      expect(recordingStatuses(container)).toEqual([audioOffLabel]);
+      expect(getByTestId('recording-controls').compareDocumentPosition(getByRole('img', { name: audioOffLabel })))
+        .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     test('shows the muted indicator on a page without any recording', () => {
@@ -550,7 +549,7 @@ describe('AppHeader', () => {
 
       const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-      expect(html).toContain('Your screen is being recorded');
+      expect(html).toContain('data-testid="recording-controls"');
       expect(html).not.toContain(audioOffLabel);
     });
 
@@ -678,10 +677,7 @@ describe('AppHeader', () => {
         studyHasScreenRecording: true,
         studyHasAudioRecording: true,
         isScreenCapturing: true,
-        isScreenRecording: true,
-        isAudioRecording: true,
-        currentComponentHasAudioRecording: true,
-        audioStatus: 'recording',
+        isMicrophonePermissionGranted: true,
       };
 
       const { container } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
@@ -723,7 +719,7 @@ describe('AppHeader', () => {
       expect(queryByText('Recording')).toBeNull();
     });
 
-    test('keeps the audio waveform after the screen and webcam icons', () => {
+    test('leaves active recordings to the recording controls', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasScreenRecording: true,
@@ -738,10 +734,35 @@ describe('AppHeader', () => {
         audioStatus: 'recording',
       };
 
-      const { container } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+      const { container, getByTestId } = render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
-      expect(recordingStatuses(container)).toEqual(['Your screen is being recorded', 'Your webcam is being recorded', 'Your audio is being recorded']);
+      expect(getByTestId('recording-controls')).toBeDefined();
+      expect(recordingStatuses(container)).toEqual([]);
     });
+  });
+
+  test('renders the recording controls in the header', () => {
+    mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: true };
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).toContain('data-testid="recording-controls"');
+  });
+
+  test('disables the press-and-hold mic button while recording is paused', () => {
+    mockedRecordingContext = {
+      ...mockedRecordingContext,
+      isAudioRecording: true,
+      clickToRecord: true,
+      currentComponentHasAudioRecording: true,
+      audioStatus: 'recording',
+      isRecordingPaused: true,
+    };
+
+    render(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(screen.queryByRole('button', { name: 'Click and hold to unmute microphone' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Microphone pending' })).toBeTruthy();
   });
 
   test('shows default Firebase warning badge on direct study pages', () => {

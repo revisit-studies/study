@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Stroop test</title>
+    <!-- Load revisit-communicate to be able to send data to reVISit -->
+    <script src="../../revisitUtilities/revisit-communicate.js"></script>
+    <script>
+      let inkColor;
+
+      // Get the assigned parameters and full factor definitions from the Study Config.
+      Revisit.onDataReceive((data, factorDefinitions) => {
+        const word = data.color;
+        // The bridge can resend trial data when the browser restores this document.
+        if (inkColor === undefined) {
+          const otherColors = factorDefinitions.color.filter(color => color !== word);
+          inkColor = data.congruence === "neutral"
+            ? word
+            : otherColors[Math.floor(Math.random() * otherColors.length)];
+        }
+
+        const stimuli = document.querySelector("p#stimuli");
+        stimuli.innerHTML = word;
+        stimuli.style.color = inkColor;
+
+        // Store the shown stimulus alongside the participant's button answer
+        Revisit.postAnswers({ word, inkColor });
+      })
+    </script>
+  </head>
+
+  <body>
+    <p id="stimuli"></p>
+  </body>
+
+  <style>
+    body { margin: 0; }
+    p#stimuli {
+      margin: 0;
+      font-size: 40px; 
+      font-weight: 700;
+      font-family: 'Arial', 'Helvetica', sans-serif; 
+      text-align: center;
+    }
+  </style>
+</html>

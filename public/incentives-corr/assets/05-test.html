@@ -19,8 +19,8 @@
         corrLeft = randomize ? r1 : r2;
         corrRight = randomize ? r2 : r1;
 
-        const imgLeftURL = `./img/stimuli/${data.vis}-${order[0]}-${r1}_${r2}-size_100.jpg`;
-        const imgRightURL = `./img/stimuli/${data.vis}-${order[1]}-${r1}_${r2}-size_100.jpg`;
+        const imgLeftURL = `https://raw.githubusercontent.com/revisit-studies/library-assets/v2/studies/incentives-corr/img/stimuli/${data.vis}-${order[0]}-${r1}_${r2}-size_100.jpg`;
+        const imgRightURL = `https://raw.githubusercontent.com/revisit-studies/library-assets/v2/studies/incentives-corr/img/stimuli/${data.vis}-${order[1]}-${r1}_${r2}-size_100.jpg`;
 
         // set left image
         document.getElementById("stimuli-left").src = imgLeftURL;

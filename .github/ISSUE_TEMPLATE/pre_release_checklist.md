@@ -25,7 +25,7 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 #### Demo Studies
 
 - [ ] `demo-html`
-- [ ] `demo-html-input`
+- [ ] `demo-react`
 - [ ] `demo-form-elements`
 - [ ] `demo-training`
 - [ ] `demo-html-trrack`
@@ -49,7 +49,6 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `example-brush-interactions`
 - [ ] `example-cleveland`
 - [ ] `example-llm-chatbot`
-- [ ] `example-mvnv`
 
 #### Tutorials
 
@@ -167,7 +166,7 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] Update documentation for release changes
 - [ ] Update screenshots
 - [ ] Review documentation for accuracy, typos, outdated content, and expired links
-- [ ] Review [library list](https://revisit.dev/docs/designing-studies/plugin-libraries/)
+- [ ] Review [library list](https://revisit.dev/docs/designing-studies/components/libraries/)
 - [ ] Check the adoption Google Form for newly published papers
 - [ ] Validate example code
 

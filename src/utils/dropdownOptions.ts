@@ -23,3 +23,7 @@ export function getDropdownOptions(response: DropdownResponse): ParsedStringOpti
 
   return parseStringOptions(response.options ?? []);
 }
+
+export function isMultiselectDropdown(response: Pick<DropdownResponse, 'minSelections' | 'maxSelections'>): boolean {
+  return (response.minSelections ?? 0) >= 1 || (response.maxSelections ?? 0) > 1;
+}
