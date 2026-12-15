@@ -1,5 +1,5 @@
 import {
-  Alert, Box, Button, Group, Kbd,
+  Alert, Button, Group, Kbd,
 } from '@mantine/core';
 import {
   ReactNode, useContext, useEffect, useMemo, useRef, useState,
@@ -14,7 +14,6 @@ import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { useCurrentIdentifier } from '../routes/utils';
 import { PreviousButton } from './PreviousButton';
 import { getComponentContainerStyle } from '../utils/componentStyle';
-import { useBoundedWidth } from '../utils/useBoundedWidth';
 import classes from './response/css/ButtonsInput.module.css';
 
 import {
@@ -148,88 +147,68 @@ export function NextButton({
   const previousButtonText = config?.previousButtonText ?? studyConfig.uiConfig.previousButtonText ?? 'Previous';
   const nextButtonAlignment = getNextButtonAlignment(config, studyConfig.uiConfig);
   const componentWidth = config && getComponentContainerStyle(config.type, config.style);
-  const actionRef = useBoundedWidth(useMemo(() => ({
-    width: config?.style?.width,
-    maxWidth: config?.style?.maxWidth,
-  }), [config?.style?.width, config?.style?.maxWidth]));
-  const actionGroup = (
-    <Group
-      className={location === 'sidebar' ? undefined : 'responseBlock-actions'}
-      ref={location === 'sidebar' ? undefined : actionRef}
-      data-alignment={nextButtonAlignment}
-      data-has-configured-width={componentWidth?.width === undefined ? undefined : 'true'}
-      data-has-configured-max-width={componentWidth?.maxWidth === undefined ? undefined : 'true'}
-      justify={nextButtonJustify[nextButtonAlignment]}
-      gap="xs"
-      mt="sm"
-      wrap="wrap"
-      style={location === 'sidebar' ? undefined : {
-        width: componentWidth?.width,
-        maxWidth: componentWidth?.maxWidth,
-      }}
-    >
-      {config?.previousButton && (
-        <PreviousButton
-          label={previousButtonText}
-          px={location === 'sidebar' && checkAnswer ? 8 : undefined}
-        />
-      )}
-      {checkAnswer}
-      {!hideNextButton && (
-      <Button
-        type="submit"
-        className={classes.nextButton}
-        disabled={nextButtonDisabled}
-        onClick={() => (checkAnswer ? onNext : (onCheckAnswer ?? onNext))()}
-        fw={700}
-        px={location === 'sidebar' && checkAnswer ? 8 : undefined}
-        aria-label={label}
-        rightSection={nextOnEnter && (!checkAnswer || !onCheckAnswer) ? (
-          <Kbd
-            size="xs"
-            aria-hidden="true"
-            style={{
-              backgroundColor: 'transparent',
-              color: 'inherit',
-              boxShadow: 'none',
-              border: 'none',
-              marginTop: -4,
-              fontSize: '16px',
-              fontWeight: 600,
-            }}
-          >
-            ↵
-          </Kbd>
-        ) : undefined}
-        styles={{
-          inner: { alignItems: 'stretch' },
-          section: nextOnEnter && (!checkAnswer || !onCheckAnswer) ? {
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '0 8px',
-            marginRight: -16,
-            marginBlock: -1,
-            borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
-            backgroundColor: 'rgba(0, 0, 0, 0.08)',
-          } : undefined,
-        }}
-      >
-        {label}
-      </Button>
-      )}
-    </Group>
-  );
 
   return (
     <>
-      {location === 'sidebar' ? actionGroup : (
-        <Box
-          className="responseBlock-actions-viewport"
-          style={{ maxWidth: config?.style?.maxWidth === undefined ? undefined : '100%' }}
-        >
-          {actionGroup}
-        </Box>
-      )}
+      <Group
+        className={location === 'sidebar' ? undefined : 'responseBlock-actions'}
+        data-alignment={nextButtonAlignment}
+        justify={nextButtonJustify[nextButtonAlignment]}
+        gap="xs"
+        mt="sm"
+        wrap="wrap"
+        style={location === 'sidebar' ? undefined : { width: componentWidth?.width, maxWidth: componentWidth?.maxWidth }}
+      >
+        {config?.previousButton && (
+          <PreviousButton
+            label={previousButtonText}
+            px={location === 'sidebar' && checkAnswer ? 8 : undefined}
+          />
+        )}
+        {checkAnswer}
+        {!hideNextButton && (
+          <Button
+            type="submit"
+            className={classes.nextButton}
+            disabled={nextButtonDisabled}
+            onClick={() => (checkAnswer ? onNext : (onCheckAnswer ?? onNext))()}
+            fw={700}
+            px={location === 'sidebar' && checkAnswer ? 8 : undefined}
+            aria-label={label}
+            rightSection={nextOnEnter && (!checkAnswer || !onCheckAnswer) ? (
+              <Kbd
+                size="xs"
+                aria-hidden="true"
+                style={{
+                  backgroundColor: 'transparent',
+                  color: 'inherit',
+                  boxShadow: 'none',
+                  border: 'none',
+                  marginTop: -4,
+                  fontSize: '16px',
+                  fontWeight: 600,
+                }}
+              >
+                ↵
+              </Kbd>
+            ) : undefined}
+            styles={{
+              inner: { alignItems: 'stretch' },
+              section: nextOnEnter && (!checkAnswer || !onCheckAnswer) ? {
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 8px',
+                marginRight: -16,
+                marginBlock: -1,
+                borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
+                backgroundColor: 'rgba(0, 0, 0, 0.08)',
+              } : undefined,
+            }}
+          >
+            {label}
+          </Button>
+        )}
+      </Group>
       {timer !== undefined && (
         <>
           {nextButtonEnableTime > 0 && timer < nextButtonEnableTime && (
