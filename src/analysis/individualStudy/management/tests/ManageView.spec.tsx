@@ -76,8 +76,12 @@ vi.mock('@mantine/core', () => ({
   }: { children: ReactNode; onClick?: () => void; disabled?: boolean; 'aria-label'?: string }) => (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel}>{children}</button>
   ),
-  TextInput: ({ onChange, placeholder }: { onChange?: React.ChangeEventHandler<HTMLInputElement>; placeholder?: string }) => (
-    <input placeholder={placeholder} onChange={onChange} />
+  TextInput: ({
+    onBlur, onChange, placeholder, value, 'aria-label': ariaLabel,
+  }: {
+    onBlur?: () => void; onChange?: React.ChangeEventHandler<HTMLInputElement>; placeholder?: string; value?: string; 'aria-label'?: string;
+  }) => (
+    <input aria-label={ariaLabel} onBlur={onBlur} onChange={onChange} placeholder={placeholder} value={value} />
   ),
   NumberInput: ({
     disabled, onBlur, onChange, placeholder, value, 'aria-label': ariaLabel,
@@ -541,6 +545,22 @@ describe('ManageView', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter stage name'), { target: { value: 'NEWSTAGE' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
     expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', DISTINCT_COLOR_PALETTE[3]);
+  });
+
+  test('StageManagementItem saves an exact hex color and discards invalid input on blur', async () => {
+    await act(async () => {
+      render(<StageManagementItem studyId="test-study" />);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Stage' }));
+    fireEvent.change(screen.getByPlaceholderText('Enter stage name'), { target: { value: 'NEWSTAGE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose color for new stage' }));
+    const hexInput = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex color for new stage' });
+    fireEvent.change(hexInput, { target: { value: '#123abc' } });
+    fireEvent.change(hexInput, { target: { value: '#invalid' } });
+    fireEvent.blur(hexInput);
+    expect(hexInput.value).toBe('#123abc');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save new stage' })); });
+    expect(mockStorageEngine!.setCurrentStage).toHaveBeenCalledWith('test-study', 'NEWSTAGE', '#123abc');
   });
 
   test('StageManagementItem shows each stage participant count and maximum', async () => {
