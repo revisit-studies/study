@@ -130,7 +130,6 @@
     "test-max-study2",
     "demo-ffl-study",
     "demo-dsf-study",
-    "demo-html-input",
     "demo-templating",
     "demo-form-elements",
     "demo-training",
@@ -257,11 +256,6 @@
     "demo-gamepad": {
       "tab": "Playground",
       "path": "demo-gamepad/config.json"
-    },
-    "demo-html-input": {
-      "tab": "Snippets",
-      "group": "Data and Templating",
-      "path": "demo-html-input/config.json"
     },
     "demo-templating": {
       "tab": "Snippets",

@@ -74,7 +74,7 @@ Options:
 
 Examples:
   scripts/clear-out-firebase.sh
-  scripts/clear-out-firebase.sh --study demo-html-input
+  scripts/clear-out-firebase.sh --study demo-html
   scripts/clear-out-firebase.sh --execute
 
 Notes:

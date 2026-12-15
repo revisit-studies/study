@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Interactive Bar Chart</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+    }
+
+    html,
+    body {
+      margin: 0;
+      background-color: light-dark(#ffffff, #242424);
+      color: light-dark(#212529, #c1c2c5);
+    }
+
+    /* Scale the chart down to fit narrow windows, but never above its drawn size. */
+    svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .bar {
+      cursor: pointer;
+    }
+
+    .bar:hover {
+      opacity: 0.8;
+    }
+
+    .bar.selected {
+      stroke: currentColor;
+      stroke-width: 2;
+    }
+  </style>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- 1. Load revisit-communicate to exchange data with reVISit. The path is relative to this
+       file and points to public/revisitUtilities/; a file in a deeper folder needs more "../". -->
+  <script src="../../revisitUtilities/revisit-communicate.js"></script>
+</head>
+
+<body>
+  <svg></svg>
+
+  <script>
+    const width = 750;
+    const height = 400;
+    const padding = 25;
+    // Must match the id of a response with "type": "reactive" in the study config.
+    // reVISit drops values the page sends for responses of any other type.
+    const responseId = 'selected-bar';
+
+    const svg = d3.select('svg')
+      .attr('width', width + 2 * padding)
+      .attr('height', height + 2 * padding)
+      .attr('viewBox', `0 0 ${width + 2 * padding} ${height + 2 * padding}`);
+    const chart = svg.append('g')
+      .attr('transform', `translate(${padding},${padding})`);
+    const xAxis = chart.append('g')
+      .attr('transform', `translate(0,${height})`);
+
+    function render(barData) {
+      const extent = d3.max(barData, Math.abs);
+      const xScale = d3.scaleLinear()
+        .domain([Math.min(0, d3.min(barData)), Math.max(0, d3.max(barData))])
+        .range([0, width])
+        .nice();
+      const yScale = d3.scaleBand()
+        .domain(d3.range(barData.length))
+        .range([0, height])
+        .padding(0.15);
+      const color = d3.scaleLinear()
+        .domain([-extent, 0, extent])
+        .range(['darkred', 'lightgray', 'steelblue']);
+
+      chart.selectAll('.bar')
+        .data(barData)
+        .join('rect')
+        .classed('bar', true)
+        .classed('selected', false)
+        .attr('x', (d) => xScale(Math.min(0, d)))
+        .attr('y', (d, i) => yScale(i))
+        .attr('width', (d) => Math.abs(xScale(d) - xScale(0)))
+        .attr('height', yScale.bandwidth())
+        .style('fill', (d) => color(d))
+        .on('click', (event, d) => {
+          chart.selectAll('.bar').classed('selected', false);
+          d3.select(event.currentTarget).classed('selected', true);
+          // 3. Send the clicked value to reVISit as the answer. Call it as often as you like:
+          // the last value counts, reVISit shows it below the chart, and Next unlocks.
+          Revisit.postAnswers({ [responseId]: d });
+        });
+
+      xAxis.call(d3.axisBottom(xScale));
+    }
+
+    // 2. Receive the component's "parameters" object from the study config. That is how one
+    // HTML file serves several trials with different data.
+    Revisit.onDataReceive((parameters) => render(parameters.barData));
+  </script>
+</body>
+</html>
