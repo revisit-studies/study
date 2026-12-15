@@ -20,7 +20,6 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
-    "instructionLocation": "aboveStimulus",
     "windowEventDebounceTime": 200,
     "studyEndMsg": "Thank you for completing the formula authoring study demo."
   },
@@ -69,6 +68,7 @@
       "type": "react-component",
       "path": "demo-ffl-study/assets/FormulaAuthoringTask.tsx",
       "instruction": "Use the provided editor to complete the requested formula augmentation.",
+      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "belowStimulus",
       "response": [],
       "parameters": {

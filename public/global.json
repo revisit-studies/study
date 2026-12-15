@@ -121,7 +121,6 @@
   ],
   "configsList": [
     "tutorial",
-    "tutorial-start-config",
     "tutorial-replication",
     "demo-html",
     "test-factors",
@@ -204,10 +203,6 @@
     "tutorial": {
       "tab": "Tutorials",
       "path": "tutorial/config.json"
-    },
-    "tutorial-start-config": {
-      "tab": "Tutorials",
-      "path": "tutorial-start-config/config.json"
     },
     "tutorial-replication": {
       "tab": "Tutorials",
