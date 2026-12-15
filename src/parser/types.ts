@@ -1753,15 +1753,17 @@ export type VegaComponent = VegaComponentPath | VegaComponentConfig;
 /**
  * The VideoComponent interface is used to define the properties of a video component. This component is used to render a video with optional controls.
  *
- * Most often, video components will be used for trainings, and will have a `forceCompletion` field set to true. This will prevent the participant from moving on until the video has finished playing.
+ * Set `forceCompletion` to true to prevent participants from moving on until the video has finished playing, for example in training.
  *
- * As such, the `forceCompletion` field is set to true by default, and the `withTimeline` field is set to false by default.
+ * Both `forceCompletion` and `withTimeline` default to false.
  *
  * For example, to render a training video with a path of `<study-name>/assets/video.mp4`, you would use the following snippet:
  * ```json
  * {
  *   "type": "video",
  *   "path": "<study-name>/assets/video.mp4",
+ *   "forceCompletion": true,
+ *   "response": []
  * }
  * ```
  */
@@ -1770,7 +1772,7 @@ export interface VideoComponent extends BaseIndividualComponent {
   type: 'video';
   /** The path to the video. This could be a relative path from the public folder or might be a url to an external website. */
   path: string;
-  /** Whether to force the video to play until the end. Defaults to true. */
+  /** Whether participants must reach the end of the video before continuing. Defaults to false. */
   forceCompletion?: boolean;
   /** Whether to show the video timeline. Defaults to false. */
   withTimeline?: boolean;

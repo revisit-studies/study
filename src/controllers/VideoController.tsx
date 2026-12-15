@@ -254,7 +254,7 @@ export function VideoController({ currentConfig }: { currentConfig: VideoCompone
 
   const options = useMemo<PlyrOptions>(() => ({
     controls: [
-      currentConfig.forceCompletion !== false ? 'play-large' : 'play',
+      currentConfig.forceCompletion ? 'play-large' : 'play',
       'current-time',
       ...(currentConfig.withTimeline ? ['progress'] : []),
       'volume',
