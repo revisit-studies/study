@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Center, Flex, Loader, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Text, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -22,12 +22,14 @@ import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal
 import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
+import { useRecordingStateEvents } from '../store/hooks/useRecordingStateEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
 import { studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
-import { useCurrentComponent, useCurrentStep } from '../routes/utils';
+import { useCurrentComponent, useCurrentIdentifier, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
+import { RecordingControls } from './interface/RecordingControls';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
@@ -91,6 +93,18 @@ export function StepRenderer({
 
   const screenRecording = useRecording();
   const replay = useReplay();
+  const identifier = useCurrentIdentifier();
+
+  useRecordingStateEvents(windowEvents, identifier, {
+    hasRecording: screenRecording.currentComponentHasScreenRecording
+      || screenRecording.currentComponentHasWebcamRecording
+      || screenRecording.currentComponentHasAudioRecording,
+    hasAudioRecording: screenRecording.currentComponentHasAudioRecording,
+    isRecordingPaused: screenRecording.isRecordingPaused,
+    allowPauseRecording: screenRecording.allowPauseRecording,
+    isMuted: screenRecording.isMuted,
+    clickToRecord: screenRecording.clickToRecord,
+  }, !isAnalysis && !startupInteractionBlocked);
 
   const { isRejected: isScreenRecordingUserRejected } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
@@ -388,28 +402,34 @@ export function StepRenderer({
             />
             )}
             {!showTitleBar && (
-              <Menu position="bottom-end" withinPortal>
-                <Menu.Target>
-                  <ActionIcon
-                    data-html2canvas-ignore
-                    aria-label="Study actions"
-                    size="lg"
-                    variant="subtle"
-                    color="gray"
-                    style={{
-                      position: 'fixed', right: 10, top: 10, zIndex: 100,
-                    }}
-                  >
-                    <IconDotsVertical />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <PdfExportMenuItem
-                    isExportingPdf={isExportingPdf}
-                    onExportPdf={exportCurrentComponent}
-                  />
-                </Menu.Dropdown>
-              </Menu>
+              <Group
+                gap="xs"
+                wrap="nowrap"
+                style={{
+                  position: 'fixed', right: 10, top: 10, zIndex: 100,
+                }}
+              >
+                <RecordingControls />
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <ActionIcon
+                      data-html2canvas-ignore
+                      aria-label="Study actions"
+                      size="lg"
+                      variant="subtle"
+                      color="gray"
+                    >
+                      <IconDotsVertical />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <PdfExportMenuItem
+                      isExportingPdf={isExportingPdf}
+                      onExportPdf={exportCurrentComponent}
+                    />
+                  </Menu.Dropdown>
+                </Menu>
+              </Group>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
             {isScreenRecordingUserRejected

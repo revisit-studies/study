@@ -13,7 +13,6 @@ import {
   ThemeIcon,
   Title,
   Tooltip,
-  Text,
   useComputedColorScheme,
 } from '@mantine/core';
 import {
@@ -23,10 +22,8 @@ import {
   IconMicrophone,
   IconMicrophoneOff,
   IconSchema,
-  IconScreenShare,
   IconScreenShareOff,
   IconUserPlus,
-  IconVideo,
   IconVideoOff,
 } from '@tabler/icons-react';
 import {
@@ -41,7 +38,7 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { calculateProgressData } from '../../storage/engines/utils/storageEngineHelpers';
 import { PREFIX } from '../../utils/Prefix';
 import { getNewParticipant } from '../../utils/nextParticipant';
-import { RecordingAudioWaveform } from './RecordingAudioWaveform';
+import { RecordingControls } from './RecordingControls';
 import { getHelpTextPath, studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { hideNotification, showNotification } from '../../utils/notifications';
@@ -77,7 +74,6 @@ const MEDIA_LABELS = {
     error: (message: string | null) => `Webcam recording error: ${message}`,
   },
   microphone: {
-    recording: () => 'Your audio is being recorded',
     off: () => 'Audio is not being recorded on this page',
     waiting: () => 'Waiting for microphone permission',
     error: (message: string | null) => `Microphone error: ${message}`,
@@ -187,6 +183,7 @@ export function AppHeader({
     isScreenCapturing,
     isWebcamCapturing,
     isMicrophonePermissionGranted,
+    isRecordingPaused,
   } = useRecordingContext();
   const {
     isBrowserAllowed,
@@ -321,32 +318,39 @@ export function AppHeader({
           {showRecordingStatus && (
 
           <Group gap="xs" wrap="nowrap">
-            {recordingErrors.length > 0 ? (
+            {recordingErrors.length > 0 && (
               <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
                 <Badge key={recordingErrors.join()} color="red.9" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
                   Recording error
                 </Badge>
               </Tooltip>
-            ) : isAnythingRecording && <Text c="red" size="sm" fw={500}>Recording</Text>}
-            {screenStatus && (
+            )}
+            {/* Active recordings, their previews and the pause control live in the recording controls. */}
+            <RecordingControls />
+            {screenStatus && screenStatus !== 'recording' && (
             <MediaStatusIcon
               status={screenStatus}
               label={MEDIA_LABELS.screen[screenStatus](screenError)}
-              icon={screenStatus === 'recording' ? <IconScreenShare {...ICON_PROPS} /> : <IconScreenShareOff {...ICON_PROPS} />}
+              icon={<IconScreenShareOff {...ICON_PROPS} />}
             />
             )}
-            {webcamStatus && (
+            {webcamStatus && webcamStatus !== 'recording' && (
             <MediaStatusIcon
               status={webcamStatus}
               label={MEDIA_LABELS.webcam[webcamStatus](webcamError)}
-              icon={webcamStatus === 'recording' ? <IconVideo {...ICON_PROPS} /> : <IconVideoOff {...ICON_PROPS} />}
+              icon={<IconVideoOff {...ICON_PROPS} />}
             />
             )}
-            {/* The microphone stays last so its waveform sits at the end of the row. */}
             {microphoneError ? (
               <MediaStatusIcon status="error" label={MEDIA_LABELS.microphone.error(microphoneError)} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
             ) : isWaitingForMicrophone ? (
               <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.waiting()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
+            ) : clickToRecord && showAudioStatus && isRecordingPaused ? (
+              <Tooltip label="Recording is paused">
+                <ActionIcon color="gray" variant="light" size="md" aria-label="Microphone pending" data-disabled aria-disabled tabIndex={-1}>
+                  <IconMicrophoneOff {...ICON_PROPS} />
+                </ActionIcon>
+              </Tooltip>
             ) : clickToRecord && showAudioStatus && (
             <Tooltip label={showMutedWarning ? 'You are still muted. Press and hold to unmute.' : 'Press and hold to unmute.'} opened={showMutedWarning || undefined}>
               <ActionIcon
@@ -365,13 +369,6 @@ export function AppHeader({
               >
                 {isMuted ? <IconMicrophoneOff {...ICON_PROPS} /> : <IconMicrophone {...ICON_PROPS} />}
               </ActionIcon>
-            </Tooltip>
-            )}
-            {!microphoneError && isAudioActivelyRecording && (
-            <Tooltip label={MEDIA_LABELS.microphone.recording()} events={TOOLTIP_EVENTS}>
-              <Box role="img" aria-label={MEDIA_LABELS.microphone.recording()} tabIndex={0}>
-                <RecordingAudioWaveform />
-              </Box>
             </Tooltip>
             )}
             {!microphoneError && showAudioNotRecorded && (

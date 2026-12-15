@@ -53,7 +53,7 @@ test('blocks an audio task until the participant allows the microphone', async (
   await page.evaluate(() => sessionStorage.setItem('test-mic-mode', 'allowed'));
   await main.getByRole('button', { name: 'Try again' }).click();
   await expect(prolificId).toBeVisible();
-  await expect(header.getByText('Recording', { exact: true })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Recording audio. Show recording controls' })).toBeVisible();
   await expect(header.getByText('Recording error')).toHaveCount(0);
 });
 
@@ -68,7 +68,7 @@ test('keeps Next disabled until audio recording starts', async ({ page }) => {
   await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 
   await page.evaluate(() => (window as MicrophoneWindow).grantMicrophone?.());
-  await expect(header.getByRole('img', { name: 'Your audio is being recorded' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Recording audio. Show recording controls' })).toBeVisible();
   await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
 });
 

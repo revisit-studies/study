@@ -613,6 +613,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
@@ -648,6 +649,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
