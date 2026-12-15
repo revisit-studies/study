@@ -442,14 +442,14 @@ function ValidStudyCard({
       </Flex>
       )}
 
-      <Flex gap={6} wrap="nowrap" mt="sm">
+      <Flex gap={6} wrap="wrap" mt="sm">
         {canViewAnalytics && (
           <Button
             component="a"
             href={`${PREFIX}analysis/stats/${url}`}
             size="xs"
             px={8}
-            flex={1}
+            flex="1 0 max-content"
             variant="default"
             leftSection={<IconChartHistogram size={19} aria-hidden />}
           >
@@ -471,10 +471,11 @@ function ValidStudyCard({
             }}
             aria-label="Study conditions"
             size="xs"
-            flex={1}
+            flex="1 1 8.5rem"
+            miw={0}
           />
         )}
-        <Button component="a" href={studyHref} size="xs" px={8} flex={1} leftSection={<IconListCheck size={19} aria-hidden />}>
+        <Button component="a" href={studyHref} size="xs" px={8} flex="1 0 max-content" leftSection={<IconListCheck size={19} aria-hidden />}>
           Go to Study
         </Button>
       </Flex>
