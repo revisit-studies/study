@@ -16,6 +16,10 @@ function parseSupabaseTimestamp(timestamp: string): number {
   return Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp}Z`);
 }
 
+// How long a signed recording URL stays valid. Replays stream the file in
+// ranges while it plays, so the URL must outlive a long analysis session.
+const SIGNED_URL_EXPIRY_SECONDS = 60 * 60 * 24;
+
 // Signals that a conditional timeout write matched no row, so the stage counts
 // must not change.
 class TimeoutNotAppliedError extends Error {}
@@ -964,7 +968,8 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     }
   }
 
-  protected async _getAudioUrl(task: string, participantId?: string) {
+  // Returns a signed URL the browser can stream a recording from, without downloading it first.
+  private async getSignedRecordingUrl(prefix: string, task: string, participantId?: string) {
     await this.verifyStudyDatabase();
     // If participantId is not provided, use the current participant id
     const id = participantId || this.currentParticipantId;
@@ -972,33 +977,23 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
       throw new Error('Participant not initialized');
     }
 
-    // Get the audio from the storage
-    const audio = await this._getFromStorage(`/audio/${id}`, task);
-    return audio ? URL.createObjectURL(audio) : null;
+    // Same path saveAsset uploads to. Signing fails when the recording does not exist.
+    const { data, error } = await this.supabase.storage
+      .from('revisit')
+      .createSignedUrl(`${this.collectionPrefix}${this.studyId}/${prefix}/${id}_${task}`, SIGNED_URL_EXPIRY_SECONDS);
+    return error || !data?.signedUrl ? null : data.signedUrl;
+  }
+
+  protected async _getAudioUrl(task: string, participantId?: string) {
+    return this.getSignedRecordingUrl('audio', task, participantId);
   }
 
   protected async _getScreenRecordingUrl(task: string, participantId?: string) {
-    await this.verifyStudyDatabase();
-    // If participantId is not provided, use the current participant id
-    const id = participantId || this.currentParticipantId;
-    if (!id) {
-      throw new Error('Participant not initialized');
-    }
-
-    // Get the screen recording from the storage
-    const screenRecording = await this._getFromStorage(`/screenRecording/${id}`, task);
-    return screenRecording ? URL.createObjectURL(screenRecording) : null;
+    return this.getSignedRecordingUrl('screenRecording', task, participantId);
   }
 
   protected async _getWebcamRecordingUrl(task: string, participantId?: string) {
-    await this.verifyStudyDatabase();
-    const id = participantId || this.currentParticipantId;
-    if (!id) {
-      throw new Error('Participant not initialized');
-    }
-
-    const webcamRecording = await this._getFromStorage(`/webcamRecording/${id}`, task);
-    return webcamRecording ? URL.createObjectURL(webcamRecording) : null;
+    return this.getSignedRecordingUrl('webcamRecording', task, participantId);
   }
 
   protected async _testingReset(studyId: string) {
