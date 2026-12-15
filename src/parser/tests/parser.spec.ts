@@ -1,5 +1,5 @@
 import {
-  afterEach, describe, expect, test, vi,
+  afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ComponentBlock, IndividualComponent, StudyConfig } from '../types';
@@ -3784,6 +3784,8 @@ describe('standalone correct-answer acceptance rules', () => {
     { acceptableLow: 0 },
     { acceptableHigh: 0 },
     { answer: 0, acceptableLow: -1, acceptableHigh: 1 },
+    { answer: 23, acceptableLow: 23, acceptableHigh: 25 },
+    { answer: 25, acceptableLow: 23, acceptableHigh: 25 },
     { answer: 0, acceptableAnswers: [1, 2] },
   ])('accepts %j', async (definition) => {
     const config = makeConfig(definition);
@@ -3792,11 +3794,47 @@ describe('standalone correct-answer acceptance rules', () => {
     expect(parsed.components['Numeric Ranges'].correctAnswer?.[0]).toEqual({ id: 'closed-range', ...definition });
   });
 
-  test.each([{}, { acceptableAnswers: [] }])('rejects an empty acceptance rule %j', async (definition) => {
+  test.each([
+    { answer: 0, acceptableLow: 1 },
+    { answer: 2, acceptableHigh: 1 },
+    { answer: 0, acceptableLow: 2, acceptableHigh: 1 },
+  ])('rejects answers outside or inverted numeric bounds: %j', async (definition) => {
     const parsed = await parseStudyConfig(JSON.stringify(makeConfig(definition)));
     expect(parsed.errors).toContainEqual(expect.objectContaining({
       instancePath: '/components/Numeric Ranges/correctAnswer/0',
-      message: 'A correctAnswer must define an answer, a non-empty acceptableAnswers list, or a numeric bound',
+    }));
+  });
+
+  test.each([
+    ['NaN', '.nan'],
+    ['positive infinity', '.inf'],
+    ['negative infinity', '-.inf'],
+  ])('rejects a %s numeric bound in parser errors', async (_description, yamlValue) => {
+    const config = makeConfig({ answer: 24, acceptableLow: 23, acceptableHigh: 25 });
+    const yaml = JSON.stringify(config).replace('"acceptableLow":23', `"acceptableLow": ${yamlValue}`);
+
+    const parsed = await parseStudyConfig(yaml);
+
+    expect(parsed.errors).toContainEqual(expect.objectContaining({
+      instancePath: '/components/Numeric Ranges/correctAnswer/0/acceptableLow',
+      message: 'must be number',
+    }));
+  });
+
+  test('accepts a numeric answer template with bounds', async () => {
+    const config = makeConfig({ answer: '{{target}}', acceptableLow: 23, acceptableHigh: 25 });
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+  });
+
+  test.each([
+    {},
+    { acceptableAnswers: [] },
+    { answer: 'not numeric', acceptableLow: 0 },
+  ])('rejects an invalid acceptance rule %j', async (definition) => {
+    const parsed = await parseStudyConfig(JSON.stringify(makeConfig(definition)));
+    expect(parsed.errors).toContainEqual(expect.objectContaining({
+      instancePath: '/components/Numeric Ranges/correctAnswer/0',
     }));
   });
 
@@ -3811,6 +3849,24 @@ describe('standalone correct-answer acceptance rules', () => {
       instancePath: '/baseComponents/rangeBase/correctAnswer/0',
     }));
   });
+});
+
+test('test-parser-errors study config displays numeric answer-bound parser errors', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    text: () => Promise.resolve(readFileSync('public/libraries/test/config.json', 'utf8')),
+  }));
+  const parsed = await parseStudyConfig(readFileSync('public/test-parser-errors/config.json', 'utf8'));
+
+  expect(parsed.errors).toContainEqual(expect.objectContaining({
+    instancePath: '/components/answer-higher/correctAnswer/0',
+    message: 'answer must be less than or equal to acceptableHigh (15)',
+    category: 'invalid-config',
+  }));
+  expect(parsed.errors).toContainEqual(expect.objectContaining({
+    instancePath: '/components/answer-lower/correctAnswer/0',
+    message: 'answer must be greater than or equal to acceptableLow (13)',
+    category: 'invalid-config',
+  }));
 });
 
 test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates materialized %s defaults', async (type, value) => {
@@ -3840,7 +3896,8 @@ test.each([['date', '11/02/2026'], ['time', '12:30']])('followup: validates mate
 });
 
 describe('YAML parser loading', () => {
-  afterEach(() => {
+  // Other tests in this file may load YAML, so start each test from a clean count.
+  beforeEach(() => {
     yamlLoader.calls = 0;
     yamlLoader.failure = null;
   });

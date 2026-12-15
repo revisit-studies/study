@@ -476,13 +476,14 @@ test('Test questionnaire component with responses and randomizing questions and 
   const checkAnswer = page.getByRole('button', { name: 'Check Answer', exact: true });
   await checkAnswer.click();
   const answerFeedbackAlerts = page.getByRole('alert');
-  await expect(answerFeedbackAlerts).toHaveCount(6);
+  await expect(answerFeedbackAlerts).toHaveCount(7);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Those selections do not form an accepted pair.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Not all of the options are correct or you missed some.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Some rows are missing a correct trait or include a trait that does not apply.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Those colors do not form an accepted pair.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Both the selected letters and their order matter.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'The mean changes when an extreme value is added.' })).toHaveCount(1);
+  await expect(answerFeedbackAlerts.filter({ hasText: 'Try an estimate closer to 60.' })).toHaveCount(1);
 
   await page.getByRole('checkbox', { name: 'A', exact: true }).uncheck();
   await page.getByRole('checkbox', { name: 'C', exact: true }).uncheck();
@@ -509,13 +510,27 @@ test('Test questionnaire component with responses and randomizing questions and 
   await moveRankingItem(page, 'B', 'available', 'selected');
   await page.getByRole('radio', { name: 'Median', exact: true }).check();
   await checkAnswer.click();
-  await expect(answerFeedbackAlerts).toHaveCount(6);
+  await expect(answerFeedbackAlerts).toHaveCount(7);
   await expect(answerFeedbackAlerts.filter({ hasText: 'You chose one complete accepted letter pair.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'You chose all correct options.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'All five rows match the accepted traits.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'You chose one complete accepted color pair.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Your letters are in an accepted order.' })).toHaveCount(1);
   await expect(answerFeedbackAlerts.filter({ hasText: 'Correct—the median is less affected by extreme values.' })).toHaveCount(1);
+
+  // The Form Elements demo includes an exact answer and an inclusive almost-correct margin.
+  const almostCorrectSlider = page.locator('[data-question-id="almost-correct-slider"]').getByRole('slider');
+  await expect(almostCorrectSlider).toBeVisible();
+  await almostCorrectSlider.focus();
+  await almostCorrectSlider.press('Home');
+  for (let step = 0; step < 58; step += 1) {
+    await almostCorrectSlider.press('ArrowRight');
+  }
+  await expect(almostCorrectSlider).toHaveAttribute('aria-valuenow', '58');
+  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  const almostCorrectAlert = page.getByRole('alert', { name: 'Almost Correct', exact: true });
+  await expect(almostCorrectAlert).toContainText('Almost Correct');
+  await expect(almostCorrectAlert).toContainText('The correct answer is 60');
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await nextClick(page);
 

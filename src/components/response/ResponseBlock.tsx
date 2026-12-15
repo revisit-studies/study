@@ -45,7 +45,7 @@ import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
-  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
+  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, responseAnswerIsAlmostCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
   AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses, isResponseDontKnowSelected,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
@@ -896,7 +896,10 @@ export function ResponseBlock({
               ? 'partially correct'
               : 'incorrect'
           : checkAnswerResponses[response.id] ? 'correct' : 'incorrect';
-      return [[response.id, answerStatus]];
+      const isAlmostCorrect = answerStatus === 'correct'
+        && (response.type === 'numerical' || response.type === 'slider')
+        && responseAnswerIsAlmostCorrect(checkedAnswerValues?.[response.id], answer);
+      return [[response.id, isAlmostCorrect ? 'almost correct' : answerStatus]];
     }));
   }, [allResponsesWithDefaults, checkAnswerResponses, checkAnswerScores, checkedAnswerValues, config.correctAnswer, matrixRowFeedback]);
   const alertConfig = useMemo(() => Object.fromEntries(allResponsesWithDefaults.map((response) => {
@@ -922,6 +925,18 @@ export function ResponseBlock({
       : undefined;
     const responseStatus = responseStatuses[response.id];
     const formatMessage = (text: string) => formatTrainingFeedback(text, attemptsUsed, trainingAttempts);
+    if (responseStatus === 'almost correct') {
+      const preferredAnswer = config.correctAnswer?.find((answer) => answer.id === response.id)?.answer;
+      return [response.id, {
+        visible: true,
+        title: 'Almost Correct',
+        message: `You have answered the question almost correctly. The correct answer is ${preferredAnswer}, but your response is within an acceptable margin of error.`,
+        color: 'lime',
+        retryAllowed: false,
+        showHelpTextLink: false,
+        fitHeight: true,
+      }];
+    }
     if (responseStatus === 'correct') {
       return [response.id, {
         visible: true, title: 'Correct Answer', message: formatMessage(getTrainingFeedbackText(responseFeedback?.correctText, attemptsUsed) ?? 'You have answered the question correctly.'), color: 'green', retryAllowed: false, showHelpTextLink: false, fitHeight: responseFeedback !== undefined,

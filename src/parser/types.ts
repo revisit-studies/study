@@ -1327,7 +1327,7 @@ export interface ResponseFeedback {
 /**
  * The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.
  *
- * Answers are used to defined correct answers for a task. These are generally used in training tasks or if skip logic is required based on the answer. The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields are used to define a range of acceptable answers (inclusive, also used for skip logic and analysis). For example, if the correct answer is 5, and the acceptableLow is 4 and the acceptableHigh is 6, then any answer between 4 and 6 will be considered correct.
+ * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show "Almost Correct" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
  *
  * Here's an example of how to use the Answer interface to define the correct answer to a question:
  *
@@ -1358,9 +1358,9 @@ export interface Answer {
   /** The exact or preferred answer. Optional when acceptableAnswers or a numeric bound defines accepted answers. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   answer?: any;
-  /** The acceptable low value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableLow?: number;
-  /** The acceptable high value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableHigh?: number;
   /** Minimum score from 0 to 1 required for this answer to be considered correct. Defaults to 1. @minimum 0 @maximum 1 */
   correctnessThreshold?: number;

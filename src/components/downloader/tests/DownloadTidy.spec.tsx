@@ -257,7 +257,12 @@ describe('getTableData', () => {
 
   test.each([
     [{ id: 'response', acceptableAnswers: ['saved option'] }, JSON.stringify(['saved option'])],
-    [{ id: 'response', acceptableLow: 0, acceptableHigh: 5 }, JSON.stringify({ acceptableLow: 0, acceptableHigh: 5 })],
+    [
+      {
+        id: 'response', answer: 3, acceptableLow: 0, acceptableHigh: 5,
+      },
+      JSON.stringify({ answer: 3, acceptableLow: 0, acceptableHigh: 5 }),
+    ],
   ])('uses a saved answer rule instead of a configured exact answer: %j', async (savedRule, expected) => {
     const configWithExactAnswer = {
       ...configWithComponentMetadata,
