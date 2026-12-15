@@ -12,6 +12,7 @@ type CaptureWindow = Window & {
   testShareTrack?: MediaStreamTrack;
   testMicTrack?: MediaStreamTrack;
 };
+type FocusFixtureWindow = Window & { focusFixture: { focused: boolean; readFocus: boolean; relayed: boolean[] } };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -141,6 +142,90 @@ async function openRecordingControls(page: Page) {
   const panel = page.getByRole('dialog', { name: 'Recording controls' });
   await expect(panel).toBeVisible();
   return panel;
+}
+
+for (const mode of ['same-origin', 'bridged', 'sampled'] as const) {
+  test(`tracks focused iframe departures during tab capture (${mode})`, async ({ page }) => {
+    const path = mode === 'same-origin'
+      ? 'demo-entire-screen-recording/focus-fixture.html'
+      : 'https://focus-fixture.example/focus-fixture.html';
+    await page.route('**/focus-fixture.html*', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><input aria-label="Embedded answer">${mode === 'bridged' ? '<script src="/revisit-communicate.js"></script>' : ''}`,
+    }));
+    if (mode === 'bridged') {
+      await page.route('https://focus-fixture.example/revisit-communicate.js', (route) => route.fulfill({
+        path: 'public/revisitUtilities/revisit-communicate.js',
+        contentType: 'text/javascript',
+      }));
+    }
+    await page.route(`**/${studyId}/config.json`, async (route) => {
+      const config: StudyConfig = await (await route.fetch()).json();
+      config.uiConfig.requireEntireScreen = false;
+      config.components.recorded_task = { ...config.components.recorded_task, type: 'website', path };
+      await route.fulfill({ json: config });
+    });
+    await disableDevelopmentMode(page, studyId);
+    await page.goto(`/${studyId}`);
+    const share = page.getByRole('button', { name: 'Start Recording', exact: true });
+    await advanceStudyStep(page, undefined, share);
+    await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
+    await share.click();
+    const answer = page.getByRole('textbox', { name: 'Answer:' });
+    await advanceStudyStep(page, () => page.getByRole('button', { name: 'Continue', exact: true }).click(), answer);
+    await answer.fill('4');
+
+    const frame = page.frameLocator('main iframe');
+    const input = frame.getByRole('textbox', { name: 'Embedded answer' });
+    await page.evaluate(() => {
+      const trace: { focused: boolean; readFocus: boolean; relayed: boolean[] } = { focused: true, readFocus: false, relayed: [] };
+      Object.assign(window, { focusFixture: trace });
+      Object.defineProperty(document, 'hasFocus', {
+        configurable: true,
+        value: () => {
+          trace.readFocus = true;
+          return trace.focused;
+        },
+      });
+      window.addEventListener('message', (event) => {
+        if (event.data?.type === '@REVISIT_COMMS/FOCUS_STATE') trace.relayed.push(event.data.message.focused);
+      });
+    });
+    await input.click();
+    await expect(input).toBeFocused();
+    const readTrace = () => page.evaluate(() => (window as FocusFixtureWindow).focusFixture);
+    if (mode === 'bridged') await expect.poll(async () => (await readTrace()).relayed).toContain(true);
+
+    const observeFocus = async (focused: boolean) => {
+      await page.evaluate((state) => {
+        const trace = (window as FocusFixtureWindow).focusFixture;
+        trace.focused = state;
+        trace.readFocus = false;
+        trace.relayed = [];
+      }, focused);
+      if (mode !== 'sampled') {
+        await input.evaluate((element, state) => {
+          const doc = element.ownerDocument;
+          Object.defineProperty(doc, 'hasFocus', { configurable: true, value: () => state });
+          doc.defaultView?.dispatchEvent(new FocusEvent(state ? 'focus' : 'blur'));
+        }, focused);
+      }
+      if (mode === 'bridged') await expect.poll(async () => (await readTrace()).relayed).toContain(focused);
+      else await expect.poll(async () => (await readTrace()).readFocus).toBe(true);
+    };
+    await observeFocus(false);
+    await observeFocus(true);
+
+    await advanceStudyStep(page);
+    await waitForStudyEndMessage(page);
+    await expect.poll(async () => {
+      const participant = await readParticipantRecording(page, studyId, taskId);
+      if (!participant) return undefined;
+      const saved = await readStoredValue<{ answers: Record<string, StoredAnswer> }>(page, `dev-${studyId}/participants/${participant.participantId}_participantData`);
+      return saved?.answers[taskId].windowEvents.filter((event) => event[1] === 'windowfocus' && event[2] === 'blurred')
+        .map((event) => event[3] ?? 'event');
+    }).toEqual([mode === 'sampled' ? 'estimated' : 'event']);
+  });
 }
 
 test('keeps Pause and Resume visible in a short viewport with both previews', async ({ page }) => {

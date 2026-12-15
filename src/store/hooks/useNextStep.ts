@@ -284,6 +284,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         };
       }
       const provenanceGraph = validation?.provenanceGraph ? structuredClone(validation.provenanceGraph) : undefined;
+      windowEvents.sampleFocus?.();
       const endTime = Date.now();
       const answerToPersist = collectData ? answer : {};
 

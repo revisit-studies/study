@@ -402,6 +402,8 @@ describe('AllTasksTimeline', () => {
             [t0, 'tabcapture', 'browser'],
             [t0 + 1000, 'windowfocus', 'blurred'],
             [t0 + 2000, 'windowfocus', 'focused'],
+            [t0 + 4000, 'windowfocus', 'blurred', 'estimated'],
+            [t0 + 6000, 'windowfocus', 'focused'],
             [t0 + 10_000, 'windowfocus', 'visit-end'],
           ],
         }),
@@ -409,6 +411,7 @@ describe('AllTasksTimeline', () => {
     });
     const html = renderToStaticMarkup(<AllTasksTimeline participantData={participant} width={600} studyId="test-study" studyConfig={emptyConfig} maxLength={undefined} />);
     expect(html).toContain('aria-label="Study out of focus"');
+    expect(html).toContain('aria-label="Study out of focus (estimated)"');
     expect(html).not.toContain('Browsed away');
   });
 

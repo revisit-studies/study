@@ -59,6 +59,7 @@ const OPTIONAL_COMMON_PROPS = [
   'cleanedDuration',
   'cleanedDurationStatus',
   'outOfFocusDuration',
+  'outOfFocusDurationStatus',
   'meta',
   'transcript',
   'startTime',
@@ -100,6 +101,7 @@ const OPTIONAL_PROPERTY_DESCRIPTIONS: Record<OptionalProperty, string> = {
   cleanedDuration: 'Adds task time after subtracting recorded periods when the study page was hidden, for example when another tab was open. Values are in milliseconds; -1 means the time is unavailable or invalid.',
   cleanedDurationStatus: 'Explains why cleaned duration is unavailable. Tab capture can keep the study marked visible when a participant switches tabs.',
   outOfFocusDuration: 'Adds the time in milliseconds that the study window lacked focus during a trial with tab capture. This can include clicks in the address bar.',
+  outOfFocusDurationStatus: 'Marks out-of-focus time as estimated when the study sampled focus while an embedded page held focus. Brief switches can be missed.',
   meta: 'Adds extra information the Study Designer attached to each task, such as a category or difficulty label.',
   transcript: 'Adds a written transcript of the audio recorded for each task, when available.',
   startTime: 'Adds the date and time each task started, in UTC (the same time zone for everyone).',
@@ -218,6 +220,8 @@ function participantDataToRows(
       const outOfFocusDuration = properties.includes('outOfFocusDuration')
         ? getOutOfFocusDuration(trialAnswer.windowEvents)
         : undefined;
+      const focusWasSampled = properties.includes('outOfFocusDurationStatus')
+        && trialAnswer.windowEvents?.some((event) => event?.[1] === 'windowfocus' && event[2] === 'sampling');
       const cleanedDurationStatus = hasTabCapture(trialAnswer.windowEvents) ? 'tab capture' : 'unavailable';
 
       const answersToLoopOver = Object.keys(trialAnswer.answer).length === 0 ? { '': undefined } : trialAnswer.answer;
@@ -305,6 +309,9 @@ function participantDataToRows(
         }
         if (outOfFocusDuration !== undefined) {
           tidyRow.outOfFocusDuration = outOfFocusDuration;
+        }
+        if (focusWasSampled) {
+          tidyRow.outOfFocusDurationStatus = 'estimated';
         }
         if (properties.includes('meta')) {
           tidyRow.meta = completeComponent?.meta ? JSON.stringify(completeComponent.meta, null, 2) : undefined;
@@ -486,6 +493,7 @@ export function DownloadTidy({
     'cleanedDuration',
     'cleanedDurationStatus',
     'outOfFocusDuration',
+    'outOfFocusDurationStatus',
   ]);
 
   const { storageEngine } = useStorageEngine();

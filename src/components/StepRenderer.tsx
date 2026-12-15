@@ -22,6 +22,7 @@ import { ConfigVersionWarningModal } from './interface/ConfigVersionWarningModal
 import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
+import { useWindowFocusTracking } from '../store/hooks/useWindowFocusTracking';
 import { useRecordingStateEvents } from '../store/hooks/useRecordingStateEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
@@ -97,6 +98,7 @@ export function StepRenderer({
   const screenRecording = useRecording(recordTabCapture);
   const replay = useReplay();
   const identifier = useCurrentIdentifier();
+  useWindowFocusTracking(windowEvents, identifier, !isAnalysis, !!screenRecording.isScreenCapturing && screenRecording.isCapturingTab());
 
   useRecordingStateEvents(windowEvents, identifier, {
     hasRecording: screenRecording.currentComponentHasScreenRecording
@@ -182,18 +184,7 @@ export function StepRenderer({
       windowEvents.current.push([Date.now(), 'visibility', document.visibilityState]);
     };
 
-    let hasFocus = document.hasFocus();
-    const windowFocusListener = (event: FocusEvent) => {
-      if (event.target !== event.currentTarget) return;
-      const focused = document.hasFocus();
-      if (focused === hasFocus) return;
-      hasFocus = focused;
-      windowEvents.current.push([Date.now(), 'windowfocus', focused ? 'focused' : 'blurred']);
-    };
-
     window.addEventListener('focus', focusListener, true);
-    window.addEventListener('focus', windowFocusListener);
-    window.addEventListener('blur', windowFocusListener);
     window.addEventListener('input', inputListener as () => void);
     // Record shortcuts even when response controls stop propagation.
     window.addEventListener('keydown', keydownListener, true);
@@ -207,8 +198,6 @@ export function StepRenderer({
 
     return () => {
       window.removeEventListener('focus', focusListener, true);
-      window.removeEventListener('focus', windowFocusListener);
-      window.removeEventListener('blur', windowFocusListener);
       window.removeEventListener('input', inputListener as () => void);
       window.removeEventListener('keydown', keydownListener, true);
       window.removeEventListener('keyup', keyupListener);

@@ -18,9 +18,32 @@ describe('window focus', () => {
     ], 400, 500, 'blurred', false);
     const events = [...firstVisit, ...secondVisit];
 
-    expect(getWindowFocusIntervals(events)).toEqual([[150, 190], [230, 300], [400, 450]]);
+    expect(getWindowFocusIntervals(events)).toEqual([
+      { start: 150, end: 190, estimated: false },
+      { start: 230, end: 300, estimated: false },
+      { start: 400, end: 450, estimated: false },
+    ]);
     expect(getOutOfFocusDuration(events)).toBe(160);
     expect(getCleanedDuration({ startTime: 100, endTime: 500, windowEvents: events })).toBe(-1);
+  });
+
+  test('marks intervals with a sampled endpoint as estimated and keeps the polling marker out of the duration', () => {
+    const events = getVisitWindowEvents([
+      [120, 'windowfocus', 'sampling'],
+      [140, 'windowfocus', 'blurred', 'estimated'],
+      [180, 'windowfocus', 'focused'],
+      [200, 'windowfocus', 'blurred'],
+      [240, 'windowfocus', 'focused', 'estimated'],
+      [250, 'windowfocus', 'blurred'],
+      [270, 'windowfocus', 'focused'],
+    ], 100, 300, 'focused', true);
+
+    expect(getWindowFocusIntervals(events)).toEqual([
+      { start: 140, end: 180, estimated: true },
+      { start: 200, end: 240, estimated: true },
+      { start: 250, end: 270, estimated: false },
+    ]);
+    expect(getOutOfFocusDuration(events)).toBe(100);
   });
 
   test('reports zero for a focused tab-capture visit and leaves older data unknown', () => {

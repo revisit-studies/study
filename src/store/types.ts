@@ -73,7 +73,7 @@ export type ProvenanceLocation = ResponseBlockLocation | 'globalStore';
 // timestamp, event type, event data
 type FocusEvent = [number, 'focus', string];
 export type WindowFocusState = 'focused' | 'blurred';
-type WindowFocusEvent = [number, 'windowfocus', WindowFocusState | 'visit-end'];
+type WindowFocusEvent = [number, 'windowfocus', WindowFocusState | 'visit-end' | 'sampling', 'estimated'?];
 type TabCaptureEvent = [number, 'tabcapture', 'browser'];
 type InputEvent = [number, 'input', string];
 type KeydownEvent = [number, 'keydown', string];
@@ -160,7 +160,7 @@ export interface StoredAnswer {
   /** Time that the user ended interaction with the component in epoch milliseconds. */
   endTime: number;
   /**
-   * A list containing the time (in epoch milliseconds), the event type, and its data. The `windowfocus` events describe document focus during tab capture, with a `visit-end` marker closing each tracked visit. A `tabcapture` event marks potential gaps in visibility tracking.
+   * A list containing the time (in epoch milliseconds), the event type, and its data. The `windowfocus` events describe document focus during tab capture, with a `visit-end` marker closing each tracked visit. A `sampling` marker and optional `estimated` value identify focus measurements taken by polling. A `tabcapture` event marks potential gaps in visibility tracking.
    *
    * ```json
    * "windowEvents": [

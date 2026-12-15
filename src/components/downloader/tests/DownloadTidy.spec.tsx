@@ -551,7 +551,7 @@ describe('getTableData', () => {
     expect(tableData.rows.find((row) => row.responseId === 'windowEvents')).toBeUndefined();
   });
 
-  test('exports focus duration and flags visibility-based timing during tab capture', async () => {
+  test.each([false, true])('exports focus duration and flags visibility-based timing during tab capture (sampled: %s)', async (sampled) => {
     const participant = makeParticipant();
     participant.answers.testComponent_0 = {
       ...participant.answers.testComponent_0,
@@ -559,6 +559,7 @@ describe('getTableData', () => {
       endTime: 300,
       windowEvents: [
         [100, 'windowfocus', 'focused'],
+        ...(sampled ? [[120, 'windowfocus', 'sampling'] satisfies StoredAnswer['windowEvents'][number]] : []),
         [150, 'windowfocus', 'blurred'],
         [200, 'windowfocus', 'focused'],
         [300, 'tabcapture', 'browser'],
@@ -566,7 +567,7 @@ describe('getTableData', () => {
       ],
     };
     const table = await getTableData(
-      ['duration', 'cleanedDuration', 'cleanedDurationStatus', 'outOfFocusDuration'],
+      ['duration', 'cleanedDuration', 'cleanedDurationStatus', 'outOfFocusDuration', 'outOfFocusDurationStatus'],
       [participant],
       makeStorageEngine({ 'hash-1': configSimple }),
       'test-study',
@@ -574,6 +575,7 @@ describe('getTableData', () => {
     expect(table.rows[0]).toEqual(expect.objectContaining({
       duration: 200, cleanedDuration: -1, cleanedDurationStatus: 'tab capture', outOfFocusDuration: 50,
     }));
+    expect(table.rows[0].outOfFocusDurationStatus).toBe(sampled ? 'estimated' : undefined);
   });
 
   test('exports empty answer rows and selected window event counts', async () => {

@@ -13,7 +13,7 @@
 
   let id = urlParams.get("id") || injectedParams.id || null;
 
-  const sendMessage = (tag, message) => {
+  const sendMessage = (tag, message, targetOrigin = "*") => {
     window.parent.postMessage(
       {
         error: false,
@@ -22,7 +22,7 @@
         requestId: resume?.requestId,
         message,
       },
-      "*"
+      targetOrigin
     );
   };
 
@@ -162,8 +162,33 @@
     managedTrrackSubscriptions.clear();
   };
 
+  let focusObserver;
+  const reportFocus = () => {
+    if (!focusObserver) return;
+    sendMessage('FOCUS_STATE', {
+      token: focusObserver.token,
+      focused: document.hasFocus(),
+      nestedFrame: document.activeElement?.localName === 'iframe',
+    }, focusObserver.origin);
+  };
+  const onFocusChanged = () => {
+    if (focusObserver) queueMicrotask(reportFocus);
+  };
+  window.addEventListener('focus', onFocusChanged);
+  window.addEventListener('blur', onFocusChanged);
+
   window.addEventListener('message', function (e) {
     const data = e.data;
+    if (e.source === window.parent && data?.type === `${PREFIX}/FOCUS_TRACKING`
+        && typeof data.message?.token === 'string') {
+      if (data.message.enabled === true) {
+        focusObserver = { token: data.message.token, origin: e.origin === 'null' ? '*' : e.origin };
+        reportFocus();
+      } else if (data.message.enabled === false && focusObserver?.token === data.message.token) {
+        focusObserver = undefined;
+      }
+      return;
+    }
     const isBootstrap = data?.type === `${PREFIX}/RESUME` && data.message?.documentId === documentId;
     if (data && typeof data === 'object' && (id === data.iframeId || isBootstrap) && e.source === window.parent) {
       if (isBootstrap) id = data.iframeId;

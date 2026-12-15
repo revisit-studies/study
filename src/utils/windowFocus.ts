@@ -27,17 +27,18 @@ export function getVisitWindowEvents(
   ];
 }
 
-export function getWindowFocusIntervals(events: EventType[] | undefined): [number, number][] {
-  const intervals: [number, number][] = [];
-  let blurredAt: number | undefined;
+export function getWindowFocusIntervals(events: EventType[] | undefined) {
+  const intervals: { start: number; end: number; estimated: boolean }[] = [];
+  let blur: { time: number; estimated: boolean } | undefined;
   (events ?? []).forEach((event) => {
-    if (event?.[1] !== 'windowfocus') return;
-    const [time, , state] = event;
+    if (event?.[1] !== 'windowfocus' || event[2] === 'sampling') return;
+    const [time, , state, source] = event;
+    const estimated = source === 'estimated';
     if (state === 'blurred') {
-      blurredAt ??= time;
+      blur ??= { time, estimated };
     } else {
-      if (blurredAt !== undefined && time > blurredAt) intervals.push([blurredAt, time]);
-      blurredAt = undefined;
+      if (blur && time > blur.time) intervals.push({ start: blur.time, end: time, estimated: blur.estimated || estimated });
+      blur = undefined;
     }
   });
   return intervals;
@@ -45,5 +46,5 @@ export function getWindowFocusIntervals(events: EventType[] | undefined): [numbe
 
 export function getOutOfFocusDuration(events: EventType[] | undefined): number | undefined {
   if (!events?.some((event) => event?.[1] === 'windowfocus' && event[2] === 'visit-end')) return undefined;
-  return getWindowFocusIntervals(events).reduce((duration, [start, end]) => duration + end - start, 0);
+  return getWindowFocusIntervals(events).reduce((duration, { start, end }) => duration + end - start, 0);
 }
