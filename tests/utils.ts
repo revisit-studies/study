@@ -118,12 +118,11 @@ export async function openStudyFromLanding(
 /**
  * Waits for a newly opened study's live first step. The startup preview shows the same
  * content at the bare study path, and React replaces its `<main>` once startup finishes,
- * so DOM changes or URL reads made before then are lost or stale.
+ * so DOM changes or URL reads made before then are lost or stale. The live trial renders
+ * only after startup finishes, and only on the step route.
  */
 export async function waitForLiveFirstStep(page: Page) {
-  await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('main').locator('[data-trial-identifier]')).toBeAttached();
-  await expect.poll(() => new URL(page.url()).pathname.split('/').filter(Boolean).length).toBeGreaterThan(1);
 }
 
 export async function nextClick(page: Page, timeout = 10000) {
