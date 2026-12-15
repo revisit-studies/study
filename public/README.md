@@ -10,6 +10,7 @@ Example projects that explain basic reVISit functionality are:
 
  * [demo-image](demo-image) is the most basic study example that uses images for study stimuli.
  * [demo-html](demo-html) demonstrates how to use an HTML/JS stimulus and pass data to and from it.
+ * [demo-react](demo-react) demonstrates how to use a React stimulus and pass data to and from it, with the same chart as demo-html.
  * Check out the [Study Browser](https://revisit.dev/study/) for a full list and descriptions of the projects.
 
 Folders that don't contain an experiment are:

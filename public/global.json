@@ -123,7 +123,8 @@
     "tutorial",
     "tutorial-start-config",
     "tutorial-replication",
-    "demo-html",
+    "demo-image",
+    "demo-video",
     "test-factors",
     "demo-factors-markdown",
     "demo-factors-markdown-stroop",
@@ -142,9 +143,9 @@
     "demo-screen-recording",
     "demo-entire-screen-recording",
     "demo-gamepad",
-    "demo-image",
+    "demo-html",
+    "demo-react",
     "demo-vega",
-    "demo-video",
     "demo-dynamic",
     "demo-condition",
     "demo-dark-mode",
@@ -216,6 +217,11 @@
       "tab": "Snippets",
       "group": "Stimuli",
       "path": "demo-html/config.json"
+    },
+    "demo-react": {
+      "tab": "Snippets",
+      "group": "Stimuli",
+      "path": "demo-react/config.json"
     },
     "test-factors": {
       "tab": "Tests",
