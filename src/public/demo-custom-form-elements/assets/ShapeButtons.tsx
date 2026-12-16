@@ -19,7 +19,7 @@ const SHAPES: { value: string; label: string; color: string; shape: ReactNode }[
 ];
 
 export default function ShapeButtons({
-  response, value, error, disabled, index, enumerateQuestions, field,
+  response, value, error, disabled, isAnalysis, index, enumerateQuestions, field,
 }: CustomResponseParams<Record<string, never>, string>) {
   return (
     // Input.Wrapper and InputLabel give the question the same prompt, required marker and
@@ -48,7 +48,9 @@ export default function ShapeButtons({
                 border: `2px solid ${selected ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
                 borderRadius: 'var(--mantine-radius-md)',
                 backgroundColor: selected ? 'var(--mantine-primary-color-light)' : undefined,
-                opacity: disabled ? 0.5 : 1,
+                // Replays render responses disabled; keep them at full strength so the
+                // recorded choice stays easy to see.
+                opacity: disabled && !isAnalysis ? 0.5 : 1,
                 textAlign: 'center',
               }}
             >

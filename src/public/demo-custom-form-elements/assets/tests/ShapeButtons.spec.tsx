@@ -24,7 +24,9 @@ const response: CustomResponse = {
   id: 'shape', prompt: 'Click the matching shape.', location: 'belowStimulus', type: 'custom', path: 'demo-custom-form-elements/assets/ShapeButtons.tsx',
 };
 
-function renderButtons({ value = null, disabled = false, error }: { value?: string | null; disabled?: boolean; error?: string } = {}) {
+function renderButtons({
+  value = null, disabled = false, isAnalysis = false, error,
+}: { value?: string | null; disabled?: boolean; isAnalysis?: boolean; error?: string } = {}) {
   const field = { setValue: vi.fn(), onBlur: vi.fn(), getInputProps: vi.fn() as never };
   render(
     <MantineProvider env="test">
@@ -33,7 +35,7 @@ function renderButtons({ value = null, disabled = false, error }: { value?: stri
         value={value}
         error={error}
         disabled={disabled}
-        isAnalysis={false}
+        isAnalysis={isAnalysis}
         index={1}
         enumerateQuestions={false}
         field={field}
@@ -74,5 +76,14 @@ describe('demo-custom-form-elements ShapeButtons', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
     expect(field.setValue).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Triangle' }).style.opacity).toBe('0.5');
+  });
+
+  test('stays unclickable but not dimmed in a replay', () => {
+    const field = renderButtons({ value: 'circle', disabled: true, isAnalysis: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
+    expect(field.setValue).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Circle' }).style.opacity).toBe('1');
   });
 });
