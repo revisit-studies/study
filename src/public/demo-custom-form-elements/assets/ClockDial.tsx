@@ -1,5 +1,5 @@
 import { KeyboardEvent, PointerEvent } from 'react';
-import { Input, Stack, Text } from '@mantine/core';
+import { Box, Input } from '@mantine/core';
 import { InputLabel } from '../../../components/response/InputLabel';
 import { CustomResponseParams } from '../../../store/types';
 
@@ -64,7 +64,7 @@ export default function ClockDial({
       description={response.secondaryText}
       error={error}
     >
-      <Stack gap={4} mt="xs" align="flex-start">
+      <Box mt="xs">
         <svg
           width={SIZE}
           height={SIZE}
@@ -101,20 +101,6 @@ export default function ClockDial({
           }}
         >
           <circle cx={CENTER} cy={CENTER} r={RING} fill="none" stroke="var(--mantine-color-default-border)" strokeWidth={22} />
-          {Array.from({ length: STEPS }, (_, tick) => {
-            const hour = tick % 4 === 0;
-            const outer = point(tick, RING + 6);
-            const inner = point(tick, RING - (hour ? 10 : 4));
-            return <line key={tick} x1={outer.x} y1={outer.y} x2={inner.x} y2={inner.y} stroke="var(--mantine-color-dimmed)" strokeWidth={hour ? 2 : 1} />;
-          })}
-          {Array.from({ length: 12 }, (_, hour) => {
-            const { x, y } = point(hour * 4, RING - 28);
-            return (
-              <text key={hour} x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={16} fill="var(--mantine-color-text)">
-                {hour || 12}
-              </text>
-            );
-          })}
           {knob && (
             <g>
               <line x1={CENTER} y1={CENTER} x2={knob.x} y2={knob.y} stroke="var(--mantine-primary-color-filled)" strokeWidth={4} strokeLinecap="round" />
@@ -123,8 +109,7 @@ export default function ClockDial({
           )}
           <circle cx={CENTER} cy={CENTER} r={5} fill={knob ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-dimmed)'} />
         </svg>
-        <Text size="sm" ff="monospace" w={SIZE} ta="center">{value ?? 'No time yet'}</Text>
-      </Stack>
+      </Box>
     </Input.Wrapper>
   );
 }

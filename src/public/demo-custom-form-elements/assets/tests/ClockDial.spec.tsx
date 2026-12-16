@@ -49,11 +49,11 @@ function renderDial({ value = null, disabled = false, isAnalysis = false }: { va
 }
 
 describe('demo-custom-form-elements ClockDial', () => {
-  test('shows that no time is set yet', () => {
+  test('has no hand and tells screen readers no time is set yet', () => {
     const { dial } = renderDial();
 
     expect(dial.getAttribute('aria-valuetext')).toBe('No time yet');
-    expect(screen.getByText('No time yet')).toBeTruthy();
+    expect(dial.querySelectorAll('line')).toHaveLength(0);
   });
 
   test('moves the hand by 15 minutes per arrow key and wraps around 12', () => {
