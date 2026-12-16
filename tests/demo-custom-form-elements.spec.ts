@@ -27,7 +27,7 @@ async function setSlider(page: Page, label: string, steps: number) {
   }
 }
 
-test('custom form elements store shape, rating, color, time and combined answers', async ({ page }) => {
+test('custom form elements store shape, rating, color, time and points answers', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'Custom Form Elements');
@@ -70,17 +70,16 @@ test('custom form elements store shape, rating, color, time and combined answers
   }
   await expect(dial).toHaveAttribute('aria-valuetext', '4:30');
 
-  // Three inputs, one answer: validate checks them together when the participant tries to continue.
+  // A points split: several inputs, one answer, and one validate that checks they add up to 100.
   await advanceStudyStep(page);
-  const combined = page.locator('[data-question-id="chart-choice"]');
-  await expect(combined.getByText('Pick a chart type, then rate your confidence.')).toBeVisible();
-  await combined.getByRole('button', { name: 'Line', exact: true }).click();
-  await combined.getByLabel('Confidence').fill('50');
+  const split = page.locator('[data-question-id="trust-points"]');
+  await expect(split.getByText('Split 100 points across the factors.')).toBeVisible();
+  await split.getByLabel('Data source', { exact: true }).fill('50');
+  await split.getByLabel('Design', { exact: true }).fill('30');
   await nextClick(page);
-  await expect(combined.getByText('Set confidence to at least 70 to continue.')).toBeVisible();
-  await combined.getByLabel('Confidence').fill('90');
-  await combined.getByLabel('Rationale').fill('Temperature changes over time');
-  await expect(combined.getByText('{"chartType":"Line","confidence":90,"rationale":"Temperature changes over time"}')).toBeVisible();
+  await expect(split.getByText('Assign all 100 points: 20 left.')).toBeVisible();
+  await split.getByLabel('Author', { exact: true }).fill('20');
+  await expect(split.getByText('All 100 points assigned.')).toBeVisible();
 
   await nextClick(page);
   await waitForStudyEndMessage(page);
@@ -90,6 +89,6 @@ test('custom form elements store shape, rating, color, time and combined answers
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_2'))?.answer)
     .toEqual({ color: { h: 28, s: 85, l: 55 } });
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_3'))?.answer).toEqual({ time: '4:30' });
-  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'bundled-inputs_4'))?.answer)
-    .toEqual({ 'chart-choice': { chartType: 'Line', confidence: 90, rationale: 'Temperature changes over time' } });
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'points-split_4'))?.answer)
+    .toEqual({ 'trust-points': { 'Data source': 50, Design: 30, Author: 20 } });
 });

@@ -5,24 +5,23 @@ import { InputLabel } from '../../../components/response/InputLabel';
 import { CustomResponseParams, CustomResponseValidate } from '../../../store/types';
 import { JsonValue } from '../../../parser/types';
 
-// Three standard inputs (chart type buttons, a confidence number, and a rationale) bundled into
-// one form element. They are saved together as one answer, checked together by `validate`, and
-// added to a study as a single response.
+// A test fixture: a custom response that stores an object answer (chart type, confidence and
+// rationale), reads `parameters`, and exports `validate`. Unit tests for custom responses load it.
 
 // Settings that come from the response's `parameters` in the config.
-interface CombinedInputsParameters {
+interface ChartChoiceCardParameters {
   chartOptions?: string[];
   minimumConfidence?: number;
 }
 
 // The one answer the three inputs share.
-interface CombinedInputsValue {
+interface ChartChoiceCardValue {
   chartType?: string;
   confidence?: number | null;
   rationale?: string;
 }
 
-const EMPTY_VALUE: CombinedInputsValue = {
+const EMPTY_VALUE: ChartChoiceCardValue = {
   chartType: '',
   confidence: null,
   rationale: '',
@@ -42,7 +41,7 @@ export function normalizeConfidenceValue(value: string | number): number | null 
   return Number.isFinite(parsedValue) ? parsedValue : null;
 }
 
-function getStructuredValue(value: JsonValue | null): CombinedInputsValue {
+function getStructuredValue(value: JsonValue | null): ChartChoiceCardValue {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return {
       chartType: typeof value.chartType === 'string' ? value.chartType : '',
@@ -78,7 +77,7 @@ export const validate: CustomResponseValidate = (value, _values, response) => {
   return null;
 };
 
-export default function CombinedInputs({
+export default function ChartChoiceCard({
   response,
   parameters,
   value,
@@ -88,7 +87,7 @@ export default function CombinedInputs({
   index,
   enumerateQuestions,
   field,
-}: CustomResponseParams<CombinedInputsParameters>) {
+}: CustomResponseParams<ChartChoiceCardParameters>) {
   const structuredValue = getStructuredValue(value);
   const chartOptions = parameters?.chartOptions || ['Bar', 'Line', 'Scatter'];
   const minimumConfidence = parameters?.minimumConfidence ?? 70;
@@ -97,7 +96,7 @@ export default function CombinedInputs({
   const greyedOut = disabled && !isAnalysis;
 
   // Every input updates its part of the shared answer and stores the whole answer.
-  const updateValue = (partial: Partial<CombinedInputsValue>) => {
+  const updateValue = (partial: Partial<ChartChoiceCardValue>) => {
     field.setValue({
       ...structuredValue,
       ...partial,

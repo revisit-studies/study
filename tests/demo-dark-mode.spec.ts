@@ -150,14 +150,13 @@ test('all dark demo controls render and respond under a light system preference'
   await dragRanking(page, 'ranking-pairwise', 'Boxplot', 'LOW');
   await page.screenshot({ path: testInfo.outputPath('ranking-widgets.png'), fullPage: true });
   await nextClick(page);
-  await page.getByRole('button', { name: 'Bar', exact: true }).click();
-  await expectDarkSurface(page.getByLabel('Confidence', { exact: true }));
-  await page.getByLabel('Confidence', { exact: true }).fill('80');
-  await page.getByLabel('Rationale', { exact: true }).fill('Clear category comparison');
-  await expect(page.getByText('"chartType":"Bar"', { exact: false })).toBeVisible();
+  await expectDarkSurface(page.getByLabel('Data source', { exact: true }));
+  await page.getByLabel('Data source', { exact: true }).fill('60');
+  await page.getByLabel('Design', { exact: true }).fill('40');
+  await expect(page.getByText('All 100 points assigned.')).toBeVisible();
   await nextClick(page);
   await expect.poll(async () => (await readParticipantRecording(page, 'demo-dark-mode', 'Custom Response_4'))?.answer)
-    .toMatchObject({ 'custom-response-demo': { chartType: 'Bar', confidence: 80, rationale: 'Clear category comparison' } });
+    .toMatchObject({ 'custom-response-demo': { 'Data source': 60, Design: 40 } });
 
   const chart = page.locator('.vega-embed');
   await expect(chart).toBeVisible();

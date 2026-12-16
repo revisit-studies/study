@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import {
   afterEach, beforeAll, describe, expect, test, vi,
 } from 'vitest';
-import CombinedInputs, { validate } from '../CombinedInputs';
+import ChartChoiceCard, { validate } from '../ChartChoiceCard';
 import { CustomResponse } from '../../../../parser/types';
 
 // jsdom has no matchMedia, which MantineProvider reads for the color scheme.
@@ -25,7 +25,7 @@ const response: CustomResponse = {
   prompt: 'Pick a chart type, then rate your confidence.',
   location: 'belowStimulus',
   type: 'custom',
-  path: 'demo-custom-form-elements/assets/CombinedInputs.tsx',
+  path: 'test-response-functions/assets/ChartChoiceCard.tsx',
   parameters: { chartOptions: ['Bar', 'Line'], minimumConfidence: 80 },
 };
 
@@ -37,7 +37,7 @@ function renderInputs(
   const field = { setValue: vi.fn(), onBlur: vi.fn(), getInputProps: vi.fn() as never };
   render(
     <MantineProvider env="test">
-      <CombinedInputs
+      <ChartChoiceCard
         response={response}
         parameters={response.parameters as { chartOptions: string[]; minimumConfidence: number }}
         value={value}
@@ -53,7 +53,7 @@ function renderInputs(
   return field;
 }
 
-describe('demo-custom-form-elements CombinedInputs', () => {
+describe('test-response-functions ChartChoiceCard', () => {
   test('stores the whole shared answer when one input changes', () => {
     const field = renderInputs({ chartType: 'Bar', confidence: 90, rationale: 'Compare' });
 

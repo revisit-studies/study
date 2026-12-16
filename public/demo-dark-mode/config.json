@@ -279,20 +279,21 @@
         {
           "id": "custom-heading",
           "type": "textOnly",
-          "prompt": "# Custom response\n\nThis reuses the form-elements demo’s React response. Select a chart and confidence to see a structured answer."
+          "prompt": "# Custom response\n\nThis reuses the points split from the Custom Form Elements demo, a React response that saves several inputs as one answer."
         },
         {
           "id": "custom-response-demo",
           "type": "custom",
-          "prompt": "Pick a chart and your confidence",
-          "path": "demo-custom-form-elements/assets/CombinedInputs.tsx",
+          "prompt": "Split 100 points across the factors",
+          "path": "demo-custom-form-elements/assets/PointsSplit.tsx",
           "parameters": {
-            "chartOptions": [
-              "Bar",
-              "Line",
-              "Scatter"
+            "options": [
+              "Data source",
+              "Design",
+              "Author",
+              "Topic"
             ],
-            "minimumConfidence": 70
+            "total": 100
           },
           "required": false
         }
