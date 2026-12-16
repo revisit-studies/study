@@ -519,6 +519,18 @@ for (const [setting, source] of [['recordWebcam', 'webcam'], ['recordAudio', 'mi
   });
 }
 
+test('shows inherited webcam and microphone requirements in Browse Components', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    Object.assign(config.uiConfig, { recordAudio: true, recordWebcam: true });
+    await route.fulfill({ json: config });
+  });
+
+  await page.goto(`/${studyId}/reviewer-introduction`);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Webcam and microphone not recording. Show recording controls' })).toBeVisible();
+});
+
 test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {
   await page.route(`**/${studyId}/config.json`, async (route) => {
     const config = await (await route.fetch()).json();

@@ -108,8 +108,9 @@ export function useRecordingConfig() {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
     isWebcamRecordingPermission: isWebcamRecordingPermission(resolvedStepConfig),
     hasRecordingPermissionStep: firstRecordingPermission !== -1,
+    // Browse Components previews the task outside the sequence, as it would run after setup.
     isAfterRecordingPermission: firstRecordingPermission !== -1
-      && typeof currentStep === 'number' && currentStep > firstRecordingPermission,
+      && (typeof currentStep === 'number' ? currentStep > firstRecordingPermission : currentStep.startsWith('reviewer-')),
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
       && typeof currentStep === 'number' && currentStep < firstScreenPermission,
