@@ -40,17 +40,17 @@ export default function ShapeButtons({
               // The shapes have no visible text, so the label names them for screen readers.
               aria-label={label}
               aria-pressed={selected}
-              disabled={disabled}
+              // Replays render responses disabled. There, keep the buttons enabled and ignore clicks,
+              // so the recorded choice isn't shown greyed out.
+              disabled={disabled && !isAnalysis}
               // Store the answer through the field, so validation and provenance see it.
-              onClick={() => field.setValue(shapeValue)}
+              onClick={() => { if (!disabled) field.setValue(shapeValue); }}
               onBlur={() => field.onBlur()}
               p="sm"
               style={{
                 borderRadius: 'var(--mantine-radius-md)',
                 // Without a border, the tinted background marks the chosen shape.
                 backgroundColor: selected ? 'var(--mantine-primary-color-light)' : undefined,
-                // Replays render responses disabled; keep them at full strength so the
-                // recorded choice stays easy to see.
                 opacity: disabled && !isAnalysis ? 0.5 : 1,
               }}
             >

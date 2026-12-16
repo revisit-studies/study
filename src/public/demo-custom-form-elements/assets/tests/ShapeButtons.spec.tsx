@@ -85,5 +85,6 @@ describe('demo-custom-form-elements ShapeButtons', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
     expect(field.setValue).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Circle' }).style.opacity).toBe('1');
+    expect(screen.getByRole('button', { name: 'Circle' }).hasAttribute('disabled')).toBe(false);
   });
 });
