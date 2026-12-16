@@ -111,10 +111,11 @@ export function StepRenderer({
     clickToRecord: screenRecording.clickToRecord,
   }, !isAnalysis && !startupInteractionBlocked);
 
-  const { isRejected: isScreenRecordingUserRejected } = screenRecording;
+  const {
+    isRejected: isScreenRecordingUserRejected, isRecordingBlocked, isMicrophoneBlocked, missingCapture, requestRecordingCapture,
+  } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
-  const { isRecordingBlocked } = screenRecording;
-  const { isMicrophoneBlocked } = screenRecording;
+  const captureLabel = missingCapture?.screen ? shareLabel : missingCapture?.webcam ? 'Turn on webcam' : 'Turn on microphone';
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -533,8 +534,8 @@ export function StepRenderer({
                     )}
                     {!startupInteractionBlocked && isRecordingBlocked && !isScreenRecordingUserRejected && (
                       <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Recording required">
-                        {/* Capture restarts every medium the study records, so the screen share also restores the webcam and microphone. */}
-                        {screenRecording.studyHasScreenRecording ? (
+                        {/* The capture action restores any missing sources. */}
+                        {missingCapture?.screen ? (
                           <>
                             <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
                             {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
@@ -543,16 +544,17 @@ export function StepRenderer({
                                 <ScreenSharePreview />
                                 <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
                               </>
-                            ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
+                            ) : <Button onClick={() => requestRecordingCapture()}>{captureLabel}</Button>}
                           </>
                         ) : (
                           <>
-                            <p>{screenRecording.studyHasAudioRecording ? 'Turn on your webcam and microphone to continue this task.' : 'Turn on your webcam to continue this task.'}</p>
-                            <Button onClick={screenRecording.startWebcamCapture}>Turn on webcam</Button>
+                            <p>{missingCapture?.webcam && missingCapture.microphone ? 'Turn on your webcam and microphone to continue this task.' : missingCapture?.webcam ? 'Turn on your webcam to continue this task.' : 'Turn on your microphone to continue this task.'}</p>
+                            <Button onClick={() => requestRecordingCapture()}>{captureLabel}</Button>
                           </>
                         )}
                         <div role="alert">
                           {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
+                          {screenRecording.webcamRecordingError && <Text c="red" my="md">{screenRecording.webcamRecordingError}</Text>}
                           {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
                         </div>
                       </Modal>

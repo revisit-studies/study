@@ -26,9 +26,7 @@ let mockedRecordingContext = {
   isWebcamCapturing: false,
   screenMediaStream: { current: screenStream as unknown as MediaStream | null },
   isScreenCapturing: false,
-  studyHasScreenRecording: true,
-  startScreenCapture: vi.fn(),
-  startWebcamCapture: vi.fn(),
+  requestRecordingCapture: vi.fn(),
   retryAudioRecording: vi.fn(),
   entireScreenConfirmationPending: false,
 };
@@ -82,9 +80,7 @@ beforeEach(() => {
     isWebcamCapturing: false,
     screenMediaStream: { current: screenStream as unknown as MediaStream },
     isScreenCapturing: true,
-    studyHasScreenRecording: true,
-    startScreenCapture: vi.fn(),
-    startWebcamCapture: vi.fn(),
+    requestRecordingCapture: vi.fn(),
     retryAudioRecording: vi.fn(),
     entireScreenConfirmationPending: false,
   };
@@ -116,7 +112,10 @@ function recordingState(): RecordingState {
     isMuted: context.isMuted,
     canRestartCapture: true,
     canRetryMicrophone: false,
-    screen: video(context.isScreenRecording, context.isScreenCapturing),
+    screen: {
+      ...video(context.isScreenRecording, context.isScreenCapturing),
+      confirmationPending: context.entireScreenConfirmationPending,
+    },
     webcam: video(context.isWebcamRecording, context.isWebcamCapturing),
     microphone: {
       expected: context.isAudioRecording, recording: context.isAudioRecording, available: true, waiting: false, off: false, error: null,
@@ -401,7 +400,7 @@ describe('RecordingControls', () => {
       help: 'Development Mode lets you browse without recording.',
     };
 
-    test('shows a missing medium in an orange button and explains it in the panel', async () => {
+    test('explains a missing webcam in an orange button and requests only that source', async () => {
       renderControls(warning);
       expect(headerButton().getAttribute('aria-label')).toBe('Webcam not recording. Show recording controls');
       expect(headerButton().textContent).toContain('Not recording');
@@ -413,12 +412,14 @@ describe('RecordingControls', () => {
       expect(panel.textContent).toContain('Webcam off');
       expect(panel.textContent).toContain('Development Mode lets you browse without recording.');
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-      expect(mockedRecordingContext.startScreenCapture).toHaveBeenCalled();
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('webcam');
     });
 
     test('asks to confirm a whole-monitor share restarted from the panel', async () => {
-      mockedRecordingContext = { ...mockedRecordingContext, entireScreenConfirmationPending: true };
-      renderControls({ ...warning, media: [{ medium: 'screen', status: 'missing', action: 'restart' }], title: 'Screen not recording' });
+      mockedRecordingContext = {
+        ...mockedRecordingContext, isScreenRecording: false, isWebcamRecording: true, entireScreenConfirmationPending: true,
+      };
+      renderControls(recordingState());
       await openPanel();
       expect(screen.getByTestId('screen-share-preview')).toBeTruthy();
       expect(screen.queryByText('Screen not shared')).toBeNull();
@@ -426,12 +427,10 @@ describe('RecordingControls', () => {
     });
 
     test('turns the webcam back on directly in a study without screen recording', async () => {
-      mockedRecordingContext = { ...mockedRecordingContext, studyHasScreenRecording: false };
       renderControls({ ...warning, media: [{ medium: 'webcam', status: 'missing', action: 'restart' }] });
       await openPanel();
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-      expect(mockedRecordingContext.startWebcamCapture).toHaveBeenCalled();
-      expect(mockedRecordingContext.startScreenCapture).not.toHaveBeenCalled();
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('webcam');
     });
 
     test('shows a participant error in a solid red button without a warning icon, with the error in the panel', async () => {
@@ -452,7 +451,7 @@ describe('RecordingControls', () => {
       expect(panel.textContent).toContain('Recording permission denied');
       expect(panel.textContent).toContain('Screen not shared');
       fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
-      expect(mockedRecordingContext.startScreenCapture).toHaveBeenCalled();
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('screen');
     });
 
     test('retries a blocked audio-only microphone from the panel', async () => {

@@ -165,9 +165,7 @@ export function RecordingControls({ state }: { state: RecordingState }) {
     isWebcamCapturing,
     screenMediaStream,
     isScreenCapturing,
-    studyHasScreenRecording,
-    startScreenCapture,
-    startWebcamCapture,
+    requestRecordingCapture,
     retryAudioRecording,
     entireScreenConfirmationPending,
   } = useRecordingContext();
@@ -232,12 +230,10 @@ export function RecordingControls({ state }: { state: RecordingState }) {
     setOpened(!opened);
   }, [clamp, opened, position, setPosition]);
 
-  // Capture restarts every medium the study records, so a screen study always restarts through the screen share.
-  const restartCapture = studyHasScreenRecording ? startScreenCapture : startWebcamCapture;
   const preview = (medium: 'screen' | 'webcam') => {
     const status = statusOf(medium);
     // Development Mode has no recording blocker, so a whole-monitor share restarted here is confirmed here.
-    if (medium === 'screen' && entireScreenConfirmationPending && status === 'missing') return <ScreenSharePreview />;
+    if (medium === 'screen' && entireScreenConfirmationPending) return <ScreenSharePreview />;
     if (status === 'missing' || status === 'error') {
       const OffIcon = MEDIUM_ICONS[medium].off;
       return (
@@ -343,9 +339,8 @@ export function RecordingControls({ state }: { state: RecordingState }) {
                       <StatusRow icon={<Icon style={ICON_STYLE} aria-hidden />} label={MEDIUM_LABELS[entry.medium]}>
                         <Group gap={6} justify="flex-end">
                           <Text size="xs" c={status.color} fw={entry.status === 'missing' || entry.status === 'error' ? 600 : undefined}>{status.text}</Text>
-                          {/* A pending whole-monitor share is confirmed in its preview, not shared again. */}
-                          {entry.action && !(entry.medium === 'screen' && entireScreenConfirmationPending) && (
-                            <Button size="compact-xs" onClick={entry.action === 'retry' ? retryAudioRecording : restartCapture}>
+                          {entry.action && (
+                            <Button size="compact-xs" onClick={entry.action === 'retry' ? retryAudioRecording : () => requestRecordingCapture(entry.medium)}>
                               {entry.action === 'retry' ? 'Try again' : entry.medium === 'screen' ? 'Share screen' : 'Turn on'}
                             </Button>
                           )}

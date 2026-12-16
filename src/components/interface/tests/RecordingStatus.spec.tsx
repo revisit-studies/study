@@ -22,7 +22,9 @@ const defaultRecordingContext = {
   isSpeakingWhileMuted: false,
   showMutedWarning: false,
   screenRecordingError: null as string | null,
-  captureErrorMedium: null as 'screen' | 'webcam' | null,
+  webcamRecordingError: null as string | null,
+  entireScreenConfirmationPending: false,
+  screenCaptureStopped: false,
   audioRecordingError: null as string | null,
   isAudioRequestPending: false,
   isRecordingBlocked: false,
@@ -40,6 +42,7 @@ const defaultRecordingContext = {
   studyHasWebcamRecording: false,
   hasActiveScreenCapture: () => false,
   isWebcamCapturing: false,
+  isAudioCapturing: false,
   isMicrophonePermissionGranted: false,
 };
 
@@ -168,7 +171,6 @@ describe('RecordingStatus', () => {
         currentComponentHasScreenRecording: true,
         showDevelopmentRecordingError: false,
         screenRecordingError: 'Recording permission denied',
-        captureErrorMedium: 'screen',
       };
       renderStatus(development);
       expect(controls()).toBeNull();
@@ -180,7 +182,6 @@ describe('RecordingStatus', () => {
         ...mockedRecordingContext,
         currentComponentHasScreenRecording: true,
         screenRecordingError: 'Recording permission denied',
-        captureErrorMedium: 'screen',
       };
       renderStatus(development);
       expect(controls()).toBeNull();
@@ -212,7 +213,6 @@ describe('RecordingStatus', () => {
         ...mockedRecordingContext,
         currentComponentHasScreenRecording: true,
         screenRecordingError: 'Recording permission denied',
-        captureErrorMedium: 'screen',
       };
       renderStatus(development);
       expect(controls()).toEqual({ tone: 'warning', title: 'Screen not recording', media: 'screen:error(Recording permission denied)' });
@@ -245,9 +245,24 @@ describe('RecordingStatus', () => {
       [false, 'screen'],
       [false, 'webcam'],
     ] as const)('with Development Mode %s, hides an earlier %s error on a task that does not record it', (developmentModeEnabled, medium) => {
-      mockedRecordingContext = { ...mockedRecordingContext, screenRecordingError: 'Recording permission denied', captureErrorMedium: medium };
+      mockedRecordingContext = { ...mockedRecordingContext, [medium === 'screen' ? 'screenRecordingError' : 'webcamRecordingError']: 'Recording permission denied' };
       const { container } = renderStatus({ developmentModeEnabled });
       expect(container.innerHTML).toBe('');
+    });
+
+    test('reports a lost screen share beside an uninterrupted webcam recording', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        currentComponentHasWebcamRecording: true,
+        isWebcamRecording: true,
+        screenCaptureStopped: true,
+        screenRecordingError: 'Screen sharing stopped.',
+      };
+      renderStatus();
+      expect(controls()).toEqual({
+        tone: 'error', title: 'Recording error', media: 'screen:error(Screen sharing stopped.)[restart] webcam:recording',
+      });
     });
 
     test('offers no fix once the Recording Stopped screen has ended the study', () => {
@@ -257,7 +272,6 @@ describe('RecordingStatus', () => {
         currentComponentHasScreenRecording: true,
         isRejected: true,
         screenRecordingError: 'Screen sharing stopped.',
-        captureErrorMedium: 'screen',
       };
       renderStatus();
       expect(controls()?.media).toBe('screen:error(Screen sharing stopped.)');
@@ -267,8 +281,7 @@ describe('RecordingStatus', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasScreenRecording: true,
-        screenRecordingError: 'Recording permission denied',
-        captureErrorMedium: medium,
+        [medium === 'screen' ? 'screenRecordingError' : 'webcamRecordingError']: 'Recording permission denied',
         currentComponentHasScreenRecording: medium === 'screen',
         currentComponentHasWebcamRecording: medium === 'webcam',
       };
@@ -280,7 +293,7 @@ describe('RecordingStatus', () => {
     test.each(['screen', 'webcam'] as const)('shows a %s permission failure on a permission page, including one under another name', (medium) => {
       mockedCurrentComponent = 'setupRecording';
       mockedRecordingContext = {
-        ...mockedRecordingContext, isRecordingPermissionPage: true, screenRecordingError: 'Recording permission denied', captureErrorMedium: medium,
+        ...mockedRecordingContext, isRecordingPermissionPage: true, [medium === 'screen' ? 'screenRecordingError' : 'webcamRecordingError']: 'Recording permission denied',
       };
       renderStatus();
       expect(controls()?.media).toBe(`${medium}:error(Recording permission denied)`);
@@ -291,8 +304,7 @@ describe('RecordingStatus', () => {
         ...mockedRecordingContext,
         currentComponentHasWebcamRecording: true,
         hasActiveScreenCapture: () => true,
-        screenRecordingError: 'Recording permission denied',
-        captureErrorMedium: 'webcam',
+        webcamRecordingError: 'Recording permission denied',
       };
       renderStatus();
       expect(controls()?.media).toBe('screen:off webcam:error(Recording permission denied)');
@@ -354,12 +366,14 @@ describe('RecordingStatus', () => {
       expect(container.innerHTML).toBe('');
     });
 
-    test('waits visibly on a push-to-talk page before audio starts', () => {
+    test('waits visibly on a push-to-talk page with an acquired microphone before audio starts', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         clickToRecord: true,
         currentComponentHasAudioRecording: true,
         audioStatus: 'pending',
+        isAudioCapturing: true,
+        isMicrophonePermissionGranted: true,
       };
       renderStatus();
       expect(controls()?.media).toBe('microphone:waiting');
@@ -414,6 +428,15 @@ describe('RecordingStatus', () => {
   });
 
   describe('push-to-talk', () => {
+    test.each([development, demo])('warns when a push-to-talk task has no microphone in %j', (mode) => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext, clickToRecord: true, currentComponentHasAudioRecording: true, audioStatus: 'pending',
+      };
+      renderStatus(mode);
+      expect(controls()?.tone).toBe('warning');
+      expect(controls()?.media).toContain('microphone:missing');
+    });
+
     const pushToTalk = {
       isAudioRecording: true,
       clickToRecord: true,

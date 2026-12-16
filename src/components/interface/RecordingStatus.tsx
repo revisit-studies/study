@@ -37,8 +37,11 @@ export function RecordingStatus({
     isSpeakingWhileMuted,
     showMutedWarning,
     screenRecordingError,
-    captureErrorMedium,
+    webcamRecordingError,
     audioRecordingError,
+    screenCaptureStopped,
+    webcamCaptureStopped,
+    microphoneCaptureStopped,
     currentComponentHasAudioRecording,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
@@ -51,22 +54,23 @@ export function RecordingStatus({
     studyHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,
+    entireScreenConfirmationPending,
     hasActiveScreenCapture,
     isWebcamCapturing,
+    isAudioCapturing,
     isMicrophonePermissionGranted,
     isRecordingPaused,
     isRejected,
+    resumesNextTask,
   } = useRecordingContext();
   // Permission pages and the recording blocker request the microphone for later pages, so show its result there too.
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
+    || microphoneCaptureStopped
     || ((isRecordingPermissionPage || isRecordingBlocked) && audioStatus !== 'idle');
   const microphoneError = showAudioStatus && audioStatus === 'denied' ? audioRecordingError : null;
-  // A capture error stays in state for the next task that needs that medium, so only show it where it applies.
-  const screenError = captureErrorMedium === 'screen' && (currentComponentHasScreenRecording || isRecordingPermissionPage)
-    ? screenRecordingError : null;
-  const webcamError = captureErrorMedium === 'webcam' && (currentComponentHasWebcamRecording || isRecordingPermissionPage)
-    ? screenRecordingError : null;
+  const showScreenError = currentComponentHasScreenRecording || isRecordingPermissionPage || screenCaptureStopped;
+  const showWebcamError = currentComponentHasWebcamRecording || isRecordingPermissionPage || webcamCaptureStopped;
 
   const state = getRecordingState({
     developmentModeEnabled,
@@ -79,19 +83,24 @@ export function RecordingStatus({
     // The Recording Stopped screen ends the participant's study, so it offers no way back.
     canRestartCapture: dataCollectionEnabled && (studyHasScreenRecording || studyHasWebcamRecording) && !(isRejected && !developmentModeEnabled),
     canRetryMicrophone: canRetryAudioRecording,
+    resumesNextTask,
     screen: {
-      expected: currentComponentHasScreenRecording, recording: isScreenRecording, capturing: hasActiveScreenCapture(), error: screenError,
+      expected: currentComponentHasScreenRecording,
+      recording: isScreenRecording,
+      capturing: hasActiveScreenCapture(),
+      confirmationPending: entireScreenConfirmationPending,
+      error: showScreenError ? screenRecordingError : null,
     },
     webcam: {
-      expected: currentComponentHasWebcamRecording, recording: isWebcamRecording, capturing: isWebcamCapturing, error: webcamError,
+      expected: currentComponentHasWebcamRecording, recording: isWebcamRecording, capturing: isWebcamCapturing, error: showWebcamError ? webcamRecordingError : null,
     },
     microphone: {
       expected: currentComponentHasAudioRecording,
       recording: isAudioRecording,
-      available: isMicrophonePermissionGranted || isAudioRequestPending,
+      available: dataCollectionEnabled && (isAudioCapturing || isAudioRequestPending),
       // Click-to-record pages wait visibly; elsewhere only the first prompt is slow enough to show.
-      waiting: showAudioStatus && audioStatus === 'pending'
-        && (clickToRecord || (isAudioRequestPending && !isMicrophonePermissionGranted)),
+      waiting: dataCollectionEnabled && showAudioStatus && audioStatus === 'pending'
+        && ((clickToRecord && isAudioCapturing) || (isAudioRequestPending && (clickToRecord || !isMicrophonePermissionGranted))),
       // Microphone access is granted up front, so make it explicit when this page is not recording audio.
       // A dynamic block reports idle audio while its next trial loads, so wait for the trial.
       off: studyHasAudioRecording && isMicrophonePermissionGranted && audioStatus === 'idle' && currentComponent !== '__dynamicLoading',
@@ -111,7 +120,7 @@ export function RecordingStatus({
   }, [clickToRecord, isMuted, isSpeakingWhileMuted]);
 
   // Replays never capture, so recording state would only describe the analyst's browser.
-  if (isAnalysis || (!state && !showHoldToTalk)) return null;
+  if (isAnalysis || currentComponent === 'end' || (!state && !showHoldToTalk)) return null;
 
   return (
     <Group gap="xs" wrap="nowrap">

@@ -43,7 +43,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
     studyHasScreenRecording, isRequiredCaptureMissing, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab,
-    isWaitingForAudioRecording, getTaskTime = Date.now,
+    getTaskTime = Date.now,
   } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const entryStore = useGlobalStore();
@@ -128,7 +128,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     const route = window.location.href;
     if (startupInteractionBlocked) return;
     try {
-      if (isNextDisabled || isRecordingBlocked() || isWaitingForAudioRecording) {
+      if (isNextDisabled || isRecordingBlocked()) {
         return;
       }
       if (collectData && enforceTimeRestrictions) {
@@ -445,10 +445,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
-    isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked() || !!isWaitingForAudioRecording,
+    isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked(),
     goToNextStep,
     getNextStepTiming,
     visitStartedAt,

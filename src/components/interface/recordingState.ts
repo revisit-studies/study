@@ -15,7 +15,7 @@ export interface MediumState {
   medium: RecordingMedium;
   status: MediumStatus;
   error?: string;
-  /** Restart capture, which restores every medium the study records, or retry an audio-only microphone. */
+  /** Restore missing capture or retry an audio-only microphone. */
   action?: 'restart' | 'retry';
 }
 
@@ -42,7 +42,8 @@ export interface RecordingStateInput {
   /** Capture can be restarted from the controls, which needs data collection and a screen or webcam study. */
   canRestartCapture: boolean;
   canRetryMicrophone: boolean;
-  screen: { expected: boolean; recording: boolean; capturing: boolean; error: string | null };
+  resumesNextTask?: Record<RecordingMedium, boolean>;
+  screen: { expected: boolean; recording: boolean; capturing: boolean; error: string | null; confirmationPending?: boolean };
   webcam: { expected: boolean; recording: boolean; capturing: boolean; error: string | null };
   microphone: {
     expected: boolean;
@@ -100,15 +101,20 @@ export function getRecordingState(input: RecordingStateInput): RecordingState | 
   else if (microphone.off) microphoneStatus = 'off';
 
   const media = ([
-    ['screen', videoStatus(input.screen), input.screen.error],
+    ['screen', input.screen.confirmationPending ? 'waiting' : videoStatus(input.screen), input.screen.error],
     ['webcam', videoStatus(input.webcam), input.webcam.error],
     ['microphone', microphoneStatus, microphone.error],
   ] as const)
+    .map(([medium, status, error]) => (
+      input.resumesNextTask?.[medium] && status !== 'waiting'
+        ? [medium, 'error', 'Recording resumes on the next task.'] as const
+        : [medium, status, error] as const
+    ))
     .filter((entry): entry is readonly [RecordingMedium, MediumStatus, string | null] => entry[1] !== null)
     .map(([medium, status, error]): MediumState => {
       const state: MediumState = { medium, status };
       if (status === 'error' && error) state.error = error;
-      if (status === 'missing' || status === 'error') {
+      if ((status === 'missing' || status === 'error') && !input.resumesNextTask?.[medium]) {
         if (medium === 'microphone' && input.canRetryMicrophone) state.action = 'retry';
         else if (input.canRestartCapture) state.action = 'restart';
       }
@@ -146,7 +152,7 @@ export function getRecordingState(input: RecordingStateInput): RecordingState | 
   const waiting = withStatus('waiting');
   if (waiting.length > 0) {
     return {
-      tone: 'waiting', media, pillText: 'Waiting', title: `Waiting for ${listMedia(waiting)}`, help: 'Recording starts once you allow access.',
+      tone: 'waiting', media, pillText: 'Waiting', title: `Waiting for ${listMedia(waiting)}`, help: input.screen.confirmationPending ? null : 'Recording starts once you allow access.',
     };
   }
   if (withStatus('paused').length > 0) {

@@ -505,31 +505,28 @@ describe('StepRenderer', () => {
   });
 
   test.each([
-    [true, false, 'Share your screen to continue this task.', 'Share screen', 'startScreenCapture'],
-    [false, false, 'Turn on your webcam to continue this task.', 'Turn on webcam', 'startWebcamCapture'],
-    [false, true, 'Turn on your webcam and microphone to continue this task.', 'Turn on webcam', 'startWebcamCapture'],
-  ] as const)('restarts study capture from the recording blocker (screen=%s, audio=%s)', async (studyHasScreenRecording, studyHasAudioRecording, message, button, action) => {
-    const capture = { startScreenCapture: vi.fn(), startWebcamCapture: vi.fn() };
+    [{ screen: true, webcam: false, microphone: false }, 'Share your screen', 'Share screen'],
+    [{ screen: false, webcam: true, microphone: false }, 'Turn on your webcam', 'Turn on webcam'],
+    [{ screen: false, webcam: true, microphone: true }, 'Turn on your webcam and microphone', 'Turn on webcam'],
+    [{ screen: false, webcam: false, microphone: true }, 'Turn on your microphone', 'Turn on microphone'],
+  ] as const)('requests missing capture from the recording blocker (%j)', async (missingCapture, message, button) => {
+    const requestRecordingCapture = vi.fn();
     recordingMocks.value = {
-      isRejected: false,
-      isRecordingBlocked: true,
-      studyHasScreenRecording,
-      studyHasAudioRecording,
-      ...capture,
+      isRejected: false, isRecordingBlocked: true, missingCapture, requestRecordingCapture,
     };
     const { getByRole, getByText } = await act(async () => render(<StepRenderer />));
 
     expect(getByRole('dialog', { name: 'Recording required' })).not.toBeNull();
-    expect(getByText(message)).not.toBeNull();
+    expect(getByText(`${message} to continue this task.`)).not.toBeNull();
     getByRole('button', { name: button }).click();
-    expect(capture[action]).toHaveBeenCalledOnce();
+    expect(requestRecordingCapture).toHaveBeenCalledOnce();
   });
 
   test('keeps one persistent alert region in the recording blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
       isRecordingBlocked: true,
-      studyHasScreenRecording: true,
+      missingCapture: { screen: true, webcam: false, microphone: false },
       screenRecordingError,
       audioRecordingError,
     });
