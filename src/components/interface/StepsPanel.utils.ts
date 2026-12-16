@@ -123,6 +123,8 @@ function getAnswersForSkipEvaluation(participantAnswers: ParticipantData['answer
       acc[key] = {
         answer: responseObj.answer,
         timedOut: false,
+        trialOrder: responseObj.trialOrder,
+        componentName: responseObj.componentName,
         checkAnswer: responseObj.checkAnswer,
         correctAnswer: responseObj.correctAnswer,
         store: responseObj.globalStoreEntry,
@@ -166,7 +168,7 @@ export function getSkippedTrialOrders(
       return;
     }
 
-    const targetIndex = getConditionTargetIndex(triggeredCondition, sequence, flatSequence);
+    const targetIndex = getConditionTargetIndex(triggeredCondition, sequence, flatSequence, step);
     if (targetIndex === null || targetIndex <= step + 1) {
       return;
     }

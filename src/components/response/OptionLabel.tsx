@@ -20,20 +20,28 @@ export function OptionLabel({
   label,
   infoText,
   button = false,
+  wrap = false,
   fw,
 }: {
   label: string;
   infoText?: string;
   button?: boolean;
+  wrap?: boolean;
   fw?: number;
 }) {
   const template = useOptionTextTemplate();
   const renderedLabel = template(label, button);
   const renderedInfoText = infoText && template(infoText, true);
   return (
-    <Flex direction="row" gap={4} align="center" justify={button ? 'center' : undefined}>
+    <Flex
+      direction="row"
+      gap={4}
+      align="center"
+      justify={button ? 'center' : undefined}
+      style={button || wrap ? { minWidth: 0, flexWrap: 'wrap' } : undefined}
+    >
       {/* Option labels don't need bottom padding and should use small text size */}
-      {button ? <Text size="sm" fw={fw}>{renderedLabel}</Text>
+      {button ? <Text size="sm" fw={fw} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{renderedLabel}</Text>
         : <ReactMarkdownWrapper text={renderedLabel} inline />}
       {renderedInfoText && (
         <Tooltip label={renderedInfoText} multiline maw={400} position="bottom">

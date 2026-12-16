@@ -1162,12 +1162,13 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   private async updateModesAtomically(studyId: string, update: (modes: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>, configHash?: string) {
     const studyCollection = collection(this.firestore, `${this.collectionPrefix}${studyId}`);
     const reference = doc(studyCollection, 'modes');
-    await runTransaction(this.firestore, async (transaction) => {
-      const state = await this.readAllocation(transaction, studyCollection);
+    return runTransaction(this.firestore, async (transaction) => {
       const current = (await transaction.get(reference)).data() || {
         dataCollectionEnabled: true, developmentModeEnabled: true, dataSharingEnabled: true,
       };
       const next = await update(current);
+      if (next === current && configHash === undefined) return current;
+      const state = await this.readAllocation(transaction, studyCollection);
       const stageData = next.stage as StageData | undefined;
       if (shouldValidateAutoTimeoutStage(current as RuntimeStudySettings, next as RuntimeStudySettings)) {
         assertAutoTimeoutStageSupported(state.assignments, stageData?.currentStage.stageName ?? 'DEFAULT');
@@ -1191,7 +1192,16 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       });
       transaction.set(reference, next, { merge: true });
       if (configHash !== undefined) transaction.set(doc(studyCollection, 'configHash'), { configHash });
+      return next;
     });
+  }
+
+  protected override async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
+    const modes = await this.updateModesAtomically(studyId, (current) => update(current as RuntimeStudySettings));
+    return cleanupModes(modes) as RuntimeStudySettings;
   }
 
   protected override async activateConfig(configHash: string, keys: string[]) {

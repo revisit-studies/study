@@ -26,7 +26,6 @@ import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromA
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
 import { useWindowEvents } from './useWindowEvents';
-import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { useIsAnalysis } from './useIsAnalysis';
@@ -36,17 +35,14 @@ import {
 } from '../../utils/correctAnswer';
 import { getApplicableCorrectAnswers, resolveResponseVisibility } from '../../utils/responseVisibility';
 import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
-import {
-  conditionIsTriggered,
-  getConditionTargetIndex,
-  getStoredAnswersForSkipEvaluation,
-} from '../../utils/skipConditions';
+import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../../utils/skipConditions';
 import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
+import { getVisitWindowEvents } from '../../utils/windowFocus';
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
-    studyHasScreenRecording, isRequiredCaptureMissing, hasVisitRecording, getVisitEntireScreenVerification,
+    studyHasScreenRecording, isRequiredCaptureMissing, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab,
     isWaitingForAudioRecording, getTaskTime = Date.now,
   } = useContext(RecordingContext) ?? {};
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
@@ -109,7 +105,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     [funcIndex, currentStep],
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startTime = useMemo(() => visitStartedAt ?? Date.now(), [funcIndex, currentStep]);
+  const [startTime, initialFocus] = useMemo(() => [visitStartedAt ?? Date.now(), document.hasFocus() ? 'focused' : 'blurred'] as const, [funcIndex, currentStep]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const taskStartTime = useMemo(() => visitStartedAt ?? getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
@@ -280,12 +276,14 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         };
       }
       const provenanceGraph = validation?.provenanceGraph ? structuredClone(validation.provenanceGraph) : undefined;
+      windowEvents.sampleFocus?.();
       const endTime = Date.now();
       const answerToPersist = collectData ? answer : {};
 
       // Get current window events. Splice empties the array and returns the removed elements, which handles clearing the array
       windowEvents.flushPending?.();
       const currentWindowEvents = windowEvents.current.slice();
+      const visitWindowEvents = getVisitWindowEvents(currentWindowEvents, startTime, endTime, initialFocus, !!isCapturingTab?.());
 
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
@@ -300,7 +298,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         answer: answerToPersist,
         startTime: savesNewVisit ? startTime : storedAnswer.startTime > 0 ? Math.min(storedAnswer.startTime, startTime) : startTime,
         endTime: Math.max(storedAnswer.endTime, endTime),
-        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...currentWindowEvents],
+        windowEvents: [...(savesNewVisit ? [] : storedAnswer.windowEvents ?? []), ...visitWindowEvents],
         timedOut: !collectData,
         responseSubmitAttempted,
         checkAnswer: submissionCheckAnswer,
@@ -407,14 +405,6 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       }
 
       windowEvents.current.splice(0, currentWindowEvents.length);
-      let nextStep = currentStep + 1;
-      let skipped = false;
-
-      // Traverse through the sequence to find the block the current component is in
-      const blocksForStep = findBlockForStep(sequence, currentStep);
-
-      // If the current component is in a block that has a skip block (or is nested in a block that has a skip block), we need to check if the skip block should be triggered
-      const hasSkipBlock = blocksForStep !== null && (blocksForStep.some((block) => block.currentBlock.skip && block.currentBlock.skip.length > 0));
 
       // Get the answers with the new answer added, since above is dispatching and async, but we need it synchronously
       const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers);
@@ -423,31 +413,17 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         answersForSkipEvaluation[identifier] = {
           answer: answerToPersist,
           timedOut: false,
+          trialOrder: storedAnswer.trialOrder,
+          componentName: storedAnswer.componentName,
           checkAnswer: submissionCheckAnswer,
           correctAnswer: correctAnswerConfig,
           store: entryStore,
         };
       }
 
-      // Check if the skip block should be triggered
-      if (hasSkipBlock) {
-        const skipConditions = [
-          ...blocksForStep.flatMap((block) => (block.currentBlock.skip ? block.currentBlock.skip.map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: currentStep })) : [])),
-        ];
-
-        // Loop over all conditions, use `.some()` to stop early if the condition is met
-        skipConditions.some((condition) => {
-          if (conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, committedValues)) {
-            const targetIndex = getConditionTargetIndex(condition, sequence, participantSequence);
-            if (targetIndex !== null) {
-              nextStep = targetIndex;
-              skipped = true;
-            }
-            return true;
-          }
-          return false;
-        });
-      }
+      const skipTarget = getSkipTargetStep(currentStep, sequence, participantSequence, answersForSkipEvaluation, studyConfig, committedValues);
+      const skipped = skipTarget !== null;
+      const nextStep = skipTarget ?? currentStep + 1;
 
       navigated = true;
       if (funcIndex && !skipped) {
@@ -469,7 +445,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, isWaitingForAudioRecording, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked() || !!isWaitingForAudioRecording,

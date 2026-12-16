@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
+import type { Sequence } from '../../store/types';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
-import { conditionIsTriggered, getStoredAnswersForSkipEvaluation } from '../skipConditions';
+import { conditionIsTriggered, getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../skipConditions';
 
 function makeConfig(path?: string) {
   return makeStudyConfig({
@@ -24,6 +25,7 @@ const skipOnIncorrect = {
 test('skip decisions preserve the dynamic threshold for saved fractional scores', () => {
   const answer = { q: 8 };
   const stored = makeStoredAnswer({
+    componentName: 'trial',
     answer,
     correctAnswer: [{ id: 'q', answer: 10, correctnessThreshold: 0.7 }],
     checkAnswer: {
@@ -41,7 +43,104 @@ test('skip decisions preserve the dynamic threshold for saved fractional scores'
 
 test('an explicitly empty dynamic rule list does not restore template grading during skips', () => {
   const answers = getStoredAnswersForSkipEvaluation({
-    trial_0: makeStoredAnswer({ answer: { q: 5 }, correctAnswer: [] }),
+    trial_0: makeStoredAnswer({ componentName: 'trial', answer: { q: 5 }, correctAnswer: [] }),
   });
   expect(conditionIsTriggered(skipOnIncorrect, answers, makeConfig())).toBe(false);
+});
+
+test('skips to the next occurrence of a repeated component after the triggering step', () => {
+  const sequence: Sequence = {
+    orderPath: 'root',
+    order: 'fixed',
+    skip: [],
+    components: ['intro', {
+      orderPath: 'root-1',
+      order: 'fixed',
+      components: ['gate'],
+      skip: [{
+        name: 'gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'intro',
+      }],
+    }, 'middle', 'intro'],
+  };
+  const answers = getStoredAnswersForSkipEvaluation({ gate_1: makeStoredAnswer({ componentName: 'gate', trialOrder: '1', answer: { q: 'no' } }) });
+
+  expect(getSkipTargetStep(1, sequence, ['intro', 'gate', 'middle', 'intro', 'end'], answers, makeConfig())).toBe(3);
+});
+
+test('ignores a skip to a block assigned before the triggering step', () => {
+  const sequence: Sequence = {
+    orderPath: 'root',
+    order: 'random',
+    skip: [],
+    components: [{
+      id: 'target', orderPath: 'root-1', order: 'fixed', components: ['intro'], skip: [],
+    }, {
+      orderPath: 'root-0',
+      order: 'fixed',
+      components: ['gate'],
+      skip: [{
+        name: 'gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'target',
+      }],
+    }, 'middle'],
+  };
+  const answers = getStoredAnswersForSkipEvaluation({
+    gate_1: makeStoredAnswer({ componentName: 'gate', trialOrder: '1', answer: { q: 'no' } }),
+  });
+
+  expect(getSkipTargetStep(1, sequence, ['intro', 'gate', 'middle', 'end'], answers, makeConfig())).toBeNull();
+});
+
+test('skips to the next occurrence of a repeated block after the triggering step', () => {
+  const target = (orderPath: string) => ({
+    id: 'target', orderPath, order: 'fixed' as const, components: ['intro'], skip: [],
+  });
+  const sequence: Sequence = {
+    orderPath: 'root',
+    order: 'fixed',
+    skip: [],
+    components: [target('root-0'), {
+      orderPath: 'root-1',
+      order: 'fixed',
+      components: ['gate'],
+      skip: [{
+        name: 'gate', check: 'response', responseId: 'q', value: 'no', comparison: 'equal', to: 'target',
+      }],
+    }, 'middle', target('root-3')],
+  };
+  const answers = getStoredAnswersForSkipEvaluation({
+    gate_1: makeStoredAnswer({ componentName: 'gate', trialOrder: '1', answer: { q: 'no' } }),
+  });
+
+  expect(getSkipTargetStep(1, sequence, ['intro', 'gate', 'middle', 'intro', 'end'], answers, makeConfig())).toBe(3);
+});
+
+test('counts incorrect dynamic answers in an ancestor block skip', () => {
+  const sequence: Sequence = {
+    orderPath: 'root',
+    order: 'fixed',
+    skip: [{
+      check: 'block', condition: 'numIncorrect', value: 2, to: 'end',
+    }],
+    components: ['trial', {
+      id: 'adaptive', orderPath: 'root-1', order: 'dynamic', components: [], skip: [],
+    }, 'trial'],
+  };
+  const incorrectAnswer = {
+    componentName: 'trial',
+    answer: { q: 5 },
+    correctAnswer: [{ id: 'q', answer: 10 }],
+    endTime: 1,
+  };
+  const firstIteration = {
+    adaptive_1_trial_0: makeStoredAnswer({ ...incorrectAnswer, trialOrder: '1_0' }),
+  };
+  const bothIterations = {
+    ...firstIteration,
+    adaptive_1_trial_1: makeStoredAnswer({ ...incorrectAnswer, trialOrder: '1_1' }),
+  };
+  const flatSequence = ['trial', 'adaptive', 'trial', 'end'];
+  const config = makeConfig();
+
+  expect(getSkipTargetStep(1, sequence, flatSequence, getStoredAnswersForSkipEvaluation(firstIteration), config)).toBeNull();
+  expect(getSkipTargetStep(1, sequence, flatSequence, getStoredAnswersForSkipEvaluation(bothIterations), config)).toBe(3);
 });
