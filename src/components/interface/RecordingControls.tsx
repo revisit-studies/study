@@ -31,6 +31,7 @@ import {
 } from 'react';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { RecordingAudioWaveform } from './RecordingAudioWaveform';
+import { ScreenSharePreview } from './ScreenSharePreview';
 import { useDraggablePosition, VIEWPORT_MARGIN } from './useDraggablePosition';
 import type {
   MediumState, MediumStatus, RecordingMedium, RecordingState, RecordingTone,
@@ -168,6 +169,7 @@ export function RecordingControls({ state }: { state: RecordingState }) {
     startScreenCapture,
     startWebcamCapture,
     retryAudioRecording,
+    entireScreenConfirmationPending,
   } = useRecordingContext();
 
   const [opened, setOpened] = useState(false);
@@ -234,6 +236,8 @@ export function RecordingControls({ state }: { state: RecordingState }) {
   const restartCapture = studyHasScreenRecording ? startScreenCapture : startWebcamCapture;
   const preview = (medium: 'screen' | 'webcam') => {
     const status = statusOf(medium);
+    // Development Mode has no recording blocker, so a whole-monitor share restarted here is confirmed here.
+    if (medium === 'screen' && entireScreenConfirmationPending && status === 'missing') return <ScreenSharePreview />;
     if (status === 'missing' || status === 'error') {
       const OffIcon = MEDIUM_ICONS[medium].off;
       return (
@@ -337,9 +341,10 @@ export function RecordingControls({ state }: { state: RecordingState }) {
                   return (
                     <Box key={entry.medium}>
                       <StatusRow icon={<Icon style={ICON_STYLE} aria-hidden />} label={MEDIUM_LABELS[entry.medium]}>
-                        <Group gap={6} wrap="nowrap">
+                        <Group gap={6} justify="flex-end">
                           <Text size="xs" c={status.color} fw={entry.status === 'missing' || entry.status === 'error' ? 600 : undefined}>{status.text}</Text>
-                          {entry.action && (
+                          {/* A pending whole-monitor share is confirmed in its preview, not shared again. */}
+                          {entry.action && !(entry.medium === 'screen' && entireScreenConfirmationPending) && (
                             <Button size="compact-xs" onClick={entry.action === 'retry' ? retryAudioRecording : restartCapture}>
                               {entry.action === 'retry' ? 'Try again' : entry.medium === 'screen' ? 'Share screen' : 'Turn on'}
                             </Button>

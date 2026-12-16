@@ -1632,6 +1632,7 @@ describe('ScreenRecordingPermission component', () => {
     vi.spyOn(recordingHooks, 'useRecordingContext').mockReturnValue({
       studyHasAudioRecording: false,
       recordVideoRef: { current: null },
+      screenMediaStream: { current: null },
       startScreenCapture,
       stopScreenCapture,
       isScreenCapturing: false,
@@ -1664,6 +1665,7 @@ describe('ScreenRecordingPermission component', () => {
     vi.spyOn(recordingHooks, 'useRecordingContext').mockReturnValue({
       studyHasAudioRecording: true,
       recordVideoRef: { current: null },
+      screenMediaStream: { current: null },
       startScreenCapture,
       stopScreenCapture,
       isScreenCapturing: false,

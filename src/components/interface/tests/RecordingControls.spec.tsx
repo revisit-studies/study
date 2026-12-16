@@ -30,10 +30,15 @@ let mockedRecordingContext = {
   startScreenCapture: vi.fn(),
   startWebcamCapture: vi.fn(),
   retryAudioRecording: vi.fn(),
+  entireScreenConfirmationPending: false,
 };
 
 vi.mock('../../../store/hooks/useRecording', () => ({
   useRecordingContext: () => mockedRecordingContext,
+}));
+
+vi.mock('../ScreenSharePreview', () => ({
+  ScreenSharePreview: () => <div data-testid="screen-share-preview" />,
 }));
 
 vi.mock('../RecordingAudioWaveform', () => ({
@@ -81,6 +86,7 @@ beforeEach(() => {
     startScreenCapture: vi.fn(),
     startWebcamCapture: vi.fn(),
     retryAudioRecording: vi.fn(),
+    entireScreenConfirmationPending: false,
   };
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
@@ -408,6 +414,15 @@ describe('RecordingControls', () => {
       expect(panel.textContent).toContain('Development Mode lets you browse without recording.');
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
       expect(mockedRecordingContext.startScreenCapture).toHaveBeenCalled();
+    });
+
+    test('asks to confirm a whole-monitor share restarted from the panel', async () => {
+      mockedRecordingContext = { ...mockedRecordingContext, entireScreenConfirmationPending: true };
+      renderControls({ ...warning, media: [{ medium: 'screen', status: 'missing', action: 'restart' }], title: 'Screen not recording' });
+      await openPanel();
+      expect(screen.getByTestId('screen-share-preview')).toBeTruthy();
+      expect(screen.queryByText('Screen not shared')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
     });
 
     test('turns the webcam back on directly in a study without screen recording', async () => {
