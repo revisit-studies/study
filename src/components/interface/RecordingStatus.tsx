@@ -137,14 +137,6 @@ export function RecordingStatus({
             onPointerUp={() => setIsMuted(true)}
             onPointerCancel={() => setIsMuted(true)}
             onLostPointerCapture={() => setIsMuted(true)}
-            // Keyboard users hold Space or Enter to talk.
-            onKeyDown={(event) => {
-              if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) setIsMuted(false);
-            }}
-            onKeyUp={(event) => {
-              if (event.key === ' ' || event.key === 'Enter') setIsMuted(true);
-            }}
-            onBlur={() => setIsMuted(true)}
           >
             {isMuted ? 'Hold to talk' : 'Talking'}
           </Button>

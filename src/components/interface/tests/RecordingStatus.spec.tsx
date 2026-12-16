@@ -46,10 +46,8 @@ const defaultRecordingContext = {
 let mockedRecordingContext = { ...defaultRecordingContext };
 
 vi.mock('@mantine/core', () => ({
-  Button: ({
-    children, 'aria-disabled': ariaDisabled, onPointerDown, onKeyDown, onKeyUp, onBlur,
-  }: ComponentProps<'button'>) => (
-    <button type="button" aria-disabled={ariaDisabled} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur}>{children}</button>
+  Button: ({ children, 'aria-disabled': ariaDisabled, onPointerDown }: ComponentProps<'button'>) => (
+    <button type="button" aria-disabled={ariaDisabled} onPointerDown={onPointerDown}>{children}</button>
   ),
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div data-tooltip={typeof label === 'string' ? label : undefined}>{children}</div>,
@@ -432,19 +430,6 @@ describe('RecordingStatus', () => {
       hold.setPointerCapture = vi.fn();
       fireEvent.pointerDown(hold, { pointerId: 1 });
       expect(mockedRecordingContext.setIsMuted).toHaveBeenCalledWith(false);
-    });
-
-    test('lets keyboard users hold Space to talk', () => {
-      mockedRecordingContext = { ...mockedRecordingContext, ...pushToTalk, isMuted: true };
-      renderStatus();
-      const hold = screen.getByRole('button', { name: 'Hold to talk' });
-      fireEvent.keyDown(hold, { key: ' ' });
-      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(false);
-      fireEvent.keyUp(hold, { key: ' ' });
-      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(true);
-      fireEvent.keyDown(hold, { key: 'Enter' });
-      fireEvent.blur(hold);
-      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(true);
     });
 
     test('shows Talking while held', () => {
