@@ -148,6 +148,7 @@ for (const width of [320, 375, 768, 1400]) {
       const badgeBox = (await badge.boundingBox())!;
       const progressBox = (await progress.boundingBox())!;
       expect(progressBox.x + progressBox.width).toBeLessThanOrEqual(badgeBox.x);
+      expect(Math.abs(progressBox.x + progressBox.width / 2 - width / 2)).toBeLessThanOrEqual(1);
     } else {
       await expect(progress).toBeHidden();
     }
