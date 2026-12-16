@@ -448,6 +448,14 @@ function verifyDateTimeResponseConstraints(
   });
 }
 
+function hasDynamicBlock(sequence: StudyConfig['sequence']): boolean {
+  if (isDynamicBlock(sequence)) return true;
+  if (isFactorBlock(sequence)) return false;
+  return sequence.components.some((component) => (
+    typeof component !== 'string' && hasDynamicBlock(component)
+  ));
+}
+
 function hasConditionalBlock(sequence: StudyConfig['sequence']): boolean {
   if (isUrlConditionalBlock(sequence)) {
     return true;
@@ -821,10 +829,12 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
     }
   });
 
-  // Warnings for components that are defined but not used in the sequence
+  // Dynamic functions may select any defined component, so static usage is inconclusive.
+  const hasDynamic = hasDynamicBlock(studyConfig.sequence);
   Object.keys(studyConfig.components)
     .filter((componentName) => (
-      !usedComponents.includes(componentName)
+      !hasDynamic
+      && !usedComponents.includes(componentName)
       && !componentName.includes('.sequences.')
       && !componentName.includes('.components.')
     ))

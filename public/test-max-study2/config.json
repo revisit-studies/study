@@ -19,6 +19,7 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "instructionLocation": "aboveStimulus",
     "windowEventDebounceTime": 200,
     "urlParticipantIdParam": "PROLIFIC_PID",
     "studyEndMsg": "Thank you for completing the factors-based visualization guardrails demo."

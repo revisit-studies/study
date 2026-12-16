@@ -28,6 +28,24 @@
       "type": "markdown",
       "path": "demo-dynamic/assets/introduction.md",
       "response": []
+    },
+    "HSLColorCodes": {
+      "type": "react-component",
+      "path": "demo-dynamic/assets/HSL.tsx",
+      "provideFeedback": true,
+      "response": [
+        {
+          "id": "buttonResponse",
+          "type": "radio",
+          "prompt": "Which square has the higher saturation?",
+          "options": [
+            "Left",
+            "Right",
+            "Same"
+          ],
+          "location": "belowStimulus"
+        }
+      ]
     }
   },
   "sequence": {
