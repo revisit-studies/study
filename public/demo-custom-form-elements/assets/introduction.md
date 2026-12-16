@@ -10,6 +10,10 @@ The first trial shows an object, and you click the shape it matches: a triangle,
 
 The answer is the shape's name, so the correct answer in the config is just `"triangle"`.
 
+## Smiley rating slider (first trial)
+
+Below the shapes, the same trial asks how fun the task was on a 5-point scale. The slider's thumb is a face that changes from super sad to very happy as you move it, something the built-in slider response can't do. The answer is the point's number, from 1 to 5. A trial can mix custom and built-in responses, or use several custom ones like this.
+
 ## HSL color picker (second trial)
 
 This trial asks you to match a color with hue, saturation, and lightness sliders. The answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`. An exact match is unlikely, so the file also exports a `score` function: reVISit calls it with the picked color and the correct answer, and it returns a score between 0 and 1 based on how close the two colors are.
@@ -23,6 +27,7 @@ The last trial shows a time on a digital clock, and you turn the hand of a dial 
 ## Relevant files:
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-custom-form-elements/config.json)
  * [ShapeButtons.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ShapeButtons.tsx)
+ * [SmileySlider.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/SmileySlider.tsx)
  * [HslColorPicker.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/HslColorPicker.tsx)
  * [ClockDial.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ClockDial.tsx)
 

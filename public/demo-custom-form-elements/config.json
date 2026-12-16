@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-12-16",
-    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, an HSL color picker whose answer is scored by how close it is to the target color, and a clock dial for setting a time. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
+    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, a smiley-face rating slider, an HSL color picker whose answer is scored by how close it is to the target color, and a clock dial for setting a time. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",
@@ -46,6 +46,13 @@
           "location": "belowStimulus",
           "type": "custom",
           "path": "demo-custom-form-elements/assets/ShapeButtons.tsx"
+        },
+        {
+          "id": "fun",
+          "prompt": "How fun was this task?",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/SmileySlider.tsx"
         }
       ],
       "correctAnswer": [

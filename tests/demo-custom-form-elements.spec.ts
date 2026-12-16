@@ -27,7 +27,7 @@ async function setSlider(page: Page, label: string, steps: number) {
   }
 }
 
-test('custom form elements store shape, color and time answers', async ({ page }) => {
+test('custom form elements store shape, rating, color and time answers', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'Custom Form Elements');
@@ -37,6 +37,13 @@ test('custom form elements store shape, color and time answers', async ({ page }
   await expect(page.getByText('Which shape does this object have?')).toBeVisible();
   await expect(page.locator('img[src$="pizza.svg"]')).toBeVisible();
   await pickShape(page, 'Triangle');
+  // The rating starts unanswered in the middle; one step right is "slightly happy".
+  const fun = page.locator('[data-question-id="fun"]').getByRole('slider', { name: 'Fun' });
+  await expect(fun).toHaveAttribute('aria-valuetext', 'Not rated yet');
+  await fun.focus();
+  await fun.press('ArrowRight');
+  await expect(fun).toHaveAttribute('aria-valuetext', 'slightly happy');
+  await expect(fun).toHaveText('🙂');
 
   await advanceStudyStep(page);
   await expect(page.getByText('Match this color as closely as you can.')).toBeVisible();
@@ -67,7 +74,7 @@ test('custom form elements store shape, color and time answers', async ({ page }
   await waitForStudyEndMessage(page);
   await checkSavedAnswers(page, STUDY_ID);
 
-  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'shape-pizza_1'))?.answer).toEqual({ shape: 'triangle' });
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'shape-pizza_1'))?.answer).toEqual({ shape: 'triangle', fun: 4 });
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_2'))?.answer)
     .toEqual({ color: { h: 28, s: 85, l: 55 } });
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_3'))?.answer).toEqual({ time: '4:30' });
