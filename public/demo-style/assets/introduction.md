@@ -2,7 +2,7 @@
 
 Welcome to the study. This study demonstrates the styling capabilities that allow study designers to customize the appearance of their research studies.
 
-To learn more about styling, please visit our [documentation](https://revisit.dev/docs/designing-studies/appearance/applying-style).
+To learn more about styling, please visit our [documentation](https://revisit.dev/docs/designing-studies/applying-style/).
 
 ## Styling Capabilities
 
@@ -53,4 +53,4 @@ Apply specific styling directly to components or responses:
 
 ## Relevant documentation:
 
- * [Applying Styles](https://revisit.dev/docs/designing-studies/appearance/applying-style/)
+ * [Applying Styles](https://revisit.dev/docs/designing-studies/applying-style/)

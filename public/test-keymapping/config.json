@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback. Learn more about [keyboard shortcuts](https://revisit.dev/docs/designing-studies/responses/forms/#keyboard-shortcuts) in the docs.",
+    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback. Learn more about [keyboard shortcuts](https://revisit.dev/docs/designing-studies/forms/#keyboard-shortcuts-for-button-responses) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -20,7 +20,7 @@
     "autoDownloadStudy": false,
     "withSidebar": false,
     "urlParticipantIdParam": "PROLIFIC_PID",
-    "studyEndMsg": "**Thank you for completing the study. You may click this link and return to Prolific**: [yourProlificLink](yourProlificLink)"
+    "studyEndMsg": "**Thank you for completing the study.** [Return to Prolific](https://app.prolific.com/)"
   },
   "components": {
     "auto-advance-keymapper": {

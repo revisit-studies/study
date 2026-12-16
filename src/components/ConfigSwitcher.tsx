@@ -170,12 +170,14 @@ function ValidStudyCard({
   configName,
   config,
   url,
+  sourcePath,
   modes,
   canViewAnalytics,
 }: {
   configName: string;
   config: ParsedConfig<StudyConfig>;
   url: string;
+  sourcePath: string;
   modes: LandingStudyModes | null;
   canViewAnalytics: boolean;
 }) {
@@ -368,7 +370,7 @@ function ValidStudyCard({
           {config.studyMetadata.title}
           <Tooltip label="View source on GitHub" withinPortal>
             <Anchor
-              href={`${import.meta.env.VITE_REPO_URL}${url}`}
+              href={`${import.meta.env.VITE_REPO_URL}${sourcePath}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="View source on GitHub"
@@ -572,11 +574,13 @@ function StudyCard({
   configName,
   config,
   url,
+  sourcePath,
   modes,
 }: {
   configName: string;
   config: ParsedConfig<StudyConfig>;
   url: string;
+  sourcePath: string;
   modes: LandingStudyModes | null;
 }) {
   const canViewAnalytics = !!modes?.dataSharingEnabled;
@@ -604,17 +608,19 @@ function StudyCard({
     );
   }
 
-  return <ValidStudyCard configName={configName} config={config} url={url} modes={modes} canViewAnalytics={canViewAnalytics} />;
+  return <ValidStudyCard configName={configName} config={config} url={url} sourcePath={sourcePath} modes={modes} canViewAnalytics={canViewAnalytics} />;
 }
 
 function StudyCards({
   configNames,
   studyConfigs,
   modesByConfig,
+  configSources,
 }: {
   configNames: string[];
   studyConfigs: Record<string, ParsedConfig<StudyConfig> | null>;
   modesByConfig: Record<string, LandingStudyModes | null>;
+  configSources: GlobalConfig['configs'];
 }) {
   return (
     <SimpleGrid type="container" cols={STUDY_GRID_COLS} spacing="sm" verticalSpacing="sm" mt="sm">
@@ -624,7 +630,7 @@ function StudyCards({
           return null;
         }
         const url = sanitizeStringForUrl(configName);
-        return <StudyCard key={configName} configName={configName} config={config} url={url} modes={modesByConfig[configName] ?? null} />;
+        return <StudyCard key={configName} configName={configName} config={config} url={url} sourcePath={configSources[configName].path.replace(/\/?[^/]+$/, '')} modes={modesByConfig[configName] ?? null} />;
       })}
     </SimpleGrid>
   );
@@ -783,12 +789,14 @@ function GroupSections({
   headingIds,
   studyConfigs,
   modesByConfig,
+  configSources,
 }: {
   tabLabel: string;
   sections: ReturnType<typeof groupConfigNames>;
   headingIds: Map<string, string>;
   studyConfigs: Record<string, ParsedConfig<StudyConfig> | null>;
   modesByConfig: Record<string, LandingStudyModes | null>;
+  configSources: GlobalConfig['configs'];
 }) {
   return sections.map(({ label, description, configNames }, index) => (
     <Box
@@ -809,7 +817,7 @@ function GroupSections({
           <ReactMarkdownWrapper text={description} />
         </Box>
       )}
-      <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+      <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} configSources={configSources} />
     </Box>
   ));
 }
@@ -1046,9 +1054,9 @@ export function ConfigSwitcher({
                 </Box>
               )}
               {sections ? (
-                <GroupSections tabLabel={label} sections={sections} headingIds={headingIds} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+                <GroupSections tabLabel={label} sections={sections} headingIds={headingIds} studyConfigs={studyConfigs} modesByConfig={modesByConfig} configSources={globalConfig.configs} />
               ) : (
-                <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} />
+                <StudyCards configNames={configNames} studyConfigs={studyConfigs} modesByConfig={modesByConfig} configSources={globalConfig.configs} />
               )}
             </Box>
           ))}

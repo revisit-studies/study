@@ -28,27 +28,6 @@
       "type": "markdown",
       "path": "demo-dynamic/assets/introduction.md",
       "response": []
-    },
-    "HSLColorCodes": {
-      "type": "react-component",
-      "path": "demo-dynamic/assets/HSL.tsx",
-      "response": [
-        {
-          "id": "buttonResponse",
-          "type": "buttons",
-          "prompt": "Choose the square with the higher saturation.",
-          "location": "belowStimulus",
-          "options": [
-            "Left",
-            "Same",
-            "Right"
-          ]
-        }
-      ],
-      "correctAnswer": [],
-      "provideFeedback": true,
-      "allowFailedTraining": true,
-      "trainingAttempts": 2
     }
   },
   "sequence": {

@@ -8,7 +8,7 @@ Both trials show an interactive D3 bar chart written as a React component. reVIS
  2. It reads the data from its `parameters` prop.
  3. It sends the answer with its `setAnswer` prop.
 
-This is the same chart as in the [HTML demo](https://revisit.dev/study/demo-html/), so you can compare both ways to build a custom stimulus.
+This is the same chart as in the [HTML demo](../demo-html), so you can compare both ways to build a custom stimulus.
 
 ## React stimulus and regular questions together (second trial)
 
@@ -23,7 +23,7 @@ Every question in this study has a correct answer in the config, so answers can 
  * [BarChart.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-react/assets/BarChart.tsx)
 
 ## Relevant documentation:
- * [React](https://revisit.dev/docs/designing-studies/components/react/): React stimuli, passing data in, and sending answers back
+ * [React](https://revisit.dev/docs/designing-studies/react-stimulus/): React stimuli, passing data in, and sending answers back
  * [Base Components and Inheritance](https://revisit.dev/docs/getting-started/how-does-it-work/#base-components-and-inheritance): reusing one stimulus with different data
- * [Forms](https://revisit.dev/docs/designing-studies/responses/forms/): the reactive and radio responses
- * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/responses/answers-trainings/): the correct answers
+ * [Forms](https://revisit.dev/docs/designing-studies/forms/): the reactive and radio responses
+ * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/answers-trainings/): the correct answers

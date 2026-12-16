@@ -4,4 +4,4 @@ This demo shows how training tasks work in reVISit: participants can attempt an 
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-training/config.json)
  
 ## Relevant documentation:
- * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/responses/answers-trainings/)
+ * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/answers-trainings/)

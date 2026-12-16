@@ -20,4 +20,4 @@ The study uses `"colorMode": "dark"` in `uiConfig`.
 
 ## Relevant documentation:
 
-- [Applying Styles](https://revisit.dev/docs/designing-studies/appearance/applying-style/)
+- [Applying Styles](https://revisit.dev/docs/designing-studies/applying-style/)

@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-10-22",
-    "description": "Regression study for config-declared participant global stores. Learn more about [global variables](https://revisit.dev/docs/designing-studies/sequences/global-variables/) in the docs.",
+    "description": "Regression study for config-declared participant global stores. Learn more about [global variables](https://revisit.dev/docs/designing-studies/global-variables/) in the docs.",
     "organizations": [
       "The reVISit Team"
     ]
@@ -124,28 +124,6 @@
       "response": [],
       "path": "test-global-store/assets/purchase.html",
       "templated": true
-    },
-    "dynamicPurchase": {
-      "type": "questionnaire",
-      "instruction": "# Dynamic purchase {{iteration}}\n\nEntry budget: {{globalVariables.budget}}",
-      "instructionLocation": "aboveStimulus",
-      "previousButton": true,
-      "response": [
-        {
-          "id": "dynamicCost",
-          "type": "numerical",
-          "prompt": "Dynamic cost",
-          "location": "belowStimulus",
-          "min": 0,
-          "max": "{{globalVariables.budget}}",
-          "onSubmit": [
-            {
-              "variable": "budget",
-              "operation": "subtract"
-            }
-          ]
-        }
-      ]
     },
     "branchDecision": {
       "type": "questionnaire",

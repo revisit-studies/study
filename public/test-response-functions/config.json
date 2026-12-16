@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-10-14",
-    "description": "A test study for custom validation and scoring functions on built-in and custom responses. Learn more about [custom validation](https://revisit.dev/docs/designing-studies/responses/validation-and-conditional-questions/#custom-validation) and [custom scoring](https://revisit.dev/docs/designing-studies/responses/answers-trainings/#custom-scoring) in the docs.",
+    "description": "A test study for custom validation and scoring functions on built-in and custom responses. Learn more about [custom validation](https://revisit.dev/docs/designing-studies/forms/#validate-and-score-a-built-in-response) and [custom scoring](https://revisit.dev/docs/designing-studies/forms/#validate-and-score-a-built-in-response) in the docs.",
     "organizations": [
       "University of Utah"
     ]

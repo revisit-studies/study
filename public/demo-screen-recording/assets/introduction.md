@@ -5,4 +5,4 @@ This example demonstrates how to capture audio, screen, and webcam recordings fo
  * [bar-chart.html](https://github.com/revisit-studies/study/blob/main/public/demo-screen-recording/assets/bar-chart.html)
 
 ## Relevant documentation:
- * [Record Screen and Webcam](https://revisit.dev/docs/designing-studies/recording/record-screen/)
+ * [Record Screen and Webcam](https://revisit.dev/docs/designing-studies/record-screen/)
