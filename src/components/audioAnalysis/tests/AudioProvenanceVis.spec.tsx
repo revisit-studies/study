@@ -218,6 +218,13 @@ describe('TaskProvenanceTimeline', () => {
     expect(html).toContain('<svg');
   });
 
+  test('draws only the baseline when the trial has no provenance', () => {
+    const html = renderToStaticMarkup(
+      <RealTaskProvenanceTimeline xScale={xScale} provenanceGraph={null} width={500} height={50} currentNode={null} trialName="trial_0" startTime={0} margin={margin} />,
+    );
+    expect(html).toContain('data-testid="task-provenance-baseline"');
+  });
+
   test('applies left margin as marginLeft style', () => {
     const provenanceGraph = {
       aboveStimulus: undefined,
@@ -434,7 +441,9 @@ describe('AudioProvenanceVis', () => {
     const pause = getByRole('img', { name: 'Recordings paused from 00:01 to 00:03' });
     expect(pause.getAttribute('x')).toBe('112');
     expect(pause.getAttribute('width')).toBe('184');
-    expect(getByText('Paused').getAttribute('x')).toBe('204');
+    // A pause stops every recording, so it covers the audio and provenance rows.
+    expect(pause.getAttribute('height')).toBe('74');
+    expect(getByText('Paused').getAttribute('x')).toBe('132');
     const mute = getByRole('img', { name: 'Microphone muted from 0s to 00:02' });
     expect(mute.getAttribute('x')).toBe('20');
     expect(mute.getAttribute('width')).toBe('184');
@@ -461,6 +470,72 @@ describe('AudioProvenanceVis', () => {
     expect(pause.getAttribute('x')).toBe('204');
     expect(pause.getAttribute('width')).toBe('276');
     expect(queryAllByRole('img')).toHaveLength(1);
+  });
+
+  test('shows browsed-away stretches on a provenance row even without provenance', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [2000, 'visibility', 'hidden'],
+          [3000, 'visibility', 'visible'],
+        ],
+      }),
+    };
+    const { getByRole, queryByTestId, rerender } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+
+    expect(queryByTestId('provenance-timeline')).not.toBeNull();
+    const away = getByRole('img', { name: 'Browsed away from 00:01 to 00:02' });
+    expect(away.getAttribute('x')).toBe('112');
+    expect(away.getAttribute('y')).toBe('49');
+    expect(away.getAttribute('height')).toBe('25');
+
+    rerender(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    expect(queryByTestId('provenance-timeline')).toBeNull();
+  });
+
+  test('does not add an empty provenance row for a mute when the trial has no audio or provenance', async () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'unmuted'],
+        ],
+      }),
+    };
+    const { queryByTestId } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { onMount?.({ setOptions: vi.fn() } as unknown as WaveSurferType); });
+
+    expect(queryByTestId('provenance-timeline')).toBeNull();
+  });
+
+  test('covers only the provenance row with a pause and hides mutes when the trial has no audio', async () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'paused'],
+          [4000, 'recording', 'resumed'],
+        ],
+      }),
+    };
+    const { getByRole, queryByRole } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { onMount?.({ setOptions: vi.fn() } as unknown as WaveSurferType); });
+
+    const pause = getByRole('img', { name: 'Recordings paused from 00:01 to 00:03' });
+    expect(pause.getAttribute('y')).toBe('0');
+    expect(pause.getAttribute('height')).toBe('25');
+    expect(queryByRole('img', { name: /Microphone muted/ })).toBeNull();
   });
 
   test('does not load a stale task that is absent from the participant answers', async () => {

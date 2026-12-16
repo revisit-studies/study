@@ -31,49 +31,15 @@ import type {
 } from '../../store/types';
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../store/provenance';
 import { getReplaySelection } from './provenanceReplay';
+import { getReplayIntervals } from './replayIntervals';
+import { ReplayIntervalMarks } from './ReplayIntervalMarks';
 
 const margin = {
   left: 20, top: 0, right: 20, bottom: 0,
 };
 
 const waveformHeight = 50;
-
-type RecordingInterval = {
-  kind: 'pause' | 'mute';
-  start: number;
-  end: number;
-};
-
-function getRecordingIntervals(answer?: StoredAnswer): RecordingInterval[] {
-  if (!answer?.windowEvents) return [];
-
-  const { startTime, endTime } = answer;
-  const events = answer.windowEvents
-    .filter((event) => event[1] === 'recording' && event[0] >= startTime && event[0] <= endTime)
-    .sort((a, b) => a[0] - b[0]);
-  const intervals: RecordingInterval[] = [];
-  const starts: Record<RecordingInterval['kind'], number | undefined> = { pause: undefined, mute: undefined };
-
-  const finish = (kind: RecordingInterval['kind'], end: number) => {
-    const start = starts[kind];
-    if (start !== undefined && start < end) {
-      intervals.push({ kind, start: start - startTime, end: end - startTime });
-    }
-    starts[kind] = undefined;
-  };
-
-  events.forEach(([time, , state]) => {
-    if (state === 'paused') starts.pause ??= time;
-    if (state === 'muted') starts.mute ??= time;
-    if (state === 'resumed') finish('pause', time);
-    if (state === 'unmuted') finish('mute', time);
-  });
-
-  finish('pause', endTime);
-  finish('mute', endTime);
-
-  return intervals;
-}
+const provenanceHeight = 25;
 
 function safe<T>(p: Promise<T>): Promise<T | null> {
   return p.catch(() => null);
@@ -126,7 +92,9 @@ export function AudioProvenanceVis({
   const trialAnswer = answers[taskName];
   const assetIdentifier = trialAnswer?.assetIdentifier ?? taskName;
   const startTime = trialAnswer?.startTime ?? 0;
-  const recordingIntervals = useMemo(() => getRecordingIntervals(trialAnswer), [trialAnswer]);
+  const replayIntervals = useMemo(() => getReplayIntervals(trialAnswer), [trialAnswer]);
+  // Mutes are drawn on the audio row, so only the other stretches need the provenance row.
+  const hasProvenanceRowIntervals = replayIntervals.some(({ kind }) => kind !== 'mute');
 
   const [currentNode, setCurrentNode] = useState<string | null>(null);
   const [currentResponseNodes, setCurrentResponseNodes] = useState<Record<ProvenanceLocation, string | undefined>>({
@@ -352,9 +320,6 @@ export function AudioProvenanceVis({
   const isAnalysis = useIsAnalysis();
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme('light');
-  const pauseFill = theme.colors.orange[colorScheme === 'dark' ? 5 : 6];
-  const pauseInk = colorScheme === 'dark' ? theme.colors.orange[2] : '#92350d';
-  const pauseOpacity = colorScheme === 'dark' ? 0.20 : 0.36;
   const waveColors = useMemo(() => ({
     waveColor: colorScheme === 'dark' ? theme.colors.dark[2] : theme.colors.gray[7],
     progressColor: theme.colors.blue[colorScheme === 'dark' ? 4 : 7],
@@ -438,6 +403,8 @@ export function AudioProvenanceVis({
     },
   );
 
+  const timerHeight = (analysisHasAudio ? 49 : 0) + provenanceHeight;
+
   const xScale = useMemo(() => {
     if (!answers[taskName]?.startTime || !answers[taskName]?.endTime) {
       return null;
@@ -470,7 +437,8 @@ export function AudioProvenanceVis({
             </Box>
           ) : null}
 
-        {xScale && taskName && provenanceGraph
+        {/* Show the provenance row for paused, browsed-away and out-of-focus stretches even when the trial has no provenance. */}
+        {xScale && taskName && (provenanceGraph || hasProvenanceRowIntervals)
           ? (
             <TaskProvenanceTimeline
               xScale={xScale}
@@ -478,54 +446,23 @@ export function AudioProvenanceVis({
               currentNode={currentGlobalNode?.name || ''}
               provenanceGraph={provenanceGraph}
               width={waveSurferWidth || (width - margin.left - margin.right)}
-              height={25}
+              height={provenanceHeight}
               margin={margin}
               startTime={answers[taskName]?.startTime}
             />
           ) : null}
 
         {xScale ? (
-          <Timer height={(analysisHasAudio ? 49 : 0) + 25} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime}>
-            {hasLoadableTask && analysisHasAudio && duration > 0 && recordingIntervals.map(({ kind, start, end }) => {
-              const paused = kind === 'pause';
-              const label = `${paused ? 'Recordings paused' : 'Microphone muted'} from ${youtubeReadableDuration(start)} to ${youtubeReadableDuration(end)}`;
-              const x = xScale(start / 1000);
-              const intervalWidth = xScale(end / 1000) - x;
-              if (intervalWidth <= 0) return null;
-
-              return (
-                <g key={`${kind}-${start}-${end}`}>
-                  <rect
-                    role="img"
-                    aria-label={label}
-                    x={x}
-                    y={paused ? 0 : waveformHeight - 4}
-                    width={intervalWidth}
-                    height={paused ? waveformHeight : 4}
-                    fill={paused ? pauseFill : 'var(--mantine-color-gray-6)'}
-                    fillOpacity={paused ? pauseOpacity : 0.65}
-                    stroke={paused ? pauseInk : undefined}
-                    strokeWidth={paused ? 2 : undefined}
-                  >
-                    <title>{label}</title>
-                  </rect>
-                  {paused && intervalWidth >= 56 && (
-                    <text
-                      aria-hidden
-                      x={x + intervalWidth / 2}
-                      y={waveformHeight - 8}
-                      textAnchor="middle"
-                      fill={pauseInk}
-                      fontSize={12}
-                      fontWeight={600}
-                      pointerEvents="none"
-                    >
-                      Paused
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+          <Timer height={timerHeight} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime}>
+            {hasLoadableTask && duration > 0 && (
+              <ReplayIntervalMarks
+                intervals={replayIntervals}
+                xScale={xScale}
+                height={timerHeight}
+                audioHeight={analysisHasAudio ? waveformHeight : 0}
+                provenanceHeight={provenanceHeight}
+              />
+            )}
           </Timer>
         ) : null}
       </Stack>
