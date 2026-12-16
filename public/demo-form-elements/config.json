@@ -1037,29 +1037,14 @@
         }
       ]
     },
-    "Custom Response": {
+    "Validate and Score": {
       "type": "questionnaire",
       "response": [
         {
-          "id": "custom-response-title",
+          "id": "validate-score-title",
           "type": "textOnly",
-          "prompt": "# Custom Response\n\nThis page demonstrates a `custom` response implemented with React code from `src/public`. The widget below writes a structured JSON value into a single response id and contributes its own validation.",
+          "prompt": "# Validate and Score\n\nA built-in response can set `path` to a module in `src/public` that exports `validate`, `score`, or both. The input stays the same; the module decides whether the answer is valid and how much credit it earns. To build an input of your own, see the [Custom Form Elements demo](https://revisit.dev/study/demo-custom-form-elements/).",
           "restartEnumeration": true
-        },
-        {
-          "id": "custom-response-demo",
-          "type": "custom",
-          "prompt": "Pick a chart type and set your confidence.",
-          "secondaryText": "The answer is stored as an object with `chartType`, `confidence`, and `rationale`.",
-          "path": "demo-form-elements/assets/CustomResponseCard.tsx",
-          "parameters": {
-            "chartOptions": [
-              "Bar",
-              "Line",
-              "Scatter"
-            ],
-            "minimumConfidence": 70
-          }
         },
         {
           "id": "score-number-demo",
@@ -1789,7 +1774,7 @@
       "Next Button Alignment",
       "Text Validation",
       "Default Values",
-      "Custom Response",
+      "Validate and Score",
       "Randomizing Options",
       "Randomizing Questions",
       "Ranking Widgets",

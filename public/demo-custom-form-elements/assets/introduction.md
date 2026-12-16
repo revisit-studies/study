@@ -1,36 +1,26 @@
-This is an example study to show how to build your own form elements when reVISit's built-in responses don't fit a task.
+This example study shows how to build your own form elements when reVISit's built-in responses don't fit a task. It has five: shape buttons, a smiley rating slider, an HSL color picker, a clock dial, and a group of standard inputs bundled into one element.
 
-## Shape-sorter buttons (first trial)
+For non-standard UI elements that collect answers, **a custom form element is usually a better choice than building the input into a React or HTML stimulus**: reVISit checks, grades, saves, and replays its answer like any built-in response. See [when to use one](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/#when-to-use-a-custom-form-element) in the docs.
 
-The first trial shows an object, and you click the shape it matches: a triangle, a circle, or a square. The buttons are a custom form element, a React component that takes the place of a built-in response. A custom form element needs three things:
+## How it works
 
- 1. It lives in `src/public/`, so reVISit compiles it with the rest of the app. The response's `path` is relative to that folder: the file `src/public/demo-custom-form-elements/assets/ShapeButtons.tsx` is `demo-custom-form-elements/assets/ShapeButtons.tsx` in the config.
- 2. It is the file's default export, and the config uses it as a response with `"type": "custom"`.
- 3. It stores the answer with `field.setValue`, so reVISit saves, validates, and tracks it like any other answer.
+A custom form element is a React component that is the default export of a file under `src/public/`. The config uses it as a response with `"type": "custom"`, and its `path` is relative to `src/public/`: the file `src/public/demo-custom-form-elements/assets/ShapeButtons.tsx` is `demo-custom-form-elements/assets/ShapeButtons.tsx` in the config. It stores the answer with `field.setValue`. The [docs](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) cover the rest, including matching the built-in look and replays.
 
-The answer is the shape's name, so the correct answer in the config is just `"triangle"`.
+## Examples
 
-## Smiley rating slider (first trial)
+ * **Shape buttons and smiley slider (first trial):** the shape's name is the answer, so the correct answer is just `"triangle"`. The 1–5 rating has no correct answer. One trial can hold several responses, custom or built-in.
+ * **HSL color picker (second trial):** the answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`, graded by an exported `score` function for partial credit.
+ * **Clock dial (third trial):** an SVG dial that works with mouse, touch, and keyboard. The answer is a string such as `"4:30"`, so the correct answer is the same string.
+ * **Bundled inputs (last trial):** chart type buttons, a confidence number, and a rationale, built from standard inputs but written as one custom form element. Bundling them means the three are saved together as one answer, such as `{ "chartType": "Line", "confidence": 90, "rationale": "…" }`, and one exported `validate` function can check them together: you can only continue with a chart type and a confidence of at least 70. The chart types and the minimum come from the response's `parameters` in the config, so the same element can be reused with other settings. If you only need the same few questions in many places, with a separate answer each, a [base component](https://revisit.dev/docs/getting-started/how-does-it-work/#base-components-and-inheritance) is simpler and needs no code.
 
-Below the shapes, the same trial asks how fun the task was on a 5-point scale. The slider's thumb is a face that changes from super sad to very happy as you move it, something the built-in slider response can't do. The answer is the point's number, from 1 to 5. A trial can mix custom and built-in responses, or use several custom ones like this.
-
-## HSL color picker (second trial)
-
-This trial asks you to match a color with hue, saturation, and lightness sliders. The answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`. An exact match is unlikely, so the file also exports a `score` function: reVISit calls it with the picked color and the correct answer, and it returns a score between 0 and 1 based on how close the two colors are.
-
-To check an answer before the participant continues, a custom form element can also export a `validate` function. The [Form Elements demo](https://revisit.dev/study/demo-form-elements/) shows one.
-
-## Clock dial (last trial)
-
-The last trial shows a time on a digital clock, and you turn the hand of a dial to the same time, by dragging it or with the arrow keys. The dial is drawn as an SVG, so it can look like anything the task needs. Its answer is a string such as `"4:30"`, so the correct answer in the config is the same string and needs no `score` function. For keyboard and screen-reader users, the dial behaves as a slider.
-
-## Relevant files:
+## Relevant files
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-custom-form-elements/config.json)
  * [ShapeButtons.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ShapeButtons.tsx)
  * [SmileySlider.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/SmileySlider.tsx)
  * [HslColorPicker.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/HslColorPicker.tsx)
  * [ClockDial.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ClockDial.tsx)
+ * [CombinedInputs.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/CombinedInputs.tsx)
 
-## Relevant documentation:
- * [Custom Form Elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/): building, validating, and tracking custom responses
- * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/responses/answers-trainings/): the correct answers and custom scoring
+## Relevant documentation
+ * [Custom Form Elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/): building, validating, scoring, and replaying custom form elements
+ * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/responses/answers-trainings/): correct answers and custom scoring

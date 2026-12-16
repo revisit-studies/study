@@ -32,7 +32,7 @@ import { preloadStudyModules } from '../../../utils/studyModules';
 // Study code under src/public loads on demand; these tests read it synchronously.
 beforeAll(async () => {
   await preloadStudyModules([
-    'demo-form-elements/assets/CustomResponseCard.tsx',
+    'demo-custom-form-elements/assets/CombinedInputs.tsx',
     'test-response-functions/assets/ContainsChart.response.ts',
     'test-response-functions/assets/EmptyStringValidation.response.ts',
     'test-response-functions/assets/EvenNumber.response.ts',
@@ -250,7 +250,7 @@ describe('generateInitFields', () => {
         id: 'custom-default',
         prompt: 'Custom response',
         type: 'custom',
-        path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+        path: 'demo-custom-form-elements/assets/CombinedInputs.tsx',
         default: {
           chartType: 'Line',
           confidence: 75,
@@ -296,7 +296,7 @@ describe('generateInitFields', () => {
         id: 'stored-false',
         prompt: 'Custom response',
         type: 'custom',
-        path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+        path: 'demo-custom-form-elements/assets/CombinedInputs.tsx',
         default: true,
       },
     ];

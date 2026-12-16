@@ -15,7 +15,7 @@ import { preloadStudyModules } from '../studyModules';
 // Study code under src/public loads on demand; these tests read it synchronously.
 beforeAll(async () => {
   await preloadStudyModules([
-    'demo-form-elements/assets/CustomResponseCard.tsx',
+    'demo-custom-form-elements/assets/CombinedInputs.tsx',
     'test-response-functions/assets/CustomPartialScore.tsx',
     'test-response-functions/assets/EmptyStringValidation.response.ts',
     'test-response-functions/assets/GameScore.ts',
@@ -62,7 +62,7 @@ describe('correctAnswer utilities', () => {
 
   test('custom responses without a scorer use ordinary equality', () => {
     const response: Response = {
-      id: 'custom-card', type: 'custom', prompt: 'Card', path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+      id: 'custom-card', type: 'custom', prompt: 'Card', path: 'demo-custom-form-elements/assets/CombinedInputs.tsx',
     };
     const answer = { chartType: 'bar', confidence: 80 };
     expect(scoreResponseAnswer(answer, { id: response.id, answer }, response, { [response.id]: answer })).toBe(1);

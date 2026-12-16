@@ -27,7 +27,7 @@ async function setSlider(page: Page, label: string, steps: number) {
   }
 }
 
-test('custom form elements store shape, rating, color and time answers', async ({ page }) => {
+test('custom form elements store shape, rating, color, time and combined answers', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'Custom Form Elements');
@@ -70,6 +70,18 @@ test('custom form elements store shape, rating, color and time answers', async (
   }
   await expect(dial).toHaveAttribute('aria-valuetext', '4:30');
 
+  // Three inputs, one answer: validate checks them together when the participant tries to continue.
+  await advanceStudyStep(page);
+  const combined = page.locator('[data-question-id="chart-choice"]');
+  await expect(combined.getByText('Pick a chart type, then rate your confidence.')).toBeVisible();
+  await combined.getByRole('button', { name: 'Line', exact: true }).click();
+  await combined.getByLabel('Confidence').fill('50');
+  await nextClick(page);
+  await expect(combined.getByText('Set confidence to at least 70 to continue.')).toBeVisible();
+  await combined.getByLabel('Confidence').fill('90');
+  await combined.getByLabel('Rationale').fill('Temperature changes over time');
+  await expect(combined.getByText('{"chartType":"Line","confidence":90,"rationale":"Temperature changes over time"}')).toBeVisible();
+
   await nextClick(page);
   await waitForStudyEndMessage(page);
   await checkSavedAnswers(page, STUDY_ID);
@@ -78,4 +90,6 @@ test('custom form elements store shape, rating, color and time answers', async (
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_2'))?.answer)
     .toEqual({ color: { h: 28, s: 85, l: 55 } });
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_3'))?.answer).toEqual({ time: '4:30' });
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'bundled-inputs_4'))?.answer)
+    .toEqual({ 'chart-choice': { chartType: 'Line', confidence: 90, rationale: 'Temperature changes over time' } });
 });

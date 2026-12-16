@@ -1369,7 +1369,7 @@ describe('BaseComponent Macro Expansion', () => {
             id: 'guess',
             type: 'custom',
             prompt: 'Guess',
-            path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+            path: 'demo-custom-form-elements/assets/CombinedInputs.tsx',
             default: { chartType: 'Bar', confidence: 80 },
           }],
         },

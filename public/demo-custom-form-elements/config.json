@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-12-16",
-    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, a smiley-face rating slider, an HSL color picker whose answer is scored by how close it is to the target color, and a clock dial for setting a time. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
+    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, a smiley-face rating slider, an HSL color picker whose answer is scored by how close it is to the target color, a clock dial for setting a time, and several standard inputs bundled into one element with its own validation. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",
@@ -32,7 +32,7 @@
     },
     "shape-pizza": {
       "type": "image",
-      "description": "Match a slice of pizza to the triangle.",
+      "description": "Match a slice of pizza to a shape.",
       "instruction": "**Which shape does this object have?**",
       "instructionLocation": "aboveStimulus",
       "path": "demo-custom-form-elements/assets/pizza.svg",
@@ -115,6 +115,29 @@
           "answer": "4:30"
         }
       ]
+    },
+    "bundled-inputs": {
+      "type": "questionnaire",
+      "description": "Three standard inputs bundled into one custom form element, saved as one answer and checked by one validate function.",
+      "instruction": "**Which chart type would you use to show how a city's temperature changes over a year?**",
+      "instructionLocation": "aboveStimulus",
+      "response": [
+        {
+          "id": "chart-choice",
+          "type": "custom",
+          "prompt": "Pick a chart type, then rate your confidence.",
+          "secondaryText": "The chart type, confidence, and rationale are one form element and are saved as one answer. You can only continue with a chart type and a confidence of at least 70.",
+          "path": "demo-custom-form-elements/assets/CombinedInputs.tsx",
+          "parameters": {
+            "chartOptions": [
+              "Bar",
+              "Line",
+              "Scatter"
+            ],
+            "minimumConfidence": 70
+          }
+        }
+      ]
     }
   },
   "sequence": {
@@ -123,7 +146,8 @@
       "introduction",
       "shape-pizza",
       "color-match",
-      "time-match"
+      "time-match",
+      "bundled-inputs"
     ]
   }
 }
