@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import {
-  Group, Input, Text, UnstyledButton,
+  Group, Input, UnstyledButton,
 } from '@mantine/core';
 import { InputLabel } from '../../../components/response/InputLabel';
 import { CustomResponseParams } from '../../../store/types';
@@ -37,6 +37,7 @@ export default function ShapeButtons({
           return (
             <UnstyledButton
               key={shapeValue}
+              // The shapes have no visible text, so the label names them for screen readers.
               aria-label={label}
               aria-pressed={selected}
               disabled={disabled}
@@ -51,11 +52,9 @@ export default function ShapeButtons({
                 // Replays render responses disabled; keep them at full strength so the
                 // recorded choice stays easy to see.
                 opacity: disabled && !isAnalysis ? 0.5 : 1,
-                textAlign: 'center',
               }}
             >
-              <svg width={80} height={80} viewBox="0 0 80 80" aria-hidden fill={color}>{shape}</svg>
-              <Text size="sm" fw={selected ? 600 : 400}>{label}</Text>
+              <svg width={80} height={80} viewBox="0 0 80 80" aria-hidden fill={color} style={{ display: 'block' }}>{shape}</svg>
             </UnstyledButton>
           );
         })}
