@@ -27,7 +27,7 @@ async function setSlider(page: Page, label: string, steps: number) {
   }
 }
 
-test('custom form elements store shape and color answers', async ({ page }) => {
+test('custom form elements store shape, color and time answers', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'Custom Form Elements');
@@ -55,6 +55,21 @@ test('custom form elements store shape and color answers', async ({ page }) => {
   await setSlider(page, 'Lightness', 5);
   await expect(swatchLabel).toHaveText('#ee862b');
 
+  await advanceStudyStep(page);
+  await expect(page.getByText('Set the dial to this time.')).toBeVisible();
+  const dial = page.locator('[data-question-id="time"]').getByRole('slider', { name: 'Time' });
+  await expect(dial).toHaveAttribute('aria-valuetext', 'No time yet');
+  // Click straight right of the center for 3:00, then step on to 4:30 with the keyboard.
+  const box = await dial.boundingBox();
+  if (!box) throw new Error('The clock dial has no bounding box');
+  await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
+  await expect(dial).toHaveAttribute('aria-valuetext', '3:00');
+  await dial.focus();
+  for (let step = 0; step < 6; step += 1) {
+    await dial.press('ArrowRight');
+  }
+  await expect(dial).toHaveAttribute('aria-valuetext', '4:30');
+
   await nextClick(page);
   await waitForStudyEndMessage(page);
   await checkSavedAnswers(page, STUDY_ID);
@@ -63,4 +78,5 @@ test('custom form elements store shape and color answers', async ({ page }) => {
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'shape-gift_3'))?.answer).toEqual({ shape: 'square' });
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_4'))?.answer)
     .toEqual({ color: { h: 28, s: 85, l: 55 } });
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_5'))?.answer).toEqual({ time: '4:30' });
 });

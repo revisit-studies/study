@@ -10,16 +10,21 @@ Each trial shows an object, and you click the shape it matches: a triangle, a ci
 
 The answer is the shape's name, so each trial's correct answer in the config is just `"triangle"`, `"circle"`, or `"square"`.
 
-## HSL color picker (last trial)
+## HSL color picker (fourth trial)
 
-The last trial asks you to match a color with hue, saturation, and lightness sliders. The answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`. An exact match is unlikely, so the file also exports a `score` function: reVISit calls it with the picked color and the correct answer, and it returns a score between 0 and 1 based on how close the two colors are.
+This trial asks you to match a color with hue, saturation, and lightness sliders. The answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`. An exact match is unlikely, so the file also exports a `score` function: reVISit calls it with the picked color and the correct answer, and it returns a score between 0 and 1 based on how close the two colors are.
 
 To check an answer before the participant continues, a custom form element can also export a `validate` function. The [Form Elements demo](https://revisit.dev/study/demo-form-elements/) shows one.
+
+## Clock dial (last trial)
+
+The last trial shows a time on a digital clock, and you turn the hand of a dial to the same time, by dragging it or with the arrow keys. The dial is drawn as an SVG, so it can look like anything the task needs. Its answer is a string such as `"4:30"`, so the correct answer in the config is the same string and needs no `score` function. For keyboard and screen-reader users, the dial behaves as a slider.
 
 ## Relevant files:
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-custom-form-elements/config.json)
  * [ShapeButtons.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ShapeButtons.tsx)
  * [HslColorPicker.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/HslColorPicker.tsx)
+ * [ClockDial.tsx](https://github.com/revisit-studies/study/blob/main/src/public/demo-custom-form-elements/assets/ClockDial.tsx)
 
 ## Relevant documentation:
  * [Custom Form Elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/): building, validating, and tracking custom responses

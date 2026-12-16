@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-12-16",
-    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. One is a set of shape-sorter buttons for matching an object to its shape, the other an HSL color picker whose answer is scored by how close it is to the target color. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
+    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, an HSL color picker whose answer is scored by how close it is to the target color, and a clock dial for setting a time. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",
@@ -110,6 +110,31 @@
           }
         }
       ]
+    },
+    "time-match": {
+      "type": "image",
+      "description": "Set a clock dial to the time on a digital clock.",
+      "instruction": "**Set the dial to this time.**",
+      "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/target-time.svg",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "time",
+          "prompt": "Drag the hand to the time, or use the arrow keys.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/ClockDial.tsx"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "time",
+          "answer": "4:30"
+        }
+      ]
     }
   },
   "sequence": {
@@ -119,7 +144,8 @@
       "shape-pizza",
       "shape-clock",
       "shape-gift",
-      "color-match"
+      "color-match",
+      "time-match"
     ]
   }
 }
