@@ -49,5 +49,5 @@ test('Development Mode keeps a reloaded webcam task browsable and warns that it 
   await page.reload();
   await expect(task).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Recording required' })).toHaveCount(0);
-  await expect(page.getByRole('banner').getByText('Warning: Not Recording', { exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Webcam not recording. Show recording controls' })).toBeVisible();
 });

@@ -124,7 +124,7 @@ test('requires a fresh push-to-talk hold after pausing during a hold', async ({ 
   });
   const microphoneEnabled = () => page.evaluate(() => (window as CaptureWindow).testMicTrack?.enabled);
   const panel = await openRecordingControls(page);
-  const holdMic = page.getByRole('button', { name: 'Click and hold to unmute microphone' });
+  const holdMic = page.getByRole('button', { name: 'Hold to talk' });
   await expect.poll(microphoneEnabled).toBe(false);
   await holdMic.hover();
   await page.mouse.down();
@@ -461,7 +461,7 @@ test('records intentional edits and opens a saved question after reload without 
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
-  const recordingWarning = page.getByRole('banner').getByText('Warning: Not Recording', { exact: true });
+  const recordingWarning = page.getByRole('banner').getByRole('button', { name: /not recording\. Show recording controls$/ });
   await expect(recordingWarning).toHaveCount(0);
   const task = page.getByText('recorded_task', { exact: true });
   await expect(task).toBeVisible();

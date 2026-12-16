@@ -12,6 +12,7 @@ import {
   Transition,
 } from '@mantine/core';
 import {
+  IconAlertTriangle,
   IconChevronDown,
   IconChevronUp,
   IconGripHorizontal,
@@ -31,6 +32,9 @@ import {
 import { useRecordingContext } from '../../store/hooks/useRecording';
 import { RecordingAudioWaveform } from './RecordingAudioWaveform';
 import { useDraggablePosition, VIEWPORT_MARGIN } from './useDraggablePosition';
+import type {
+  MediumState, MediumStatus, RecordingMedium, RecordingState, RecordingTone,
+} from './recordingState';
 import classes from './RecordingControls.module.css';
 
 export const PANEL_WIDTH = 280;
@@ -39,6 +43,35 @@ const ICON_STYLE = { width: 16, height: 16 };
 /** Matches the delay before the muted-microphone reminder. */
 export const PAUSED_REMINDER_DELAY_MS = 5000;
 export const PAUSED_REMINDER = 'Recording is paused. Click here, then Resume all recordings to continue.';
+
+const MEDIUM_LABELS: Record<RecordingMedium, string> = { screen: 'Screen', webcam: 'Webcam', microphone: 'Microphone' };
+const MEDIUM_ICONS: Record<RecordingMedium, { on: typeof IconScreenShare; off: typeof IconScreenShare; testId: string }> = {
+  screen: { on: IconScreenShare, off: IconScreenShareOff, testId: 'recording-icon-screen' },
+  webcam: { on: IconVideo, off: IconVideoOff, testId: 'recording-icon-webcam' },
+  microphone: { on: IconMicrophone, off: IconMicrophoneOff, testId: 'recording-icon-audio' },
+};
+const PREVIEW_OFF_LABELS: Partial<Record<RecordingMedium, string>> = { screen: 'Screen not shared', webcam: 'Webcam off' };
+const TONE_BUTTON: Record<RecordingTone, { color: string; variant: string; className?: string }> = {
+  recording: { color: 'red', variant: 'light' },
+  paused: { color: 'gray', variant: 'light', className: classes.pausedPulse },
+  warning: { color: 'orange', variant: 'light', className: classes.warning },
+  error: { color: 'red.9', variant: 'filled', className: classes.errorPulse },
+  waiting: { color: 'gray', variant: 'light' },
+  idle: { color: 'gray', variant: 'light' },
+};
+const TONE_TITLE_COLORS: Record<RecordingTone, string> = {
+  recording: 'red', paused: 'dimmed', warning: 'orange.8', error: 'red.9', waiting: 'dimmed', idle: 'dimmed',
+};
+const STATUS_TEXT: Record<MediumStatus, { text: string; color: string }> = {
+  recording: { text: 'Recording', color: 'red' },
+  paused: { text: 'Paused', color: 'dimmed' },
+  muted: { text: 'Muted', color: 'dimmed' },
+  missing: { text: 'Not recording', color: 'orange.8' },
+  waiting: { text: 'Waiting', color: 'dimmed' },
+  error: { text: 'Error', color: 'red.9' },
+  off: { text: 'Not recording', color: 'dimmed' },
+};
+const ACTIVE_STATUSES: MediumStatus[] = ['recording', 'paused', 'muted'];
 
 /** Describes what is being recorded, for the header tooltip and screen readers. */
 export function getRecordingLabel({
@@ -58,6 +91,16 @@ export function getRecordingLabel({
   if (parts.length === 0) return '';
   const list = parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
   return `Recording ${list}`;
+}
+
+function MediumIcon({ state, tone }: { state: MediumState; tone: RecordingTone }) {
+  const { on, off, testId } = MEDIUM_ICONS[state.medium];
+  const Icon = state.status === 'recording' ? on : off;
+  // Inside a warning, media that do record stay red; media this page does not record stay gray.
+  let color: string | undefined;
+  if (tone === 'warning' && ACTIVE_STATUSES.includes(state.status)) color = 'var(--mantine-color-red-6)';
+  else if ((tone === 'warning' || tone === 'recording') && state.status === 'off') color = 'var(--mantine-color-dimmed)';
+  return <Icon style={{ ...ICON_STYLE, color }} aria-hidden data-testid={testId} />;
 }
 
 function StatusRow({
@@ -108,15 +151,11 @@ function LivePreview({
 }
 
 /**
- * Header indicator showing an icon for each active recording, which opens a draggable floating panel
- * with a webcam self-view, the status of each recording, and the pause control.
+ * Header button showing the state of each recording medium, which opens a draggable floating panel
+ * with previews, the status of each medium, ways to fix missing recordings, and the pause control.
  */
-export function RecordingControls() {
+export function RecordingControls({ state }: { state: RecordingState }) {
   const {
-    isScreenRecording,
-    isWebcamRecording,
-    isAudioRecording,
-    isMuted,
     clickToRecord,
     isRecordingPaused,
     setIsRecordingPaused,
@@ -125,6 +164,10 @@ export function RecordingControls() {
     isWebcamCapturing,
     screenMediaStream,
     isScreenCapturing,
+    studyHasScreenRecording,
+    startScreenCapture,
+    startWebcamCapture,
+    retryAudioRecording,
   } = useRecordingContext();
 
   const [opened, setOpened] = useState(false);
@@ -153,14 +196,17 @@ export function RecordingControls() {
     return () => observer.disconnect();
   }, [clamp, panel, setPosition]);
 
-  const hasActiveRecording = isScreenRecording || isWebcamRecording || isAudioRecording;
-  const isAudioActivelyRecording = isAudioRecording && !isMuted && !isRecordingPaused;
-  const label = getRecordingLabel({
-    isScreenRecording, isWebcamRecording, isAudioActivelyRecording, isRecordingPaused,
-  });
-  const activeColor = isRecordingPaused ? 'gray' : 'red';
-  const ScreenIcon = isRecordingPaused ? IconScreenShareOff : IconScreenShare;
-  const WebcamIcon = isRecordingPaused ? IconVideoOff : IconVideo;
+  const { tone, media } = state;
+  const statusOf = (medium: RecordingMedium) => media.find((entry) => entry.medium === medium)?.status;
+  const isActive = (medium: RecordingMedium) => ACTIVE_STATUSES.includes(statusOf(medium) as MediumStatus);
+  const hasActiveRecording = media.some((entry) => ACTIVE_STATUSES.includes(entry.status));
+  const label = (tone === 'recording' || tone === 'paused') ? getRecordingLabel({
+    isScreenRecording: isActive('screen'),
+    isWebcamRecording: isActive('webcam'),
+    isAudioActivelyRecording: statusOf('microphone') === 'recording',
+    isRecordingPaused: tone === 'paused',
+  }) || state.title : state.title;
+  const toneButton = TONE_BUTTON[tone];
   const [showPausedReminder, setShowPausedReminder] = useState(false);
 
   useEffect(() => {
@@ -184,21 +230,26 @@ export function RecordingControls() {
     setOpened(!opened);
   }, [clamp, opened, position, setPosition]);
 
-  if (!hasActiveRecording) {
-    return null;
-  }
-
-  let audioStatus: ReactNode;
-  if (isRecordingPaused) {
-    audioStatus = <Text size="xs" c="dimmed">Paused</Text>;
-  } else if (isMuted) {
-    audioStatus = <Text size="xs" c="dimmed">{clickToRecord ? 'Hold mic button to talk' : 'Muted'}</Text>;
-  } else {
-    audioStatus = <Text size="xs" c="red">Recording</Text>;
-  }
-  const recordingStatus = (
-    <Text size="xs" c={isRecordingPaused ? 'dimmed' : 'red'}>{isRecordingPaused ? 'Paused' : 'Recording'}</Text>
-  );
+  // Capture restarts every medium the study records, so a screen study always restarts through the screen share.
+  const restartCapture = studyHasScreenRecording ? startScreenCapture : startWebcamCapture;
+  const preview = (medium: 'screen' | 'webcam') => {
+    const status = statusOf(medium);
+    if (status === 'missing' || status === 'error') {
+      const OffIcon = MEDIUM_ICONS[medium].off;
+      return (
+        <Box className={status === 'error' ? `${classes.previewOff} ${classes.previewError}` : classes.previewOff}>
+          <OffIcon style={ICON_STYLE} aria-hidden />
+          <Text size="xs">{PREVIEW_OFF_LABELS[medium]}</Text>
+        </Box>
+      );
+    }
+    if (!isActive(medium)) return null;
+    return medium === 'webcam' ? (
+      <LivePreview streamRef={webcamMediaStream} active={isWebcamCapturing} paused={isRecordingPaused} label="Webcam preview" className={classes.webcamPreview} />
+    ) : (
+      <LivePreview streamRef={screenMediaStream} active={isScreenCapturing} paused={isRecordingPaused} label="Screen preview" className={classes.screenPreview} />
+    );
+  };
 
   return (
     <>
@@ -212,9 +263,9 @@ export function RecordingControls() {
       >
         <Button
           ref={anchorRef}
-          className={isRecordingPaused ? classes.pausedPulse : undefined}
-          variant="light"
-          color={activeColor}
+          className={toneButton.className}
+          variant={toneButton.variant}
+          color={toneButton.color}
           size="compact-sm"
           px={8}
           onClick={togglePanel}
@@ -224,13 +275,14 @@ export function RecordingControls() {
           rightSection={opened ? <IconChevronUp style={ICON_STYLE} /> : <IconChevronDown style={ICON_STYLE} />}
         >
           <Group gap={4} wrap="nowrap">
-            {isRecordingPaused ? <IconPlayerPauseFilled style={ICON_STYLE} /> : <IconPointFilled style={ICON_STYLE} />}
-            {isScreenRecording && <ScreenIcon style={ICON_STYLE} aria-hidden data-testid="recording-icon-screen" />}
-            {isWebcamRecording && <WebcamIcon style={ICON_STYLE} aria-hidden data-testid="recording-icon-webcam" />}
-            {isAudioRecording && (isAudioActivelyRecording
-              ? <IconMicrophone style={ICON_STYLE} data-testid="recording-icon-audio" />
-              : <IconMicrophoneOff style={ICON_STYLE} data-testid="recording-icon-audio" />)}
-            {isAudioActivelyRecording && <RecordingAudioWaveform width={32} height={16} />}
+            {tone === 'recording' && <IconPointFilled style={ICON_STYLE} />}
+            {tone === 'paused' && <IconPlayerPauseFilled style={ICON_STYLE} />}
+            {tone === 'warning' && <IconAlertTriangle style={ICON_STYLE} />}
+            {media.map((entry) => (
+              <MediumIcon key={entry.medium} state={entry} tone={tone} />
+            ))}
+            {statusOf('microphone') === 'recording' && <RecordingAudioWaveform width={32} height={16} />}
+            {state.pillText && <Text span inherit fw={600}>{state.pillText}</Text>}
           </Group>
         </Button>
       </Tooltip>
@@ -268,48 +320,39 @@ export function RecordingControls() {
               >
                 <Group gap={6} wrap="nowrap">
                   <IconGripHorizontal style={ICON_STYLE} color="var(--mantine-color-dimmed)" />
-                  <Text size="sm" fw={600} c={isRecordingPaused ? 'dimmed' : 'red'}>
-                    {isRecordingPaused ? 'Recording paused' : 'Recording'}
+                  <Text size="sm" fw={600} c={TONE_TITLE_COLORS[tone]}>
+                    {tone === 'warning' && <IconAlertTriangle style={{ ...ICON_STYLE, verticalAlign: 'text-bottom', marginRight: 4 }} />}
+                    {state.title}
                   </Text>
                 </Group>
                 <CloseButton size="sm" aria-label="Hide recording controls" onClick={() => setOpened(false)} />
               </Group>
               <Divider />
               <Stack p="sm" gap={6} className={classes.panelContent}>
-                {isWebcamRecording && (
-                  <LivePreview
-                    streamRef={webcamMediaStream}
-                    active={isWebcamCapturing}
-                    paused={isRecordingPaused}
-                    label="Webcam preview"
-                    className={classes.webcamPreview}
-                  />
-                )}
-                {isScreenRecording && (
-                  <LivePreview
-                    streamRef={screenMediaStream}
-                    active={isScreenCapturing}
-                    paused={isRecordingPaused}
-                    label="Screen preview"
-                    className={classes.screenPreview}
-                  />
-                )}
-                {isScreenRecording && (
-                  <StatusRow icon={<ScreenIcon style={ICON_STYLE} aria-hidden />} label="Screen">{recordingStatus}</StatusRow>
-                )}
-                {isWebcamRecording && (
-                  <StatusRow icon={<WebcamIcon style={ICON_STYLE} aria-hidden />} label="Webcam">{recordingStatus}</StatusRow>
-                )}
-                {isAudioRecording && (
-                  <StatusRow
-                    icon={isAudioActivelyRecording ? <IconMicrophone style={ICON_STYLE} /> : <IconMicrophoneOff style={ICON_STYLE} />}
-                    label="Microphone"
-                  >
-                    {audioStatus}
-                  </StatusRow>
-                )}
+                {preview('webcam')}
+                {preview('screen')}
+                {media.map((entry) => {
+                  const Icon = MEDIUM_ICONS[entry.medium][entry.status === 'recording' ? 'on' : 'off'];
+                  const status = entry.status === 'muted' && clickToRecord ? { text: 'Hold to talk', color: 'dimmed' } : STATUS_TEXT[entry.status];
+                  return (
+                    <Box key={entry.medium}>
+                      <StatusRow icon={<Icon style={ICON_STYLE} aria-hidden />} label={MEDIUM_LABELS[entry.medium]}>
+                        <Group gap={6} wrap="nowrap">
+                          <Text size="xs" c={status.color} fw={entry.status === 'missing' || entry.status === 'error' ? 600 : undefined}>{status.text}</Text>
+                          {entry.action && (
+                            <Button size="compact-xs" onClick={entry.action === 'retry' ? retryAudioRecording : restartCapture}>
+                              {entry.action === 'retry' ? 'Try again' : entry.medium === 'screen' ? 'Share screen' : 'Turn on'}
+                            </Button>
+                          )}
+                        </Group>
+                      </StatusRow>
+                      {entry.error && <Text size="xs" c="red.9" pl={22}>{entry.error}</Text>}
+                    </Box>
+                  );
+                })}
+                {state.help && <Text size="xs" className={classes.help}>{state.help}</Text>}
               </Stack>
-              {allowPauseRecording && (
+              {allowPauseRecording && hasActiveRecording && (
                 <Box p="sm" pt={4} className={classes.panelFooter}>
                   <Button
                     fullWidth

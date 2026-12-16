@@ -44,7 +44,8 @@ test('blocks an audio task until the participant allows the microphone', async (
   const prolificId = main.getByPlaceholder('Prolific ID');
   await expect(recovery.getByText('Your microphone is needed to continue this task.')).toBeVisible();
   await expect(recovery.getByRole('alert')).toHaveText(blockedMessage);
-  await expect(header.getByText('Recording error')).toBeVisible();
+  const errorControls = header.getByRole('button', { name: 'Recording error. Show recording controls' });
+  await expect(errorControls).toBeVisible();
   await expect(prolificId).toBeHidden();
 
   await recovery.getByRole('button', { name: 'Try again' }).click();
@@ -55,7 +56,7 @@ test('blocks an audio task until the participant allows the microphone', async (
   await recovery.getByRole('button', { name: 'Try again' }).click();
   await expect(prolificId).toBeVisible();
   await expect(header.getByRole('button', { name: 'Recording audio. Show recording controls' })).toBeVisible();
-  await expect(header.getByText('Recording error')).toHaveCount(0);
+  await expect(errorControls).toHaveCount(0);
 });
 
 test('keeps Next disabled until audio recording starts', async ({ page }) => {
@@ -65,7 +66,7 @@ test('keeps Next disabled until audio recording starts', async ({ page }) => {
   const main = page.getByRole('main');
   const header = page.getByRole('banner');
   await main.getByPlaceholder('Prolific ID').fill('participant-1');
-  await expect(header.getByRole('img', { name: 'Waiting for microphone permission' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Waiting for microphone. Show recording controls' })).toBeVisible();
   await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 
   await page.evaluate(() => (window as MicrophoneWindow).grantMicrophone?.());
@@ -137,7 +138,7 @@ for (const width of [320, 375, 768, 1400]) {
     await page.goto('/test-audio');
 
     const header = page.getByRole('banner');
-    const badge = header.getByText('Recording error');
+    const badge = header.getByRole('button', { name: 'Recording error. Show recording controls' });
     await expect(header.getByRole('button', { name: 'Study actions' })).toBeInViewport({ ratio: 1 });
     await expect(badge).toBeVisible();
     // The label must keep its full width, not shrink into an empty badge.
