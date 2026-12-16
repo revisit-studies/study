@@ -24,11 +24,18 @@
     "autoDownloadStudy": false,
     "withSidebar": false
   },
-  "baseComponents": {
-    "shape-match": {
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-custom-form-elements/assets/introduction.md",
+      "response": []
+    },
+    "shape-pizza": {
       "type": "image",
+      "description": "Match a slice of pizza to the triangle.",
       "instruction": "**Which shape does this object have?**",
       "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/pizza.svg",
       "style": {
         "width": "240px"
       },
@@ -40,45 +47,11 @@
           "type": "custom",
           "path": "demo-custom-form-elements/assets/ShapeButtons.tsx"
         }
-      ]
-    }
-  },
-  "components": {
-    "introduction": {
-      "type": "markdown",
-      "path": "demo-custom-form-elements/assets/introduction.md",
-      "response": []
-    },
-    "shape-pizza": {
-      "baseComponent": "shape-match",
-      "description": "Match a slice of pizza to the triangle.",
-      "path": "demo-custom-form-elements/assets/pizza.svg",
+      ],
       "correctAnswer": [
         {
           "id": "shape",
           "answer": "triangle"
-        }
-      ]
-    },
-    "shape-clock": {
-      "baseComponent": "shape-match",
-      "description": "Match a clock to the circle.",
-      "path": "demo-custom-form-elements/assets/clock.svg",
-      "correctAnswer": [
-        {
-          "id": "shape",
-          "answer": "circle"
-        }
-      ]
-    },
-    "shape-gift": {
-      "baseComponent": "shape-match",
-      "description": "Match a gift box to the square.",
-      "path": "demo-custom-form-elements/assets/gift.svg",
-      "correctAnswer": [
-        {
-          "id": "shape",
-          "answer": "square"
         }
       ]
     },
@@ -142,8 +115,6 @@
     "components": [
       "introduction",
       "shape-pizza",
-      "shape-clock",
-      "shape-gift",
       "color-match",
       "time-match"
     ]

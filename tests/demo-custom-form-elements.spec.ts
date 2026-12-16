@@ -33,17 +33,10 @@ test('custom form elements store shape, color and time answers', async ({ page }
   await openStudyFromLanding(page, 'Snippets', 'Custom Form Elements');
   await expect(page.getByText(/build your own form elements/i)).toBeVisible();
 
-  const trials = [
-    { image: 'pizza', shape: 'Triangle' },
-    { image: 'clock', shape: 'Circle' },
-    { image: 'gift', shape: 'Square' },
-  ];
-  for (const { image, shape } of trials) {
-    await advanceStudyStep(page);
-    await expect(page.getByText('Which shape does this object have?')).toBeVisible();
-    await expect(page.locator(`img[src$="${image}.svg"]`)).toBeVisible();
-    await pickShape(page, shape);
-  }
+  await advanceStudyStep(page);
+  await expect(page.getByText('Which shape does this object have?')).toBeVisible();
+  await expect(page.locator('img[src$="pizza.svg"]')).toBeVisible();
+  await pickShape(page, 'Triangle');
 
   await advanceStudyStep(page);
   await expect(page.getByText('Match this color as closely as you can.')).toBeVisible();
@@ -75,8 +68,7 @@ test('custom form elements store shape, color and time answers', async ({ page }
   await checkSavedAnswers(page, STUDY_ID);
 
   await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'shape-pizza_1'))?.answer).toEqual({ shape: 'triangle' });
-  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'shape-gift_3'))?.answer).toEqual({ shape: 'square' });
-  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_4'))?.answer)
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'color-match_2'))?.answer)
     .toEqual({ color: { h: 28, s: 85, l: 55 } });
-  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_5'))?.answer).toEqual({ time: '4:30' });
+  await expect.poll(async () => (await readParticipantRecording(page, STUDY_ID, 'time-match_3'))?.answer).toEqual({ time: '4:30' });
 });

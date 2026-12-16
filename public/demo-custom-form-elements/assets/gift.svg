@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="A wrapped gift box">
-  <rect x="40" y="60" width="160" height="160" rx="6" fill="#2f9e44"/>
-  <rect x="108" y="60" width="24" height="160" fill="#ffd43b"/>
-  <rect x="40" y="128" width="160" height="24" fill="#ffd43b"/>
-  <ellipse cx="96" cy="48" rx="26" ry="14" fill="none" stroke="#ffd43b" stroke-width="10"/>
-  <ellipse cx="144" cy="48" rx="26" ry="14" fill="none" stroke="#ffd43b" stroke-width="10"/>
-</svg>
