@@ -639,6 +639,16 @@ describe.each([
     expect(readSpy).not.toHaveBeenCalled();
   });
 
+  test.each([true, false])('admission modes follow data collection changed after startup read settings (enabled: %s)', async (enabled) => {
+    await storageEngine.setMode(studyId, 'dataCollectionEnabled', !enabled);
+    const modesDocument = await storageEngine.getModes(studyId);
+    await storageEngine.setMode(studyId, 'dataCollectionEnabled', enabled);
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
+    // A participant is reserved a place exactly when their answers will be saved.
+    expect(!!(await storageEngine.getSequenceAssignment(studyId, 'joining'))).toBe(enabled);
+    expect(storageEngine.getAdmissionModes('joining')?.dataCollectionEnabled).toBe(enabled);
+  });
+
   test('a new participant waits for a loading sequence array before taking the study-wide lock', async () => {
     let resolveSequences!: (sequences: Sequence[]) => void;
     const loading = new Promise<Sequence[]>((resolve) => { resolveSequences = resolve; });

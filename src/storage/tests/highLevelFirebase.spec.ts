@@ -2333,6 +2333,16 @@ describe.each([
     await review(storageEngine).setMode(studyId, 'dataCollectionEnabled', true);
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining', { modesDocument, sequenceArray });
     expect(await storageEngine.getSequenceAssignment(studyId, 'joining')).toBeTruthy();
+    // The participant store follows admission, so the reserved participant's answers are saved.
+    expect(storageEngine.getAdmissionModes('joining')?.dataCollectionEnabled).toBe(true);
+  });
+
+  test('a resumed session reports no admission modes', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'resuming');
+    expect(storageEngine.getAdmissionModes('resuming')?.dataCollectionEnabled).toBe(true);
+    expect(storageEngine.getAdmissionModes('someone-else')).toBeUndefined();
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'resuming');
+    expect(storageEngine.getAdmissionModes('resuming')).toBeUndefined();
   });
 
   test('a stage set after startup read settings is not overwritten by admission', async () => {

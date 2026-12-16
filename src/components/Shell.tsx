@@ -671,8 +671,13 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
         if (!isCurrentStartup()) return;
         const participantJoinedMs = markLoadPhase('participant-joined');
         const newParticipant = storageEngine.isNewlyCreatedParticipant(participantSession.participantId);
+        // A Study Designer can change the modes between the read above and
+        // admission. Follow admission, so a participant who was reserved a place
+        // has their answers saved, and one who was not is never saved.
+        const participantModes = storageEngine.getAdmissionModes(participantSession.participantId) ?? resolvedModes;
+        modes = participantModes;
 
-        if (!participantSession.finalized && studyCondition.length > 0 && resolvedModes.developmentModeEnabled) {
+        if (!participantSession.finalized && studyCondition.length > 0 && participantModes.developmentModeEnabled) {
           const updatedSearchParams = {
             ...participantSession.searchParams,
             condition: studyCondition.join(','),
@@ -698,7 +703,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           urlCondition: studyCondition,
           participantConditions: participantSession.conditions,
           participantSearchParamCondition: participantSession.searchParams?.condition,
-          allowUrlOverride: resolvedModes.developmentModeEnabled,
+          allowUrlOverride: participantModes.developmentModeEnabled,
         });
         const filteredParticipantSequence = filterSequenceByCondition(participantSession.sequence, resolvedCondition);
         // Keep or start the preview only when this participant's session starts on its step.
@@ -740,7 +745,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           filteredParticipantSequence,
           participantSession.metadata,
           projectedAnswers,
-          resolvedModes,
+          participantModes,
           participantSession.participantId,
           !!participantSession.finalized,
           false,
@@ -761,7 +766,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           setStartupPhase('ready');
           const readyMs = markLoadPhase('ready');
 
-          if (participantCompleted || !resolvedModes.dataCollectionEnabled || searchParams.has('participantId')) {
+          if (participantCompleted || !participantModes.dataCollectionEnabled || searchParams.has('participantId')) {
             return;
           }
           const loadTiming = {
@@ -809,7 +814,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           });
         };
 
-        if (!resolvedModes.dataCollectionEnabled) {
+        if (!participantModes.dataCollectionEnabled) {
           finishStartup(!!participantSession.finalized);
         } else {
           storageEngine.getParticipantCompletionStatus(participantSession.participantId).then((participantCompleted) => {
@@ -819,7 +824,7 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           }).catch((error) => {
             console.error('Error fetching participant completion status:', error);
             if (isCurrentStartup()) {
-              setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: resolvedModes.developmentModeEnabled });
+              setStartupError({ error, retryParticipantStartup: true, developmentModeEnabled: participantModes.developmentModeEnabled });
               setStartupPhase('error');
             }
           });
