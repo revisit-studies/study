@@ -342,7 +342,7 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
   await expect(answer).toBeVisible();
   await answer.fill('4');
   await page.evaluate(() => (window as CaptureWindow).stopTestShare?.());
-  await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
   // The header stays visible beside the stopped task and explains what happened.
   await page.getByRole('button', { name: 'Recording error. Show recording controls' }).click();
   const stoppedPanel = page.getByRole('dialog', { name: 'Recording controls' });
@@ -509,11 +509,11 @@ for (const [setting, source] of [['recordWebcam', 'webcam'], ['recordAudio', 'mi
 
     await disableDevelopmentMode(page, studyId);
     await page.goto(`/${studyId}`);
-    const blocker = page.getByRole('dialog', { name: 'Recording required' });
-    await expect(blocker.getByText(`Turn on your ${source} to continue this task.`)).toBeVisible();
     const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Recording required' })).toBeVisible();
+    await expect(main.getByText(`Turn on your ${source} to continue this task.`)).toBeVisible();
     await expect(main.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
-    await blocker.getByRole('button', { name: `Turn on ${source}` }).click();
+    await main.getByRole('button', { name: `Turn on ${source}` }).click();
     await expect(main.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
     await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   });

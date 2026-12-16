@@ -33,13 +33,21 @@ test('requires the webcam again when a recorded task is reloaded', async ({ page
   const task = await openRecordedTask(page);
 
   await page.reload();
-  const blocker = page.getByRole('dialog', { name: 'Recording required' });
-  await expect(blocker.getByText('Turn on your webcam to continue this task.')).toBeVisible();
+  const main = page.getByRole('main');
+  const required = main.getByRole('heading', { name: 'Recording required' });
+  await expect(required).toBeVisible();
+  await expect(main.getByText('Turn on your webcam to continue this task.')).toBeVisible();
   await expect(task).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
 
-  await blocker.getByRole('button', { name: 'Turn on webcam' }).click();
-  await expect(blocker).toHaveCount(0);
+  const banner = page.getByRole('banner');
+  await banner.getByRole('button', { name: 'Waiting for webcam. Show recording controls' }).click();
+  const panel = page.getByRole('dialog', { name: 'Recording controls' });
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Hide recording controls' }).click();
+
+  await main.getByRole('button', { name: 'Turn on webcam' }).click();
+  await expect(required).toHaveCount(0);
   await expect(task).toBeVisible();
 });
 
@@ -48,6 +56,6 @@ test('Development Mode keeps a reloaded webcam task browsable and warns that it 
 
   await page.reload();
   await expect(task).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Recording required' })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Recording required' })).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('button', { name: 'Webcam not recording. Show recording controls' })).toBeVisible();
 });

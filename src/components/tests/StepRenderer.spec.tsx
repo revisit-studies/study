@@ -280,6 +280,8 @@ vi.mock('@mantine/core', () => ({
   useComputedColorScheme: () => 'light',
   Modal: ({ children, title }: { children: ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div>,
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Title: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
   ActionIcon: ({
     'aria-label': ariaLabel, children,
   }: { 'aria-label'?: string; children: ReactNode }) => (
@@ -498,9 +500,10 @@ describe('StepRenderer', () => {
   test.each([false, true])('shows recording failure only outside Development Mode (dev=%s)', async (developmentMode) => {
     mockDevelopmentModeEnabled = developmentMode;
     recordingMocks.value = { isRejected: true, studyHasScreenRecording: false };
-    const { queryByRole, getByTestId } = await act(async () => render(<StepRenderer />));
+    const { queryByRole, getByRole, getByTestId } = await act(async () => render(<StepRenderer />));
     // It replaces the task in the main area, so the header can still show the recording error.
-    expect(!!queryByRole('heading', { name: 'Recording Stopped' })).toBe(!developmentMode);
+    const stopped = queryByRole('heading', { name: 'Recording Stopped' });
+    expect(stopped ? getByRole('main').contains(stopped) : false).toBe(!developmentMode);
     expect(!!getByTestId('outlet').closest('[hidden]')).toBe(!developmentMode);
   });
 
@@ -516,7 +519,10 @@ describe('StepRenderer', () => {
     };
     const { getByRole, getByText } = await act(async () => render(<StepRenderer />));
 
-    expect(getByRole('dialog', { name: 'Recording required' })).not.toBeNull();
+    const heading = getByRole('heading', { name: 'Recording required' });
+    const main = getByRole('main');
+    expect(main.contains(heading)).toBe(true);
+    expect(main.getAttribute('data-sidebar-open')).toBe('false');
     expect(getByText(`${message} to continue this task.`)).not.toBeNull();
     getByRole('button', { name: button }).click();
     expect(requestRecordingCapture).toHaveBeenCalledOnce();
@@ -533,7 +539,7 @@ describe('StepRenderer', () => {
     recordingMocks.value = blocked(null, null);
 
     const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
-    expect(getByRole('dialog', { name: 'Recording required' })).not.toBeNull();
+    expect(getByRole('heading', { name: 'Recording required' })).not.toBeNull();
     const alert = getByRole('alert');
     const lines = () => Array.from(alert.children);
     const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {

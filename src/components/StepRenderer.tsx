@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Modal, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Modal, Stack, Text, Title, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -388,7 +388,7 @@ export function StepRenderer({
     width: sidebarWidth,
     top: showTitleBar ? 70 : 0,
     bottom: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0,
-    sidebarOpen: sidebarOpen && !hidesTrial,
+    sidebarOpen: sidebarOpen && !hidesTrial && !isRecordingBlocked,
   };
 
   return (
@@ -493,7 +493,7 @@ export function StepRenderer({
                     display: 'flex',
                     flexDirection: 'column',
                   }}
-                  w={sidebarOpen && !hidesTrial ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
+                  w={sidebarLayout.sidebarOpen ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
                 >
                   {!showTitleBar && !showStudyBrowser && developmentModeEnabled && (
                   <Button
@@ -525,39 +525,37 @@ export function StepRenderer({
                       />
                     )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && showRecordingRejection && <ScreenRecordingRejection />}
-                    {!startupInteractionBlocked && !isRecordingBlocked && (
-                      // Keep the live trial and its response history mounted during microphone recovery.
-                      <div hidden={hidesTrial} style={{ display: hidesTrial ? 'none' : 'contents' }}>
-                        <Outlet />
-                      </div>
-                    )}
-                    {!startupInteractionBlocked && isRecordingBlocked && !isScreenRecordingUserRejected && (
-                      <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Recording required">
-                        {/* The capture action restores any missing sources. */}
-                        {missingCapture?.screen ? (
+                    {!startupInteractionBlocked && (showRecordingRejection || isRecordingBlocked) && (
+                      <Stack align="center" py="xl" px="md" ta="center">
+                        {showRecordingRejection ? <ScreenRecordingRejection /> : (
                           <>
-                            <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
-                            {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
-                            {screenRecording.entireScreenConfirmationPending ? (
+                            <Title order={3}>Recording required</Title>
+                            {missingCapture?.screen ? (
+                              <>
+                                <Text>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</Text>
+                                {screenRecording.entireScreenCompatibilityMessage && <Text>{screenRecording.entireScreenCompatibilityMessage}</Text>}
+                              </>
+                            ) : <Text>{missingCapture?.webcam && missingCapture.microphone ? 'Turn on your webcam and microphone to continue this task.' : missingCapture?.webcam ? 'Turn on your webcam to continue this task.' : 'Turn on your microphone to continue this task.'}</Text>}
+                            {missingCapture?.screen && screenRecording.entireScreenConfirmationPending ? (
                               <>
                                 <ScreenSharePreview />
                                 <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
                               </>
                             ) : <Button onClick={() => requestRecordingCapture()}>{captureLabel}</Button>}
-                          </>
-                        ) : (
-                          <>
-                            <p>{missingCapture?.webcam && missingCapture.microphone ? 'Turn on your webcam and microphone to continue this task.' : missingCapture?.webcam ? 'Turn on your webcam to continue this task.' : 'Turn on your microphone to continue this task.'}</p>
-                            <Button onClick={() => requestRecordingCapture()}>{captureLabel}</Button>
+                            <div role="alert">
+                              {screenRecording.screenRecordingError && <Text c="red">{screenRecording.screenRecordingError}</Text>}
+                              {screenRecording.webcamRecordingError && <Text c="red">{screenRecording.webcamRecordingError}</Text>}
+                              {screenRecording.audioRecordingError && <Text c="red">{screenRecording.audioRecordingError}</Text>}
+                            </div>
                           </>
                         )}
-                        <div role="alert">
-                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
-                          {screenRecording.webcamRecordingError && <Text c="red" my="md">{screenRecording.webcamRecordingError}</Text>}
-                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
-                        </div>
-                      </Modal>
+                      </Stack>
+                    )}
+                    {!startupInteractionBlocked && !isRecordingBlocked && (
+                      // Keep the live trial and its response history mounted during microphone recovery.
+                      <div hidden={hidesTrial} style={{ display: hidesTrial ? 'none' : 'contents' }}>
+                        <Outlet />
+                      </div>
                     )}
                     {!startupInteractionBlocked && isMicrophoneBlocked && (
                       <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Microphone required">
