@@ -17,7 +17,7 @@ import {
   gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
 } from './utils/storageEngineHelpers';
 import {
-  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator,
+  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, STUDY_SETTINGS_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey,
 } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
@@ -30,6 +30,20 @@ import {
 } from './utils/lockLease';
 
 type FirebaseStageAllocation = StageAllocation & { hasUnkeyedAssignments?: boolean };
+
+type HeldLock = {
+  document: ReturnType<typeof doc>;
+  token: string;
+  markLost: () => void;
+};
+
+// The locks that guard a participant's assignment and the allocation it updates.
+function participantLockKeys(participantId: string) {
+  return [getParticipantLockKey(participantId), getInitializeParticipantLockKey(participantId), ADMISSION_POLICY_LOCK_KEY];
+}
+
+// The locks that guard study settings, stages and the active config.
+const STUDY_LOCK_KEYS = [ADMISSION_POLICY_LOCK_KEY, STUDY_SETTINGS_LOCK_KEY];
 
 type AllocationState = {
   revision: number;
@@ -171,7 +185,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       const sourceData = candidate?.data() as SequenceAssignment | undefined;
       const legacyIndex = sourceData && sourceData.sequenceIndex === undefined && sourceData.reusableSequenceIndex === undefined
         ? await this.getLegacySequenceIndex(assignments, sourceData.timestamp) : undefined;
-      return runTransaction(this.firestore, async (transaction) => {
+      return this.transact(participantLockKeys(participantId), async (transaction) => {
         const modesReference = doc(this.studyCollection, 'modes');
         // Read everything in one round trip. The stage allocation is read for the
         // expected stage; if modes name another stage, read that one too. Every
@@ -285,7 +299,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       // A cached first write does not prove that its upload succeeded.
       return assignment.initialization.complete;
     }
-    return runTransaction(this.firestore, async (transaction) => {
+    return this.transact(participantLockKeys(participant.participantId), async (transaction) => {
       const reference = this.assignmentReference(participant.participantId);
       const assignment = (await transaction.get(reference)).data() as SequenceAssignment | undefined;
       if (!assignment?.initialization) return true;
@@ -483,7 +497,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       this.studyCollection,
       'configHash',
     );
-    await setDoc(configHashDoc, { configHash });
+    await this.fencedWrite(STUDY_LOCK_KEYS, (transaction) => { transaction.set(configHashDoc, { configHash }); }, () => setDoc(configHashDoc, { configHash }));
   }
 
   public async getAllSequenceAssignments(studyId: string) {
@@ -583,7 +597,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       participantId,
     );
 
-    await runTransaction(this.firestore, async (transaction) => {
+    await this.transact(participantLockKeys(participantId), async (transaction) => {
       const state = await this.readAllocation(transaction);
       const assignment = { ...sequenceAssignment };
       transaction.set(participantSequenceAssignmentDoc, {
@@ -623,7 +637,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const changesAllocation = ['rejected', 'claimed', 'betweenSubjectsCombinationKey', 'sequenceKey', 'stage', 'timestamp']
       .some((field) => Object.hasOwn(updatedFields, field));
     if (changesAllocation) {
-      await runTransaction(this.firestore, async (transaction) => {
+      await this.transact(participantLockKeys(participantId), async (transaction) => {
         const state = await this.readAllocation(transaction);
         const assignment = state.assignments.find((item) => item.participantId === participantId);
         if (!assignment) throw new Error('Participant sequence assignment not found');
@@ -635,7 +649,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       });
       return;
     }
-    await updateDoc(participantSequenceAssignmentDoc, firebaseUpdatedFields);
+    await this.fencedWrite(
+      participantLockKeys(participantId),
+      (transaction) => { transaction.update(participantSequenceAssignmentDoc, firebaseUpdatedFields); },
+      () => updateDoc(participantSequenceAssignmentDoc, firebaseUpdatedFields),
+    );
   }
 
   // Firestore merges field updates and runs allocation changes in a
@@ -677,6 +695,51 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   // Releases still in flight, by lock key. A later acquire of the same key in
   // this browser waits for its release instead of polling the held lock.
   private lockReleases = new Map<string, Promise<void>>();
+
+  // Locks this engine holds, by key. Writes made while one is held are fenced on it.
+  private heldLocks = new Map<string, HeldLock>();
+
+  /**
+   * Runs a Firestore transaction that commits only while this engine still
+   * holds those of the given locks it held. Checking the lease before writing
+   * cannot stop a client that pauses past its lease from writing over the
+   * client that took the lock over. Firestore rejects this commit instead,
+   * because the takeover changed a lock document the transaction read. Only the
+   * locks that guard the written data are read, so releasing an unrelated lock
+   * does not make the transaction retry.
+   */
+  private transact<T>(lockKeys: readonly string[], update: (transaction: Transaction) => Promise<T>): Promise<T> {
+    return runTransaction(this.firestore, async (transaction) => {
+      const locks = lockKeys.flatMap((key) => {
+        const lock = this.heldLocks.get(key);
+        return lock ? [[key, lock] as const] : [];
+      });
+      // Read the locks alongside the update's own reads, so the fence adds no round trip.
+      const fence = Promise.all(locks.map(([, lock]) => transaction.get(lock.document)));
+      fence.catch(() => {});
+      const result = await update(transaction);
+      // A lock this engine released meanwhile belonged to another operation, not this write.
+      const lost = (await fence).flatMap((snapshot, index) => {
+        const [key, lock] = locks[index];
+        const stillHeld = this.heldLocks.get(key) === lock;
+        return !stillHeld || (snapshot.data() as { token?: string } | undefined)?.token === lock.token ? [] : [lock];
+      });
+      if (lost.length > 0) {
+        lost.forEach((lock) => lock.markLost());
+        throw new Error('Study update lock was lost');
+      }
+      return result;
+    });
+  }
+
+  /** Makes a plain write, fenced on the given locks this engine holds. */
+  private async fencedWrite(lockKeys: readonly string[], write: (transaction: Transaction) => void, unfenced: () => Promise<void>) {
+    if (!lockKeys.some((key) => this.heldLocks.has(key))) {
+      await unfenced();
+      return;
+    }
+    await this.transact(lockKeys, async (transaction) => { write(transaction); });
+  }
 
   /** Resolves once every lock release this engine started has finished. */
   override async settleLockReleases() {
@@ -764,6 +827,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
     let lockRefreshError: unknown;
     let lockLost = false;
+    const heldLock: HeldLock = {
+      document: lockDocument,
+      token,
+      markLost: () => { lockLost = true; },
+    };
+    this.heldLocks.set(lockKey, heldLock);
     const refreshLock = async () => {
       const refreshStartedAt = startLeaseClock();
       await runTransaction(this.firestore, async (transaction) => {
@@ -796,6 +865,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       return result;
     } finally {
       clearInterval(refreshTimer);
+      this.heldLocks.delete(lockKey);
       // Release without making the caller wait for it. Other browsers see the
       // lock free one round trip later; a lost release still expires with its lease.
       // A hung expiry write must not keep the lock held, or the study from finishing.
@@ -832,7 +902,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       sequenceAssignmentCollection,
       this.currentParticipantId,
     );
-    await runTransaction(this.firestore, async (transaction) => {
+    await this.transact(participantLockKeys(this.currentParticipantId), async (transaction) => {
       const assignment = await transaction.get(participantSequenceAssignmentDoc);
       if (assignment.data()?.rejected) throw new Error('This participant has been timed out or rejected');
       transaction.update(participantSequenceAssignmentDoc, { completed: serverTimestamp() });
@@ -845,7 +915,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
   private async rejectAssignment(participantId: string, onlyIncomplete: boolean, failedInitialization?: { creationIndex: number; reservationToken: string }) {
     if (!this.studyId) throw new Error('Study ID is not set');
-    return runTransaction(this.firestore, async (transaction) => {
+    return this.transact(participantLockKeys(participantId), async (transaction) => {
       const state = await this.readAllocation(transaction);
       const assignment = state.assignments.find((item) => item.participantId === participantId);
       if (!assignment) throw new Error('Failed to retrieve sequence assignment for current participant');
@@ -888,7 +958,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
   protected async _undoRejectParticipantRealtime(participantId: string) {
     if (!this.studyId) throw new Error('Study ID is not set');
-    await runTransaction(this.firestore, async (transaction) => {
+    await this.transact(participantLockKeys(participantId), async (transaction) => {
       const state = await this.readAllocation(transaction);
       const assignment = state.assignments.find((item) => item.participantId === participantId);
       if (!assignment) throw new Error('Failed to retrieve sequence assignment for current participant');
@@ -938,7 +1008,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       participantId,
     );
 
-    await runTransaction(this.firestore, async (transaction) => {
+    await this.transact(participantLockKeys(participantId), async (transaction) => {
       const state = await this.readAllocation(transaction);
       transaction.update(participantSequenceAssignmentDoc, { claimed: true });
       transaction.set(doc(this.studyCollection, 'allocation'), {
@@ -993,7 +1063,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
     // The timeout releases the slot, so it shares the allocation transaction that
     // keeps the stage counts in step with the assignments.
-    return await runTransaction(this.firestore, async (transaction) => {
+    return await this.transact(participantLockKeys(participantId), async (transaction) => {
       const assignmentSnapshot = await transaction.get(this.assignmentReference(participantId));
       if (!assignmentSnapshot.exists()) {
         throw new Error(`Sequence assignment for participant ${participantId} not found`);
@@ -1136,7 +1206,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
     // Create the defaults in a transaction, so a document another session
     // created meanwhile is kept rather than replaced.
-    return await runTransaction(this.firestore, async (transaction) => {
+    return await this.transact(STUDY_LOCK_KEYS, async (transaction) => {
       const current = await transaction.get(revisitModesDoc);
       if (current.exists()) return cleanupModes(current.data() as RuntimeStudySettings) as RuntimeStudySettings;
       const defaultModes = {
@@ -1156,13 +1226,18 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       await this._updateModesFields(studyId, { [mode]: value });
       return;
     }
-    await setDoc(doc(this.firestore, `${this.collectionPrefix}${studyId}`, 'modes'), { [mode]: value }, { merge: true });
+    const modesDoc = doc(this.firestore, `${this.collectionPrefix}${studyId}`, 'modes');
+    await this.fencedWrite(
+      STUDY_LOCK_KEYS,
+      (transaction) => { transaction.set(modesDoc, { [mode]: value }, { merge: true }); },
+      () => setDoc(modesDoc, { [mode]: value }, { merge: true }),
+    );
   }
 
   private async updateModesAtomically(studyId: string, update: (modes: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>, configHash?: string) {
     const studyCollection = collection(this.firestore, `${this.collectionPrefix}${studyId}`);
     const reference = doc(studyCollection, 'modes');
-    return runTransaction(this.firestore, async (transaction) => {
+    return this.transact(STUDY_LOCK_KEYS, async (transaction) => {
       const current = (await transaction.get(reference)).data() || {
         dataCollectionEnabled: true, developmentModeEnabled: true, dataSharingEnabled: true,
       };
@@ -1786,7 +1861,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       );
     }
 
-    return runTransaction(this.firestore, async (transaction) => {
+    return this.transact(participantLockKeys(participantId), async (transaction) => {
       const [currentAssignmentSnapshot, allocatorSnapshot, reusableAssignmentSnapshot] = await Promise.all([
         transaction.get(participantSequenceAssignmentDoc),
         transaction.get(allocatorDoc),
@@ -1884,7 +1959,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const initial = {
       count: counts[0].data().count, combinationCounts: Object.fromEntries(conditionKeys.map((key, index) => [key, counts[index + 1].data().count])), rowCounts: {}, conditionKeys,
     };
-    return runTransaction(this.firestore, async (transaction) => {
+    return this.transact(STUDY_LOCK_KEYS, async (transaction) => {
       const current = await transaction.get(reference);
       if (current.exists()) return { rowCounts: {}, ...current.data() } as StageAllocation;
       transaction.set(reference, initial);
