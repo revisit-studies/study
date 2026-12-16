@@ -6,7 +6,6 @@ import { ReactNode } from 'react';
 import { ScreenRecordingRejection } from '../ScreenRecordingRejection';
 
 vi.mock('@mantine/core', () => ({
-  Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
   Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Title: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,

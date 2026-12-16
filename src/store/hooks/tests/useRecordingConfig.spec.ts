@@ -98,6 +98,23 @@ describe('useRecordingConfig', () => {
     expect(result.current.isAfterRecordingPermission).toBe(step > 1);
   });
 
+  test.each(['screen', 'webcam'] as const)('recognizes a %s permission step under another name', (medium) => {
+    vi.mocked(useCurrentComponent).mockReturnValueOnce('permissionAlias');
+    vi.mocked(useStudyConfig).mockReturnValueOnce(makeStudyConfig({
+      baseComponents: {
+        permission: {
+          type: 'react-component',
+          path: medium === 'screen' ? 'libraries/screen-recording/assets/ScreenRecording.tsx' : 'libraries/webcam-recording/assets/WebcamRecording.tsx',
+        },
+      },
+      components: { permissionAlias: { baseComponent: 'permission' } },
+    }));
+
+    const { result } = renderHook(() => useRecordingConfig());
+    expect(result.current.isScreenRecordingPermission).toBe(medium === 'screen');
+    expect(result.current.isWebcamRecordingPermission).toBe(medium === 'webcam');
+  });
+
   test('reports when the sequence has no permission step', () => {
     mockStoreState.sequence.components = ['intro', 'trial1'];
     vi.mocked(useCurrentStep).mockReturnValueOnce(1);

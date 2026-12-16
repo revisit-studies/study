@@ -260,6 +260,9 @@ export function StepRenderer({
   });
 
   const { developmentModeEnabled, dataCollectionEnabled } = useMemo(() => modes, [modes]);
+  const showRecordingRejection = isScreenRecordingUserRejected && !developmentModeEnabled;
+  // Keep the live trial mounted, but out of view, while recording blocks it.
+  const hidesTrial = isMicrophoneBlocked || showRecordingRejection;
 
   // No default value for withSidebar since it's a required field in uiConfig
   const sidebarOpen = useMemo(() => ((((analysisHasScreenRecording || analysisHasWebcamRecording) && analysisCanPlayScreenRecording) || currentComponent === 'end' || (isCompleted && !isAnalysis)) ? false : (componentConfig.withSidebar ?? studyConfig.uiConfig.withSidebar)), [analysisHasScreenRecording, analysisHasWebcamRecording, analysisCanPlayScreenRecording, currentComponent, componentConfig.withSidebar, studyConfig.uiConfig.withSidebar, isCompleted, isAnalysis]);
@@ -379,7 +382,7 @@ export function StepRenderer({
     width: sidebarWidth,
     top: showTitleBar ? 70 : 0,
     bottom: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0,
-    sidebarOpen: sidebarOpen && !isMicrophoneBlocked,
+    sidebarOpen: sidebarOpen && !hidesTrial,
   };
 
   return (
@@ -432,9 +435,6 @@ export function StepRenderer({
               </Group>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected
-              && !developmentModeEnabled
-              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -487,7 +487,7 @@ export function StepRenderer({
                     display: 'flex',
                     flexDirection: 'column',
                   }}
-                  w={sidebarOpen && !isMicrophoneBlocked ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
+                  w={sidebarOpen && !hidesTrial ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
                 >
                   {!showTitleBar && !showStudyBrowser && developmentModeEnabled && (
                   <Button
@@ -519,9 +519,10 @@ export function StepRenderer({
                       />
                     )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
+                    {!startupInteractionBlocked && showRecordingRejection && <ScreenRecordingRejection />}
                     {!startupInteractionBlocked && !isRecordingBlocked && (
                       // Keep the live trial and its response history mounted during microphone recovery.
-                      <div hidden={isMicrophoneBlocked} style={{ display: isMicrophoneBlocked ? 'none' : 'contents' }}>
+                      <div hidden={hidesTrial} style={{ display: hidesTrial ? 'none' : 'contents' }}>
                         <Outlet />
                       </div>
                     )}

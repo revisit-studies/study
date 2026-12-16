@@ -13,6 +13,11 @@ function isScreenRecordingPermission(component: IndividualComponent | null) {
     && component.path === 'libraries/screen-recording/assets/ScreenRecording.tsx';
 }
 
+function isWebcamRecordingPermission(component: IndividualComponent | null) {
+  return component?.type === 'react-component'
+    && component.path === 'libraries/webcam-recording/assets/WebcamRecording.tsx';
+}
+
 function getAssignedComponentNames(
   flatSequence: string[],
   participantSequence: Sequence,
@@ -54,8 +59,7 @@ export function useRecordingConfig() {
   ), [flatSequence, studyConfig]);
   const firstRecordingPermission = useMemo(() => flatSequence.findIndex((name) => {
     const component = getComponent(name, studyConfig);
-    return isScreenRecordingPermission(component)
-      || (component?.type === 'react-component' && component.path === 'libraries/webcam-recording/assets/WebcamRecording.tsx');
+    return isScreenRecordingPermission(component) || isWebcamRecordingPermission(component);
   }), [flatSequence, studyConfig]);
 
   const {
@@ -102,6 +106,7 @@ export function useRecordingConfig() {
 
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
+    isWebcamRecordingPermission: isWebcamRecordingPermission(resolvedStepConfig),
     hasRecordingPermissionStep: firstRecordingPermission !== -1,
     isAfterRecordingPermission: firstRecordingPermission !== -1
       && typeof currentStep === 'number' && currentStep > firstRecordingPermission,

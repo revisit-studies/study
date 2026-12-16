@@ -195,6 +195,11 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
   await answer.fill('4');
   await page.evaluate(() => (window as CaptureWindow).stopTestShare?.());
   await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
+  // The header stays visible beside the stopped task and explains what happened.
+  await page.getByRole('button', { name: 'Recording error. Show recording controls' }).click();
+  const stoppedPanel = page.getByRole('dialog', { name: 'Recording controls' });
+  await expect(stoppedPanel.getByText('Screen sharing stopped.')).toBeVisible();
+  await stoppedPanel.getByRole('button', { name: 'Hide recording controls' }).click();
   expect(await readParticipantRecording(page, studyId, taskId)).toBeNull();
 
   const readRecordings = () => page.evaluate((task) => new Promise<{ key: string; size: number }[]>((resolve, reject) => {

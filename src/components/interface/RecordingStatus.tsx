@@ -46,7 +46,8 @@ export function RecordingStatus({
     audioStatus,
     isAudioRequestPending,
     isRecordingBlocked,
-    isMicrophoneBlocked,
+    canRetryAudioRecording,
+    isRecordingPermissionPage,
     studyHasAudioRecording,
     studyHasScreenRecording,
     studyHasWebcamRecording,
@@ -54,9 +55,8 @@ export function RecordingStatus({
     isWebcamCapturing,
     isMicrophonePermissionGranted,
     isRecordingPaused,
+    isRejected,
   } = useRecordingContext();
-  const isRecordingPermissionPage = currentComponent === '$screen-recording.components.screenRecordingPermission'
-    || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
   // Permission pages and the recording blocker request the microphone for later pages, so show its result there too.
   const showAudioStatus = currentComponentHasAudioRecording
     || isAudioRecording
@@ -76,8 +76,9 @@ export function RecordingStatus({
     isRecordingBlocked,
     isRecordingPaused,
     isMuted,
-    canRestartCapture: dataCollectionEnabled && (studyHasScreenRecording || studyHasWebcamRecording),
-    canRetryMicrophone: isMicrophoneBlocked,
+    // The Recording Stopped screen ends the participant's study, so it offers no way back.
+    canRestartCapture: dataCollectionEnabled && (studyHasScreenRecording || studyHasWebcamRecording) && !(isRejected && !developmentModeEnabled),
+    canRetryMicrophone: canRetryAudioRecording,
     screen: {
       expected: currentComponentHasScreenRecording, recording: isScreenRecording, capturing: hasActiveScreenCapture(), error: screenError,
     },
@@ -136,6 +137,14 @@ export function RecordingStatus({
             onPointerUp={() => setIsMuted(true)}
             onPointerCancel={() => setIsMuted(true)}
             onLostPointerCapture={() => setIsMuted(true)}
+            // Keyboard users hold Space or Enter to talk.
+            onKeyDown={(event) => {
+              if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) setIsMuted(false);
+            }}
+            onKeyUp={(event) => {
+              if (event.key === ' ' || event.key === 'Enter') setIsMuted(true);
+            }}
+            onBlur={() => setIsMuted(true)}
           >
             {isMuted ? 'Hold to talk' : 'Talking'}
           </Button>

@@ -517,6 +517,34 @@ describe('useRecording startScreenCapture', () => {
     expect(screenStream.getTracks()[0].stop).toHaveBeenCalled();
   });
 
+  test.each([
+    ['screen', 0, 'screenRecordingError', 'Screen sharing stopped.'],
+    ['webcam', 1, 'screenRecordingError', 'Your webcam stopped.'],
+    ['microphone', 2, 'audioRecordingError', 'Your microphone stopped.'],
+  ] as const)('reports a %s that stops during the study and stops capture', async (medium, index, errorKey, message) => {
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      studyHasWebcamRecording: true,
+      studyHasAudioRecording: true,
+    };
+    const streams = [new MockMediaStream(), new MockMediaStream(), new MockMediaStream()];
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(streams[0] as unknown as MediaStream);
+    vi.mocked(navigator.mediaDevices.getUserMedia)
+      .mockResolvedValueOnce(streams[1] as unknown as MediaStream)
+      .mockResolvedValueOnce(streams[2] as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
+    const ended = streams[index].getTracks()[0].addEventListener.mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+    act(() => { ended(); });
+
+    await waitFor(() => expect(result.current.isMediaCapturing).toBe(false));
+    expect(result.current[errorKey]).toBe(message);
+    if (medium !== 'microphone') expect(result.current.captureErrorMedium).toBe(medium);
+  });
+
   test('does not start overlapping capture requests', async () => {
     mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true };
     let resolveCapture: ((stream: MediaStream) => void) | undefined;
@@ -972,6 +1000,20 @@ describe('useRecording audio recording effect', () => {
       expect(result.current.audioRecordingError).toBeNull();
     });
 
+    test('lets Development Mode retry a failed microphone without blocking the trial', async () => {
+      mockModes.developmentModeEnabled = true;
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(denied());
+      const { result } = renderHook(() => useRecording());
+      await act(async () => { /* let effects settle */ });
+      expect(result.current.isMicrophoneBlocked).toBe(false);
+      expect(result.current.canRetryAudioRecording).toBe(true);
+
+      await act(async () => { result.current.retryAudioRecording(); });
+
+      expect(result.current.isAudioRecording).toBe(true);
+      expect(result.current.canRetryAudioRecording).toBe(false);
+    });
+
     test('says the microphone is still blocked after each failed retry', async () => {
       vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValue(denied());
       const { result } = renderHook(() => useRecording());
@@ -1332,9 +1374,19 @@ describe('useRecording required capture after setup', () => {
     await waitFor(() => expect(result.current.isRecordingBlocked).toBe(false));
   });
 
+  test('blocks a webcam study without a permission step until the participant turns the webcam on', () => {
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = false;
+    mockRecordingConfig.isAfterRecordingPermission = false;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRecordingBlocked).toBe(true);
+  });
+
   test.each([
     ['before the permission step', () => { mockRecordingConfig.isAfterRecordingPermission = false; }],
-    ['when the sequence has no permission step', () => {
+    ['in a screen study without a permission step, where the screen share starts it', () => {
+      mockRecordingConfig.studyHasScreenRecording = true;
       mockRecordingConfig.hasRecordingPermissionStep = false;
       mockRecordingConfig.isAfterRecordingPermission = false;
     }],

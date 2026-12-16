@@ -27,6 +27,9 @@ const MICROPHONE_STILL_BLOCKED = 'Your microphone is still blocked. Allow it fro
 const MICROPHONE_NOT_FOUND = 'No microphone was found. Connect a microphone, then click Try again.';
 const MICROPHONE_UNAVAILABLE = 'Your microphone could not be started. Close other apps that might be using it, then click Try again.';
 const MICROPHONE_DISCONNECTED = 'Your microphone disconnected. Reconnect it, then click Try again.';
+const SCREEN_SHARING_STOPPED = 'Screen sharing stopped.';
+const WEBCAM_STOPPED = 'Your webcam stopped.';
+const MICROPHONE_STOPPED = 'Your microphone stopped.';
 
 type CaptureMedium = 'screen' | 'webcam';
 
@@ -138,6 +141,7 @@ export function useRecording() {
 
   const {
     isScreenRecordingPermission,
+    isWebcamRecordingPermission,
     isBeforeScreenRecordingPermission,
     hasRecordingPermissionStep,
     isAfterRecordingPermission,
@@ -153,18 +157,19 @@ export function useRecording() {
 
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
-  const isPermissionComponent = isScreenPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
+  const isPermissionComponent = isScreenPermission || isWebcamRecordingPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
   const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
     || (studyHasScreenRecording && clickedPrevious);
   const requiresVisitCapture = canRecordScreenVisit && !isAnalysis && !completed && currentComponent !== 'end'
     && dataCollectionEnabled && !developmentModeEnabled;
   const requiresScreenCapture = requiresVisitCapture && currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission;
   // Webcam and microphone capture start on the permission step, so tasks after it need them, for example after a reload.
-  // Without a permission step, the screen-share prompt is the only place capture starts.
+  // A screen study without a permission step starts them with the screen share; any other study starts them at the recording blocker.
+  const isAfterCaptureSetup = isAfterRecordingPermission || (!hasRecordingPermissionStep && !studyHasScreenRecording);
   const requiresWebcamCapture = requiresVisitCapture && currentComponentHasWebcamRecording
-    && isAfterRecordingPermission && !isPermissionComponent;
+    && isAfterCaptureSetup && !isPermissionComponent;
   const requiresMicrophoneCapture = requiresVisitCapture && (studyHasScreenRecording || studyHasWebcamRecording)
-    && currentComponentHasAudioRecording && isAfterRecordingPermission && !isPermissionComponent;
+    && currentComponentHasAudioRecording && isAfterCaptureSetup && !isPermissionComponent;
   const getEntireScreenVerification = useCallback((): EntireScreenVerification | undefined => {
     const videoTrack = screenMediaStream.current?.getVideoTracks()[0];
     if (!requireEntireScreen || videoTrack?.readyState !== 'live') return undefined;
@@ -542,6 +547,8 @@ export function useRecording() {
     && !startupInteractionBlocked && !isAnalysis && !completed && dataCollectionEnabled;
   const requiresAudioRecording = canRecordAudioVisit && !developmentModeEnabled;
   const isMicrophoneBlocked = requiresAudioRecording && !!audioRecordingError;
+  // Development Mode does not block on the microphone, but can still retry it while collecting data.
+  const canRetryAudioRecording = canRecordAudioVisit && !!audioRecordingError;
   const isWaitingForAudioRecording = requiresAudioRecording && !isAudioRecording;
 
   // Task deadlines use an active clock. Persisted timestamps still use wall time.
@@ -565,10 +572,10 @@ export function useRecording() {
   }, [identifier]);
 
   const retryAudioRecording = useCallback(() => {
-    if (isMicrophoneBlocked && !isAudioRequestPending && assetIdentifier) {
+    if (canRetryAudioRecording && !isAudioRequestPending && assetIdentifier) {
       startAudioRecording(assetIdentifier);
     }
-  }, [assetIdentifier, isAudioRequestPending, isMicrophoneBlocked, startAudioRecording]);
+  }, [assetIdentifier, canRetryAudioRecording, isAudioRequestPending, startAudioRecording]);
 
   // A microphone error belongs to the visit that hit it.
   useEffect(() => {
@@ -637,13 +644,15 @@ export function useRecording() {
     const hasLiveTracks = (stream: MediaStream | null) => !!stream
       && stream.getTracks().length > 0
       && stream.getTracks().every((track) => track.readyState !== 'ended');
-    const stopOnEnded = () => {
-      if (!isStoppingCapture.current) {
-        stopScreenCapture();
-      }
+    // Stopping capture does not fire 'ended', so this only runs when the participant or the device stops a stream.
+    const stopOnEnded = (medium: CaptureMedium | 'microphone') => () => {
+      if (isStoppingCapture.current) return;
+      if (medium === 'microphone') setAudioRecordingError(MICROPHONE_STOPPED);
+      else setRecordingError(medium === 'screen' ? SCREEN_SHARING_STOPPED : WEBCAM_STOPPED, medium);
+      stopScreenCapture();
     };
-    const attachEndedHandler = (stream: MediaStream | null) => {
-      stream?.getTracks().forEach((track) => track.addEventListener('ended', stopOnEnded));
+    const attachEndedHandler = (stream: MediaStream | null, medium: CaptureMedium | 'microphone') => {
+      stream?.getTracks().forEach((track) => track.addEventListener('ended', stopOnEnded(medium)));
     };
     const stopAcquiredStreams = () => {
       [micStream, webcamStream, screenStream].forEach(stopMediaTracks);
@@ -688,7 +697,7 @@ export function useRecording() {
           return;
         }
       }
-      attachEndedHandler(screenStream);
+      attachEndedHandler(screenStream, 'screen');
       if (!isCurrentAttempt() || (includeScreen && !hasLiveTracks(screenStream))) {
         stopAcquiredStreams();
         return;
@@ -700,7 +709,7 @@ export function useRecording() {
         video: true,
         audio: false,
       }) : null;
-      attachEndedHandler(webcamStream);
+      attachEndedHandler(webcamStream, 'webcam');
       if (!isCurrentAttempt() || (includeWebcam && !hasLiveTracks(webcamStream))) {
         stopAcquiredStreams();
         return;
@@ -720,7 +729,7 @@ export function useRecording() {
           throw err;
         }
       }
-      attachEndedHandler(micStream);
+      attachEndedHandler(micStream, 'microphone');
       if (!isCurrentAttempt() || (includeAudio && !hasLiveTracks(micStream))) {
         stopAcquiredStreams();
         return;
@@ -915,6 +924,7 @@ export function useRecording() {
     requiresScreenCapture,
     isReadOnlyScreenVisit: currentComponentHasScreenRecording && !canRecordScreenVisit,
     isScreenPermission,
+    isRecordingPermissionPage: isPermissionComponent,
     hasActiveScreenCapture,
     isRequiredCaptureMissing,
     isRecordingBlocked: !isScreenPermission && isRequiredCaptureMissing(),
@@ -939,6 +949,7 @@ export function useRecording() {
     isMediaCapturing,
     isMicrophonePermissionGranted: isAudioCapturing || audioOnlyMicrophoneGranted,
     isMicrophoneBlocked,
+    canRetryAudioRecording,
     // Submission waits until a required audio-only recording has started.
     isWaitingForAudioRecording,
     getTaskTime,

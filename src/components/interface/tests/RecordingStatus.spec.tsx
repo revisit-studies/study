@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ComponentProps, ReactNode } from 'react';
 import {
   render, cleanup, fireEvent, screen,
 } from '@testing-library/react';
@@ -26,13 +26,15 @@ const defaultRecordingContext = {
   audioRecordingError: null as string | null,
   isAudioRequestPending: false,
   isRecordingBlocked: false,
-  isMicrophoneBlocked: false,
+  canRetryAudioRecording: false,
+  isRecordingPermissionPage: false,
   currentComponentHasAudioRecording: false,
   currentComponentHasScreenRecording: false,
   currentComponentHasWebcamRecording: false,
   showDevelopmentRecordingError: true,
   audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
   isRecordingPaused: false,
+  isRejected: false,
   studyHasAudioRecording: false,
   studyHasScreenRecording: false,
   studyHasWebcamRecording: false,
@@ -45,9 +47,9 @@ let mockedRecordingContext = { ...defaultRecordingContext };
 
 vi.mock('@mantine/core', () => ({
   Button: ({
-    children, onPointerDown, 'aria-disabled': ariaDisabled,
-  }: { children: ReactNode; onPointerDown?: () => void; 'aria-disabled'?: boolean }) => (
-    <button type="button" aria-disabled={ariaDisabled} onPointerDown={onPointerDown}>{children}</button>
+    children, 'aria-disabled': ariaDisabled, onPointerDown, onKeyDown, onKeyUp, onBlur,
+  }: ComponentProps<'button'>) => (
+    <button type="button" aria-disabled={ariaDisabled} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur}>{children}</button>
   ),
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div data-tooltip={typeof label === 'string' ? label : undefined}>{children}</div>,
@@ -250,6 +252,19 @@ describe('RecordingStatus', () => {
       expect(container.innerHTML).toBe('');
     });
 
+    test('offers no fix once the Recording Stopped screen has ended the study', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext,
+        studyHasScreenRecording: true,
+        currentComponentHasScreenRecording: true,
+        isRejected: true,
+        screenRecordingError: 'Screen sharing stopped.',
+        captureErrorMedium: 'screen',
+      };
+      renderStatus();
+      expect(controls()?.media).toBe('screen:error(Screen sharing stopped.)');
+    });
+
     test.each(['screen', 'webcam'] as const)('keeps an earlier %s error for the next task that records it', (medium) => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
@@ -264,12 +279,11 @@ describe('RecordingStatus', () => {
       expect(screen.getByRole('alert').textContent).toBe('Recording error');
     });
 
-    test.each([
-      ['$screen-recording.components.screenRecordingPermission', 'screen'],
-      ['$webcam-recording.components.webcamRecordingPermission', 'webcam'],
-    ] as const)('shows a %s permission failure on its permission page', (component, medium) => {
-      mockedCurrentComponent = component;
-      mockedRecordingContext = { ...mockedRecordingContext, screenRecordingError: 'Recording permission denied', captureErrorMedium: medium };
+    test.each(['screen', 'webcam'] as const)('shows a %s permission failure on a permission page, including one under another name', (medium) => {
+      mockedCurrentComponent = 'setupRecording';
+      mockedRecordingContext = {
+        ...mockedRecordingContext, isRecordingPermissionPage: true, screenRecordingError: 'Recording permission denied', captureErrorMedium: medium,
+      };
       renderStatus();
       expect(controls()?.media).toBe(`${medium}:error(Recording permission denied)`);
     });
@@ -298,12 +312,12 @@ describe('RecordingStatus', () => {
       expect(controls()).toEqual({ tone: 'error', title: 'Recording error', media: 'microphone:error(Microphone permission denied)' });
     });
 
-    test('retries a blocked audio-only microphone', () => {
+    test('retries an audio-only microphone that failed', () => {
       mockedRecordingContext = {
         ...mockedRecordingContext,
         studyHasAudioRecording: true,
         currentComponentHasAudioRecording: true,
-        isMicrophoneBlocked: true,
+        canRetryAudioRecording: true,
         audioRecordingError: 'Microphone permission denied',
         audioStatus: 'denied',
       };
@@ -317,9 +331,10 @@ describe('RecordingStatus', () => {
       expect(container.innerHTML).toBe('');
     });
 
-    test('shows a microphone error on the screen recording permission page', () => {
-      mockedCurrentComponent = '$screen-recording.components.screenRecordingPermission';
-      mockedRecordingContext = { ...mockedRecordingContext, audioRecordingError: 'Microphone permission denied', audioStatus: 'denied' };
+    test('shows a microphone error on a recording permission page', () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext, isRecordingPermissionPage: true, audioRecordingError: 'Microphone permission denied', audioStatus: 'denied',
+      };
       renderStatus();
       expect(controls()?.media).toBe('microphone:error(Microphone permission denied)');
     });
@@ -417,6 +432,19 @@ describe('RecordingStatus', () => {
       hold.setPointerCapture = vi.fn();
       fireEvent.pointerDown(hold, { pointerId: 1 });
       expect(mockedRecordingContext.setIsMuted).toHaveBeenCalledWith(false);
+    });
+
+    test('lets keyboard users hold Space to talk', () => {
+      mockedRecordingContext = { ...mockedRecordingContext, ...pushToTalk, isMuted: true };
+      renderStatus();
+      const hold = screen.getByRole('button', { name: 'Hold to talk' });
+      fireEvent.keyDown(hold, { key: ' ' });
+      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(false);
+      fireEvent.keyUp(hold, { key: ' ' });
+      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(true);
+      fireEvent.keyDown(hold, { key: 'Enter' });
+      fireEvent.blur(hold);
+      expect(mockedRecordingContext.setIsMuted).toHaveBeenLastCalledWith(true);
     });
 
     test('shows Talking while held', () => {

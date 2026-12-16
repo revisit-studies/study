@@ -129,7 +129,7 @@ vi.mock('../interface/AnalysisFooter', () => ({
 }));
 
 vi.mock('../interface/ScreenRecordingRejection', () => ({
-  ScreenRecordingRejection: () => <div role="dialog" aria-label="Recording Stopped" />,
+  ScreenRecordingRejection: () => <h3>Recording Stopped</h3>,
 }));
 
 vi.mock('../interface/DeviceWarning', () => ({
@@ -502,8 +502,10 @@ describe('StepRenderer', () => {
   test.each([false, true])('shows recording failure only outside Development Mode (dev=%s)', async (developmentMode) => {
     mockDevelopmentModeEnabled = developmentMode;
     recordingMocks.value = { isRejected: true, studyHasScreenRecording: false };
-    const { queryByRole } = await act(async () => render(<StepRenderer />));
-    expect(!!queryByRole('dialog', { name: 'Recording Stopped' })).toBe(!developmentMode);
+    const { queryByRole, getByTestId } = await act(async () => render(<StepRenderer />));
+    // It replaces the task in the main area, so the header can still show the recording error.
+    expect(!!queryByRole('heading', { name: 'Recording Stopped' })).toBe(!developmentMode);
+    expect(!!getByTestId('outlet').closest('[hidden]')).toBe(!developmentMode);
   });
 
   test.each([
