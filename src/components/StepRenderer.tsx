@@ -1,5 +1,5 @@
 import {
-  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Text, useComputedColorScheme,
+  ActionIcon, AppShell, Button, Center, Flex, Group, Loader, Menu, Modal, Stack, Text, Title, useComputedColorScheme,
 } from '@mantine/core';
 import { Outlet } from 'react-router';
 import {
@@ -30,7 +30,7 @@ import { studyComponentToIndividualComponent } from '../utils/handleComponentInh
 import { useCurrentComponent, useCurrentIdentifier, useCurrentStep } from '../routes/utils';
 import { useFetchStylesheet } from '../utils/fetchStylesheet';
 import { RecordingContext, useRecording } from '../store/hooks/useRecording';
-import { RecordingControls } from './interface/RecordingControls';
+import { RecordingStatus } from './interface/RecordingStatus';
 import { ScreenSharePreview } from './interface/ScreenSharePreview';
 import { useGamepad } from '../store/hooks/useGamepad';
 import { useParticipantSessionGuards } from '../utils/useParticipantSessionGuards';
@@ -111,10 +111,11 @@ export function StepRenderer({
     clickToRecord: screenRecording.clickToRecord,
   }, !isAnalysis && !startupInteractionBlocked);
 
-  const { isRejected: isScreenRecordingUserRejected } = screenRecording;
+  const {
+    isRejected: isScreenRecordingUserRejected, isRecordingBlocked, isMicrophoneBlocked, missingCapture, requestRecordingCapture,
+  } = screenRecording;
   const shareLabel = studyConfig.uiConfig.requireEntireScreen ? 'Share entire monitor' : 'Share screen';
-  const { isScreenShareBlocked } = screenRecording;
-  const { isMicrophoneBlocked } = screenRecording;
+  const captureLabel = missingCapture?.screen ? shareLabel : missingCapture?.webcam ? 'Turn on webcam' : 'Turn on microphone';
 
   const analysisHasScreenRecording = useStoreSelector((state) => state.analysisHasScreenRecording);
   const analysisHasWebcamRecording = useStoreSelector((state) => state.analysisHasWebcamRecording);
@@ -265,6 +266,9 @@ export function StepRenderer({
   });
 
   const { developmentModeEnabled, dataCollectionEnabled } = useMemo(() => modes, [modes]);
+  const showRecordingRejection = isScreenRecordingUserRejected && !developmentModeEnabled;
+  // Keep the live trial mounted, but out of view, while recording blocks it.
+  const hidesTrial = isMicrophoneBlocked || showRecordingRejection;
 
   // No default value for withSidebar since it's a required field in uiConfig
   const sidebarOpen = useMemo(() => ((((analysisHasScreenRecording || analysisHasWebcamRecording) && analysisCanPlayScreenRecording) || currentComponent === 'end' || (isCompleted && !isAnalysis)) ? false : (componentConfig.withSidebar ?? studyConfig.uiConfig.withSidebar)), [analysisHasScreenRecording, analysisHasWebcamRecording, analysisCanPlayScreenRecording, currentComponent, componentConfig.withSidebar, studyConfig.uiConfig.withSidebar, isCompleted, isAnalysis]);
@@ -384,7 +388,7 @@ export function StepRenderer({
     width: sidebarWidth,
     top: showTitleBar ? 70 : 0,
     bottom: isAnalysis ? 125 + (hasAudio ? 55 : 0) : 0,
-    sidebarOpen: sidebarOpen && !isMicrophoneBlocked,
+    sidebarOpen: sidebarOpen && !hidesTrial && !isRecordingBlocked,
   };
 
   return (
@@ -414,7 +418,7 @@ export function StepRenderer({
                   position: 'fixed', right: 10, top: 10, zIndex: 100,
                 }}
               >
-                <RecordingControls />
+                <RecordingStatus developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled={dataCollectionEnabled} />
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
                     <ActionIcon
@@ -437,9 +441,6 @@ export function StepRenderer({
               </Group>
             )}
             <DeviceWarning developmentModeEnabled={developmentModeEnabled} />
-            {isScreenRecordingUserRejected
-              && !(screenRecording.studyHasScreenRecording && developmentModeEnabled)
-              && <ScreenRecordingRejection />}
             <HelpModal />
             <AlertModal />
             <ConfigVersionWarningModal />
@@ -483,7 +484,7 @@ export function StepRenderer({
               <TrialProvenanceBoundary>
                 {/* Hold the sidebar's place during startup, until the live sidebar renders. */}
                 {startupInteractionBlocked && <SidebarFrame {...sidebarLayout} />}
-                {!startupInteractionBlocked && !isScreenShareBlocked && <AppNavBar {...sidebarLayout} />}
+                {!startupInteractionBlocked && !isRecordingBlocked && <AppNavBar {...sidebarLayout} />}
                 {/* 10px is the gap between the sidebar and the main content */}
                 <AppShell.Main
                   className="main"
@@ -492,7 +493,7 @@ export function StepRenderer({
                     display: 'flex',
                     flexDirection: 'column',
                   }}
-                  w={sidebarOpen && !isMicrophoneBlocked ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
+                  w={sidebarLayout.sidebarOpen ? `calc(100% - ${sidebarWidth}px - 10px)` : '100%'}
                 >
                   {!showTitleBar && !showStudyBrowser && developmentModeEnabled && (
                   <Button
@@ -524,30 +525,40 @@ export function StepRenderer({
                       />
                     )}
                     {!startupInteractionBlocked && isAnalysis && <GlobalStoreHistory />}
-                    {!startupInteractionBlocked && !isScreenShareBlocked && (
+                    {!startupInteractionBlocked && (showRecordingRejection || isRecordingBlocked) && (
+                      <Stack align="center" py="xl" px="md" ta="center">
+                        {showRecordingRejection ? <ScreenRecordingRejection /> : (
+                          <>
+                            <Title order={3}>Recording required</Title>
+                            {missingCapture?.screen ? (
+                              <>
+                                <Text>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</Text>
+                                {screenRecording.entireScreenCompatibilityMessage && <Text>{screenRecording.entireScreenCompatibilityMessage}</Text>}
+                              </>
+                            ) : <Text>{missingCapture?.webcam && missingCapture.microphone ? 'Turn on your webcam and microphone to continue this task.' : missingCapture?.webcam ? 'Turn on your webcam to continue this task.' : 'Turn on your microphone to continue this task.'}</Text>}
+                            {missingCapture?.screen && screenRecording.entireScreenConfirmationPending ? (
+                              <>
+                                <ScreenSharePreview />
+                                <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
+                              </>
+                            ) : <Button onClick={() => requestRecordingCapture()}>{captureLabel}</Button>}
+                            <div role="alert">
+                              {screenRecording.screenRecordingError && <Text c="red">{screenRecording.screenRecordingError}</Text>}
+                              {screenRecording.webcamRecordingError && <Text c="red">{screenRecording.webcamRecordingError}</Text>}
+                              {screenRecording.audioRecordingError && <Text c="red">{screenRecording.audioRecordingError}</Text>}
+                            </div>
+                          </>
+                        )}
+                      </Stack>
+                    )}
+                    {!startupInteractionBlocked && !isRecordingBlocked && (
                       // Keep the live trial and its response history mounted during microphone recovery.
-                      <div hidden={isMicrophoneBlocked} style={{ display: isMicrophoneBlocked ? 'none' : 'contents' }}>
+                      <div hidden={hidesTrial} style={{ display: hidesTrial ? 'none' : 'contents' }}>
                         <Outlet />
                       </div>
                     )}
-                    {!startupInteractionBlocked && isScreenShareBlocked && !isScreenRecordingUserRejected && (
-                      <div>
-                        <p>{studyConfig.uiConfig.requireEntireScreen ? 'Share an entire monitor to continue this task.' : 'Share your screen to continue this task.'}</p>
-                        {screenRecording.entireScreenCompatibilityMessage && <p>{screenRecording.entireScreenCompatibilityMessage}</p>}
-                        {screenRecording.entireScreenConfirmationPending ? (
-                          <>
-                            <ScreenSharePreview />
-                            <Button onClick={screenRecording.stopScreenCapture} variant="subtle">Stop sharing</Button>
-                          </>
-                        ) : <Button onClick={screenRecording.startScreenCapture}>{shareLabel}</Button>}
-                        <div role="alert">
-                          {screenRecording.screenRecordingError && <Text c="red" my="md">{screenRecording.screenRecordingError}</Text>}
-                          {screenRecording.audioRecordingError && <Text c="red" my="md">{screenRecording.audioRecordingError}</Text>}
-                        </div>
-                      </div>
-                    )}
                     {!startupInteractionBlocked && isMicrophoneBlocked && (
-                      <div>
+                      <Modal opened onClose={() => {}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} title="Microphone required">
                         <p>Your microphone is needed to continue this task.</p>
                         <Button onClick={screenRecording.retryAudioRecording} loading={screenRecording.isAudioRequestPending}>Try again</Button>
                         <div role="alert">
@@ -555,9 +566,9 @@ export function StepRenderer({
                             {screenRecording.isAudioRequestPending ? 'Checking your microphone…' : screenRecording.audioRecordingError}
                           </Text>
                         </div>
-                      </div>
+                      </Modal>
                     )}
-                    {!startupInteractionBlocked && isScreenShareBlocked && <RecordingBlockGuards />}
+                    {!startupInteractionBlocked && isRecordingBlocked && <RecordingBlockGuards />}
                   </div>
                 </AppShell.Main>
               </TrialProvenanceBoundary>

@@ -1026,7 +1026,7 @@ describe('useNextStep', () => {
   });
 
   test('waits for a required audio recording to start before submitting', async () => {
-    const recording = { isWaitingForAudioRecording: true } as ContextType<typeof RecordingContext>;
+    const recording = { isRequiredCaptureMissing: () => true } as ContextType<typeof RecordingContext>;
     const { result } = renderHook(() => useNextStep(), {
       wrapper: ({ children }: PropsWithChildren) => createElement(RecordingContext.Provider, { value: recording }, children),
     });

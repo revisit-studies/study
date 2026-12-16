@@ -87,7 +87,7 @@ vi.mock('../interface/AppAside', () => ({
   AppAside: () => <div data-testid="app-aside" />,
 }));
 
-vi.mock('../interface/RecordingControls', () => ({ RecordingControls: () => null }));
+vi.mock('../interface/RecordingStatus', () => ({ RecordingStatus: () => <div data-testid="recording-status" /> }));
 
 vi.mock('../interface/AppHeader', () => ({
   AppHeader: ({
@@ -129,7 +129,7 @@ vi.mock('../interface/AnalysisFooter', () => ({
 }));
 
 vi.mock('../interface/ScreenRecordingRejection', () => ({
-  ScreenRecordingRejection: () => null,
+  ScreenRecordingRejection: () => <h3>Recording Stopped</h3>,
 }));
 
 vi.mock('../interface/DeviceWarning', () => ({
@@ -278,7 +278,10 @@ vi.mock('react-router', () => ({
 
 vi.mock('@mantine/core', () => ({
   useComputedColorScheme: () => 'light',
+  Modal: ({ children, title }: { children: ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div>,
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Title: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
   ActionIcon: ({
     'aria-label': ariaLabel, children,
   }: { 'aria-label'?: string; children: ReactNode }) => (
@@ -494,16 +497,49 @@ describe('StepRenderer', () => {
     expect(getAllByTestId('outlet').length).toBeGreaterThan(0);
   });
 
-  test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
+  test.each([false, true])('shows recording failure only outside Development Mode (dev=%s)', async (developmentMode) => {
+    mockDevelopmentModeEnabled = developmentMode;
+    recordingMocks.value = { isRejected: true, studyHasScreenRecording: false };
+    const { queryByRole, getByRole, getByTestId } = await act(async () => render(<StepRenderer />));
+    // It replaces the task in the main area, so the header can still show the recording error.
+    const stopped = queryByRole('heading', { name: 'Recording Stopped' });
+    expect(stopped ? getByRole('main').contains(stopped) : false).toBe(!developmentMode);
+    expect(!!getByTestId('outlet').closest('[hidden]')).toBe(!developmentMode);
+  });
+
+  test.each([
+    [{ screen: true, webcam: false, microphone: false }, 'Share your screen', 'Share screen'],
+    [{ screen: false, webcam: true, microphone: false }, 'Turn on your webcam', 'Turn on webcam'],
+    [{ screen: false, webcam: true, microphone: true }, 'Turn on your webcam and microphone', 'Turn on webcam'],
+    [{ screen: false, webcam: false, microphone: true }, 'Turn on your microphone', 'Turn on microphone'],
+  ] as const)('requests missing capture from the recording blocker (%j)', async (missingCapture, message, button) => {
+    const requestRecordingCapture = vi.fn();
+    recordingMocks.value = {
+      isRejected: false, isRecordingBlocked: true, missingCapture, requestRecordingCapture,
+    };
+    const { getByRole, getByText } = await act(async () => render(<StepRenderer />));
+
+    const heading = getByRole('heading', { name: 'Recording required' });
+    const main = getByRole('main');
+    expect(main.contains(heading)).toBe(true);
+    expect(main.getAttribute('data-sidebar-open')).toBe('false');
+    expect(getByText(`${message} to continue this task.`)).not.toBeNull();
+    getByRole('button', { name: button }).click();
+    expect(requestRecordingCapture).toHaveBeenCalledOnce();
+  });
+
+  test('keeps one persistent alert region in the recording blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      isScreenShareBlocked: true,
+      isRecordingBlocked: true,
+      missingCapture: { screen: true, webcam: false, microphone: false },
       screenRecordingError,
       audioRecordingError,
     });
     recordingMocks.value = blocked(null, null);
 
     const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
+    expect(getByRole('heading', { name: 'Recording required' })).not.toBeNull();
     const alert = getByRole('alert');
     const lines = () => Array.from(alert.children);
     const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {
@@ -530,7 +566,7 @@ describe('StepRenderer', () => {
     const retryAudioRecording = vi.fn();
     const blockedMicrophone = (isAudioRequestPending: boolean) => ({
       isRejected: false,
-      isScreenShareBlocked: false,
+      isRecordingBlocked: false,
       isMicrophoneBlocked: true,
       isAudioRequestPending,
       retryAudioRecording,
@@ -544,6 +580,7 @@ describe('StepRenderer', () => {
 
     const outlet = queryByTestId('outlet');
     expect(outlet?.closest('[hidden]')).not.toBeNull();
+    expect(getByRole('dialog', { name: 'Microphone required' })).not.toBeNull();
     expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
     expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
     expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
@@ -641,9 +678,11 @@ describe('StepRenderer', () => {
 
   test('offers PDF export when the title bar is hidden', async () => {
     mockShowTitleBar = false;
-    const { getByRole, queryByRole } = await act(async () => render(<StepRenderer />));
+    const { getByRole, getByTestId, queryByRole } = await act(async () => render(<StepRenderer />));
 
     expect(getByRole('button', { name: 'Study actions' })).toBeDefined();
+    // Recording status and warnings stay visible without the header.
+    expect(getByTestId('recording-status')).toBeDefined();
     expect(queryByRole('button', { name: 'Export PDF' })).toBeNull();
     getByRole('button', { name: 'Export page as PDF' }).click();
 

@@ -1,10 +1,21 @@
 import { Button } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRecordingContext } from '../../store/hooks/useRecording';
 
 export function ScreenSharePreview() {
-  const { recordVideoRef, entireScreenConfirmationPending, confirmEntireScreen } = useRecordingContext();
+  const {
+    screenMediaStream, isScreenCapturing, entireScreenConfirmationPending, confirmEntireScreen,
+  } = useRecordingContext();
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    setSize(undefined);
+    if (!video || !isScreenCapturing) return undefined;
+    video.srcObject = screenMediaStream.current;
+    if (video.srcObject) video.play().catch(() => undefined);
+    return () => { video.srcObject = null; };
+  }, [isScreenCapturing, screenMediaStream]);
   const { width: screenWidth, height: screenHeight } = window.screen;
   // The track can report logical or device pixels. A mismatch is advisory.
   const sizeMismatch = size && screenWidth > 0 && screenHeight > 0
@@ -17,7 +28,7 @@ export function ScreenSharePreview() {
     <>
       <p><strong>Screen Preview</strong></p>
       <video
-        ref={recordVideoRef}
+        ref={videoRef}
         autoPlay
         playsInline
         muted

@@ -8,6 +8,7 @@ import {
 import {
   getRecordingLabel, PANEL_WIDTH, PAUSED_REMINDER, PAUSED_REMINDER_DELAY_MS, RecordingControls,
 } from '../RecordingControls';
+import { getRecordingState, type RecordingState } from '../recordingState';
 
 const webcamStream = { id: 'webcam' };
 const screenStream = { id: 'screen' };
@@ -25,10 +26,17 @@ let mockedRecordingContext = {
   isWebcamCapturing: false,
   screenMediaStream: { current: screenStream as unknown as MediaStream | null },
   isScreenCapturing: false,
+  requestRecordingCapture: vi.fn(),
+  retryAudioRecording: vi.fn(),
+  entireScreenConfirmationPending: false,
 };
 
 vi.mock('../../../store/hooks/useRecording', () => ({
   useRecordingContext: () => mockedRecordingContext,
+}));
+
+vi.mock('../ScreenSharePreview', () => ({
+  ScreenSharePreview: () => <div data-testid="screen-share-preview" />,
 }));
 
 vi.mock('../RecordingAudioWaveform', () => ({
@@ -72,6 +80,9 @@ beforeEach(() => {
     isWebcamCapturing: false,
     screenMediaStream: { current: screenStream as unknown as MediaStream },
     isScreenCapturing: true,
+    requestRecordingCapture: vi.fn(),
+    retryAudioRecording: vi.fn(),
+    entireScreenConfirmationPending: false,
   };
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
@@ -85,12 +96,39 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-function renderControls() {
-  return render(
-    <MantineProvider>
-      <RecordingControls />
-    </MantineProvider>,
-  );
+/** The state of a participant's recordings, from the mocked recording flags. */
+function recordingState(): RecordingState {
+  const context = mockedRecordingContext;
+  const video = (recording: boolean, capturing: boolean) => ({
+    expected: recording, recording, capturing, error: null,
+  });
+  return getRecordingState({
+    developmentModeEnabled: false,
+    dataCollectionEnabled: true,
+    showDevelopmentRecordingError: true,
+    isTerminalPage: false,
+    isRecordingBlocked: false,
+    isRecordingPaused: context.isRecordingPaused,
+    isMuted: context.isMuted,
+    canRestartCapture: true,
+    canRetryMicrophone: false,
+    screen: {
+      ...video(context.isScreenRecording, context.isScreenCapturing),
+      confirmationPending: context.entireScreenConfirmationPending,
+    },
+    webcam: video(context.isWebcamRecording, context.isWebcamCapturing),
+    microphone: {
+      expected: context.isAudioRecording, recording: context.isAudioRecording, available: true, waiting: false, off: false, error: null,
+    },
+  })!;
+}
+
+function controls(state = recordingState()) {
+  return <MantineProvider><RecordingControls state={state} /></MantineProvider>;
+}
+
+function renderControls(state?: RecordingState) {
+  return render(controls(state));
 }
 
 const headerButton = () => screen.getByRole('button', { name: /\. (Show|Hide) recording controls$/ });
@@ -125,12 +163,6 @@ describe('getRecordingLabel', () => {
 });
 
 describe('RecordingControls', () => {
-  test('renders nothing when nothing is recording', () => {
-    mockedRecordingContext = { ...mockedRecordingContext, isScreenRecording: false };
-    renderControls();
-    expect(screen.queryByRole('button')).toBeNull();
-  });
-
   test('shows an icon in the header for each active recording', () => {
     mockedRecordingContext = { ...mockedRecordingContext, isWebcamRecording: true, isAudioRecording: true };
     renderControls();
@@ -222,7 +254,7 @@ describe('RecordingControls', () => {
     expect(panel.querySelector('.tabler-icon-video')).toBeTruthy();
 
     mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
-    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+    rerender(controls());
 
     expect(screen.getByTestId('recording-icon-screen').classList.contains('tabler-icon-screen-share-off')).toBe(true);
     expect(screen.getByTestId('recording-icon-webcam').classList.contains('tabler-icon-video-off')).toBe(true);
@@ -235,7 +267,7 @@ describe('RecordingControls', () => {
     expect(headerButton().className).not.toMatch(/pausedPulse/);
 
     mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: true };
-    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+    rerender(controls());
     expect(headerButton().className).toMatch(/pausedPulse/);
   });
 
@@ -259,7 +291,7 @@ describe('RecordingControls', () => {
       expect(screen.getByText(PAUSED_REMINDER)).toBeTruthy();
 
       mockedRecordingContext = { ...mockedRecordingContext, isRecordingPaused: false };
-      rerender(<MantineProvider><RecordingControls /></MantineProvider>);
+      rerender(controls());
       act(() => { vi.runOnlyPendingTimers(); });
       expect(screen.queryByText(PAUSED_REMINDER)).toBeNull();
     });
@@ -309,8 +341,8 @@ describe('RecordingControls', () => {
     expect(panel.querySelector('[data-testid="audio-waveform"]')).toBeNull();
 
     mockedRecordingContext = { ...mockedRecordingContext, isMuted: true, clickToRecord: true };
-    rerender(<MantineProvider><RecordingControls /></MantineProvider>);
-    expect(screen.getByText('Hold mic button to talk')).toBeTruthy();
+    rerender(controls());
+    expect(screen.getByText('Hold to talk')).toBeTruthy();
   });
 
   test('shows the screen preview below the webcam preview', async () => {
@@ -357,5 +389,108 @@ describe('RecordingControls', () => {
 
     const video = screen.getByLabelText('Webcam preview') as HTMLVideoElement;
     expect(video.srcObject).toBe(webcamStream);
+  });
+
+  describe('warnings, errors, and waiting', () => {
+    const warning: RecordingState = {
+      tone: 'warning',
+      media: [{ medium: 'screen', status: 'recording' }, { medium: 'webcam', status: 'missing', action: 'restart' }],
+      pillText: 'Not recording',
+      title: 'Webcam not recording',
+      help: 'Development Mode lets you browse without recording.',
+    };
+
+    test('explains a missing webcam in an orange button and requests only that source', async () => {
+      renderControls(warning);
+      expect(headerButton().getAttribute('aria-label')).toBe('Webcam not recording. Show recording controls');
+      expect(headerButton().textContent).toContain('Not recording');
+      expect(headerButton().querySelector('.tabler-icon-alert-triangle')).toBeTruthy();
+      expect(screen.getByTestId('recording-icon-webcam').classList.contains('tabler-icon-video-off')).toBe(true);
+
+      const panel = await openPanel();
+      expect(panel.textContent).toContain('Webcam not recording');
+      expect(panel.textContent).toContain('Webcam off');
+      expect(panel.textContent).toContain('Development Mode lets you browse without recording.');
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('webcam');
+    });
+
+    test('asks to confirm a whole-monitor share restarted from the panel', async () => {
+      mockedRecordingContext = {
+        ...mockedRecordingContext, isScreenRecording: false, isWebcamRecording: true, entireScreenConfirmationPending: true,
+      };
+      renderControls(recordingState());
+      await openPanel();
+      expect(screen.getByTestId('screen-share-preview')).toBeTruthy();
+      expect(screen.queryByText('Screen not shared')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
+    });
+
+    test('turns the webcam back on directly in a study without screen recording', async () => {
+      renderControls({ ...warning, media: [{ medium: 'webcam', status: 'missing', action: 'restart' }] });
+      await openPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('webcam');
+    });
+
+    test('shows a participant error in a solid red button without a warning icon, with the error in the panel', async () => {
+      renderControls({
+        tone: 'error',
+        media: [{
+          medium: 'screen', status: 'error', error: 'Recording permission denied', action: 'restart',
+        }],
+        pillText: 'Recording error',
+        title: 'Recording error',
+        help: null,
+      });
+      expect(headerButton().textContent).toContain('Recording error');
+      expect(headerButton().className).toMatch(/errorPulse/);
+      expect(headerButton().querySelector('.tabler-icon-alert-triangle')).toBeNull();
+
+      const panel = await openPanel();
+      expect(panel.textContent).toContain('Recording permission denied');
+      expect(panel.textContent).toContain('Screen not shared');
+      fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+      expect(mockedRecordingContext.requestRecordingCapture).toHaveBeenCalledWith('screen');
+    });
+
+    test('retries a blocked audio-only microphone from the panel', async () => {
+      renderControls({
+        tone: 'error',
+        media: [{
+          medium: 'microphone', status: 'error', error: 'Your browser blocked the microphone.', action: 'retry',
+        }],
+        pillText: 'Recording error',
+        title: 'Recording error',
+        help: null,
+      });
+      await openPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(mockedRecordingContext.retryAudioRecording).toHaveBeenCalled();
+    });
+
+    test('shows waiting with text only, and no pause button while nothing records', async () => {
+      renderControls({
+        tone: 'waiting', media: [{ medium: 'microphone', status: 'waiting' }], pillText: 'Waiting', title: 'Waiting for microphone', help: 'Recording starts once you allow access.',
+      });
+      expect(headerButton().textContent).toContain('Waiting');
+      expect(headerButton().querySelector('.tabler-icon-point-filled, .tabler-icon-alert-triangle')).toBeNull();
+      await openPanel();
+      expect(screen.queryByRole('button', { name: 'Pause all recordings' })).toBeNull();
+    });
+
+    test('lists media this page does not record', async () => {
+      renderControls({
+        tone: 'idle',
+        media: [{ medium: 'screen', status: 'off' }, { medium: 'microphone', status: 'off' }],
+        pillText: null,
+        title: 'Not recording on this page',
+        help: 'Recording resumes on the next task that records.',
+      });
+      expect(headerButton().getAttribute('aria-label')).toBe('Not recording on this page. Show recording controls');
+      const panel = await openPanel();
+      expect(screen.getAllByText('Not recording')).toHaveLength(2);
+      expect(panel.querySelector('video')).toBeNull();
+    });
   });
 });

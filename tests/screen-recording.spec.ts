@@ -49,6 +49,7 @@ async function openRecordingTrial(page: Page, configure: (config: StudyConfig) =
     const config: StudyConfig = await (await route.fetch()).json();
     config.uiConfig.allowPauseRecording = true;
     config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task'] };
+    config.components.introduction = { ...config.components.introduction, recordWebcam: false, recordAudio: false };
     configure(config);
     await route.fulfill({ json: config });
   });
@@ -271,7 +272,7 @@ test('requires a fresh push-to-talk hold after pausing during a hold', async ({ 
   });
   const microphoneEnabled = () => page.evaluate(() => (window as CaptureWindow).testMicTrack?.enabled);
   const panel = await openRecordingControls(page);
-  const holdMic = page.getByRole('button', { name: 'Click and hold to unmute microphone' });
+  const holdMic = page.getByRole('button', { name: 'Hold to talk' });
   await expect.poll(microphoneEnabled).toBe(false);
   await holdMic.hover();
   await page.mouse.down();
@@ -341,7 +342,12 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
   await expect(answer).toBeVisible();
   await answer.fill('4');
   await page.evaluate(() => (window as CaptureWindow).stopTestShare?.());
-  await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
+  // The header stays visible beside the stopped task and explains what happened.
+  await page.getByRole('button', { name: 'Recording error. Show recording controls' }).click();
+  const stoppedPanel = page.getByRole('dialog', { name: 'Recording controls' });
+  await expect(stoppedPanel.getByText('Screen sharing stopped.')).toBeVisible();
+  await stoppedPanel.getByRole('button', { name: 'Hide recording controls' }).click();
   expect(await readParticipantRecording(page, studyId, taskId)).toBeNull();
 
   const readRecordings = () => page.evaluate((task) => new Promise<{ key: string; size: number }[]>((resolve, reject) => {
@@ -469,6 +475,60 @@ test('pauses and resumes the screen recording from the header without ending cap
   expect(recordingEvents[0][0]).toBeGreaterThanOrEqual(trial.startTime);
   expect(recordingEvents[1][0]).toBeGreaterThanOrEqual(recordingEvents[0][0]);
   expect(recordingEvents[1][0]).toBeLessThanOrEqual(trial.endTime);
+});
+
+test('warns in Development Mode when a task explicitly records before permission', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    Object.assign(config.uiConfig, { recordAudio: true, recordWebcam: true });
+    config.components.introduction = { ...config.components.introduction, recordScreen: true };
+    await route.fulfill({ json: config });
+  });
+
+  await page.goto(`/${studyId}`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Screen not recording. Show recording controls' })).toBeVisible();
+});
+
+for (const [setting, source] of [['recordWebcam', 'webcam'], ['recordAudio', 'microphone']] as const) {
+  test(`requires an explicitly recorded ${source} before the later screen permission task`, async ({ page }) => {
+    await page.route(`**/${studyId}/config.json`, async (route) => {
+      const config: StudyConfig = await (await route.fetch()).json();
+      config.components.introduction = { ...config.components.introduction, [setting]: true };
+      await route.fulfill({ json: config });
+    });
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        if (constraints?.video) return document.createElement('canvas').captureStream();
+        const audioContext = new AudioContext();
+        return audioContext.createMediaStreamDestination().stream;
+      };
+    });
+
+    await disableDevelopmentMode(page, studyId);
+    await page.goto(`/${studyId}`);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Recording required' })).toBeVisible();
+    await expect(main.getByText(`Turn on your ${source} to continue this task.`)).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+    await main.getByRole('button', { name: `Turn on ${source}` }).click();
+    await expect(main.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  });
+}
+
+test('shows inherited webcam and microphone requirements in Browse Components', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    Object.assign(config.uiConfig, { recordAudio: true, recordWebcam: true });
+    await route.fulfill({ json: config });
+  });
+
+  await page.goto(`/${studyId}/reviewer-introduction`);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Webcam and microphone not recording. Show recording controls' })).toBeVisible();
 });
 
 test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {
@@ -611,10 +671,13 @@ test('records intentional edits and resumes past a saved question after reload w
 test('Development Mode can skip sharing through the Study Browser', async ({ page }) => {
   await page.goto(`/${studyId}`);
   await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  const recordingWarning = page.getByRole('banner').getByRole('button', { name: /not recording\. Show recording controls$/ });
+  await expect(recordingWarning).toHaveCount(0);
   const task = page.getByText('recorded_task', { exact: true });
   await expect(task).toBeVisible();
   await advanceStudyStep(page, () => task.click());
   await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+  await expect(recordingWarning).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share entire monitor' })).toHaveCount(0);
 });
 

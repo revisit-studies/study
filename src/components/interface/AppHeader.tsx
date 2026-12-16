@@ -10,7 +10,6 @@ import {
   Menu,
   Progress,
   Space,
-  ThemeIcon,
   Title,
   Tooltip,
   useComputedColorScheme,
@@ -19,15 +18,11 @@ import {
   IconChartHistogram,
   IconDotsVertical,
   IconMail,
-  IconMicrophone,
-  IconMicrophoneOff,
   IconSchema,
-  IconScreenShareOff,
   IconUserPlus,
-  IconVideoOff,
 } from '@tabler/icons-react';
 import {
-  ReactNode, useEffect, useMemo, useRef, useState,
+  useEffect, useMemo, useRef, useState,
 } from 'react';
 import { useHref, useParams } from 'react-router';
 import { useCurrentComponent, useCurrentStep, useStudyId } from '../../routes/utils';
@@ -38,11 +33,8 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { calculateProgressData } from '../../storage/engines/utils/storageEngineHelpers';
 import { PREFIX } from '../../utils/Prefix';
 import { getNewParticipant } from '../../utils/nextParticipant';
-import { RecordingControls } from './RecordingControls';
+import { RecordingStatus } from './RecordingStatus';
 import { getHelpTextPath, studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
-import { useRecordingContext } from '../../store/hooks/useRecording';
-import { hideNotification, showNotification } from '../../utils/notifications';
-import { getMutedInstruction } from '../../utils/recordingWarnings';
 import classes from './AppHeader.module.css';
 import { useDeviceRules } from '../../utils/useDeviceRules';
 import {
@@ -56,54 +48,6 @@ import {
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { PdfExportMenuItem } from './PdfExportMenuItem';
 import { getStudyLogoUrl } from '../../utils/studyLogo';
-
-type MediaStatus = 'recording' | 'off' | 'error';
-
-const ICON_PROPS = { style: { width: '70%', height: '70%' }, stroke: 1.5 };
-const TOOLTIP_EVENTS = { hover: true, focus: true, touch: true };
-
-const MEDIA_LABELS = {
-  screen: {
-    recording: () => 'Your screen is being recorded',
-    off: () => 'Your screen is not being recorded on this page',
-    error: (message: string | null) => `Screen recording error: ${message}`,
-  },
-  webcam: {
-    recording: () => 'Your webcam is being recorded',
-    off: () => 'Your webcam is not being recorded on this page',
-    error: (message: string | null) => `Webcam recording error: ${message}`,
-  },
-  microphone: {
-    off: () => 'Audio is not being recorded on this page',
-    waiting: () => 'Waiting for microphone permission',
-    error: (message: string | null) => `Microphone error: ${message}`,
-  },
-};
-
-function getMediaStatus(error: string | null, isRecording: boolean, isCapturing: boolean): MediaStatus | null {
-  if (error) return 'error';
-  if (isRecording) return 'recording';
-  return isCapturing ? 'off' : null;
-}
-
-function MediaStatusIcon({ status, label, icon }: { status: MediaStatus; label: string; icon: ReactNode }) {
-  return (
-    <Tooltip label={label} multiline maw={320} events={TOOLTIP_EVENTS}>
-      <ThemeIcon
-        key={status === 'error' ? label : status}
-        color={status === 'off' ? 'gray' : status === 'error' ? 'red.9' : 'red'}
-        variant={status === 'error' ? 'filled' : 'light'}
-        size="md"
-        role="img"
-        aria-label={label}
-        tabIndex={0}
-        className={status === 'error' ? classes.errorPulse : undefined}
-      >
-        {icon}
-      </ThemeIcon>
-    </Tooltip>
-  );
-}
 
 export function AppHeader({
   developmentModeEnabled,
@@ -164,28 +108,6 @@ export function AppHeader({
   const lastProgressRef = useRef<number>(0);
 
   const {
-    isScreenRecording,
-    isAudioRecording,
-    isWebcamRecording,
-    setIsMuted,
-    isMuted,
-    clickToRecord,
-    isSpeakingWhileMuted,
-    showMutedWarning,
-    screenRecordingError,
-    captureErrorMedium,
-    audioRecordingError,
-    currentComponentHasAudioRecording,
-    audioStatus,
-    isAudioRequestPending,
-    isScreenShareBlocked,
-    studyHasAudioRecording,
-    isScreenCapturing,
-    isWebcamCapturing,
-    isMicrophonePermissionGranted,
-    isRecordingPaused,
-  } = useRecordingContext();
-  const {
     isBrowserAllowed,
     isDeviceAllowed,
     isInputAllowed,
@@ -197,41 +119,6 @@ export function AppHeader({
   const showDefaultSupabaseWarning = shouldWarnForDefaultSupabaseConfig();
   // Use the engine actually in use, since a study can switch to local storage at runtime.
   const showLocalStorageWarning = shouldWarnForLocalStorage({ storageEngine: storageEngine?.getEngine() });
-  const isRecordingPermissionPage = currentComponent === '$screen-recording.components.screenRecordingPermission'
-    || currentComponent === '$webcam-recording.components.webcamRecordingPermission';
-  // Permission pages and the screen-share blocker request the microphone for later pages, so show its result there too.
-  const showAudioStatus = currentComponentHasAudioRecording
-    || isAudioRecording
-    || ((isRecordingPermissionPage || isScreenShareBlocked) && audioStatus !== 'idle');
-  // Microphone access is granted up front, so make it explicit when this page is not recording audio.
-  // A dynamic block reports idle audio while its next trial loads, so wait for the trial.
-  const showAudioNotRecorded = studyHasAudioRecording
-    && isMicrophonePermissionGranted
-    && audioStatus === 'idle'
-    && currentComponent !== '__dynamicLoading';
-  const microphoneError = showAudioStatus && audioStatus === 'denied' ? audioRecordingError : null;
-  const screenError = captureErrorMedium === 'screen' ? screenRecordingError : null;
-  const webcamError = captureErrorMedium === 'webcam' ? screenRecordingError : null;
-  // Click-to-record pages wait visibly; elsewhere only the first prompt is slow enough to show.
-  const isWaitingForMicrophone = showAudioStatus && audioStatus === 'pending'
-    && (clickToRecord || (isAudioRequestPending && !isMicrophonePermissionGranted));
-  const recordingErrors = [screenError, webcamError, microphoneError].filter((error): error is string => !!error);
-  const isAudioActivelyRecording = audioStatus === 'recording' && !isMuted;
-  const isAnythingRecording = isScreenRecording || isWebcamRecording || isAudioActivelyRecording;
-  const screenStatus = getMediaStatus(screenError, isScreenRecording, isScreenCapturing);
-  const webcamStatus = getMediaStatus(webcamError, isWebcamRecording, isWebcamCapturing);
-  const showRecordingStatus = recordingErrors.length > 0 || isAnythingRecording || !!screenStatus || !!webcamStatus
-    || showAudioStatus || showAudioNotRecorded;
-
-  useEffect(() => {
-    if (!(isMuted && isSpeakingWhileMuted)) return undefined;
-
-    const notificationId = showNotification({ title: 'You are muted', message: getMutedInstruction(clickToRecord), color: 'red' });
-
-    return () => {
-      hideNotification(notificationId);
-    };
-  }, [clickToRecord, isMuted, isSpeakingWhileMuted]);
 
   const { funcIndex } = useParams();
 
@@ -316,67 +203,7 @@ export function AppHeader({
 
         <Flex align="center" justify="flex-end" gap="xs" miw={0} style={{ flex: '1 1 0' }}>
           <Group className={classes.recordingStatuses} wrap="nowrap" gap="xs">
-            {showRecordingStatus && (
-
-            <Group gap="xs" wrap="nowrap">
-              {recordingErrors.length > 0 && (
-                <Tooltip label={recordingErrors.join(' ')} multiline maw={320} events={TOOLTIP_EVENTS}>
-                  <Badge key={recordingErrors.join()} color="red.9" variant="filled" size="lg" className={classes.errorPulse} tabIndex={0} role="alert">
-                    Recording error
-                  </Badge>
-                </Tooltip>
-              )}
-              {/* Active recordings, their previews and the pause control live in the recording controls. */}
-              <RecordingControls />
-              {screenStatus && screenStatus !== 'recording' && (
-              <MediaStatusIcon
-                status={screenStatus}
-                label={MEDIA_LABELS.screen[screenStatus](screenError)}
-                icon={<IconScreenShareOff {...ICON_PROPS} />}
-              />
-              )}
-              {webcamStatus && webcamStatus !== 'recording' && (
-              <MediaStatusIcon
-                status={webcamStatus}
-                label={MEDIA_LABELS.webcam[webcamStatus](webcamError)}
-                icon={<IconVideoOff {...ICON_PROPS} />}
-              />
-              )}
-              {microphoneError ? (
-                <MediaStatusIcon status="error" label={MEDIA_LABELS.microphone.error(microphoneError)} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
-              ) : isWaitingForMicrophone ? (
-                <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.waiting()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
-              ) : clickToRecord && showAudioStatus && isRecordingPaused ? (
-                <Tooltip label="Recording is paused">
-                  <ActionIcon color="gray" variant="light" size="md" aria-label="Microphone pending" data-disabled aria-disabled tabIndex={-1}>
-                    <IconMicrophoneOff {...ICON_PROPS} />
-                  </ActionIcon>
-                </Tooltip>
-              ) : clickToRecord && showAudioStatus && (
-              <Tooltip label={showMutedWarning ? 'You are still muted. Press and hold to unmute.' : 'Press and hold to unmute.'} opened={showMutedWarning || undefined}>
-                <ActionIcon
-                  className={showMutedWarning ? classes.micBlink : undefined}
-                  color="blue"
-                  variant="light"
-                  size="md"
-                  aria-label="Click and hold to unmute microphone"
-                  onPointerDown={(event) => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    setIsMuted(false);
-                  }}
-                  onPointerUp={() => setIsMuted(true)}
-                  onPointerCancel={() => setIsMuted(true)}
-                  onLostPointerCapture={() => setIsMuted(true)}
-                >
-                  {isMuted ? <IconMicrophoneOff {...ICON_PROPS} /> : <IconMicrophone {...ICON_PROPS} />}
-                </ActionIcon>
-              </Tooltip>
-              )}
-              {!microphoneError && showAudioNotRecorded && (
-              <MediaStatusIcon status="off" label={MEDIA_LABELS.microphone.off()} icon={<IconMicrophoneOff {...ICON_PROPS} />} />
-              )}
-            </Group>
-            )}
+            <RecordingStatus developmentModeEnabled={developmentModeEnabled} dataCollectionEnabled={dataCollectionEnabled} />
             {storageEngineFailedToConnect && <Tooltip multiline withArrow arrowSize={6} w={300} label="Failed to connect to the storage engine. Study data will not be saved. Check your connection or restart the app."><Badge size="lg" color="red.9" autoContrast>Storage Disconnected</Badge></Tooltip>}
             {showDefaultFirebaseWarning && (
             <Tooltip multiline withArrow arrowSize={6} w={360} label={DEFAULT_FIREBASE_WARNING_MESSAGE}>

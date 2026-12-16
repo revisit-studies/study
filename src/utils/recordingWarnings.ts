@@ -24,6 +24,6 @@ export function isSpeakingAtLevel(rmsLevel: number, wasSpeaking: boolean) {
 
 export function getMutedInstruction(clickToRecord: boolean) {
   return clickToRecord
-    ? 'Your microphone is muted. Press and hold the microphone icon to unmute.'
+    ? 'Your microphone is muted. Press and hold the Hold to talk button to speak.'
     : 'Your microphone is muted. Click the microphone icon to unmute.';
 }

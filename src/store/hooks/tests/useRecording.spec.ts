@@ -18,6 +18,8 @@ const mockAssetOwner = vi.hoisted(() => ({ trialAssetEntry: undefined as { ident
 
 let mockRecordingConfig = {
   studyHasScreenRecording: false,
+  hasRecordingPermissionStep: false,
+  isAfterRecordingPermission: false,
   studyHasAudioRecording: false,
   studyHasWebcamRecording: false,
   currentComponentHasAudioRecording: false,
@@ -45,6 +47,7 @@ const mockRecorderInstances: MockMediaRecorder[] = [];
 const mockTrackFactory = () => ({
   stop: vi.fn(),
   enabled: true,
+  readyState: 'live',
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
   clone: vi.fn(() => mockTrackFactory()),
@@ -173,6 +176,8 @@ vi.mock('../../store', async () => ({
 beforeEach(() => {
   mockRecordingConfig = {
     studyHasScreenRecording: false,
+    hasRecordingPermissionStep: false,
+    isAfterRecordingPermission: false,
     studyHasAudioRecording: false,
     studyHasWebcamRecording: false,
     currentComponentHasAudioRecording: false,
@@ -258,11 +263,6 @@ describe('useRecording', () => {
     expect(result.current.studyHasScreenRecording).toBe(false);
   });
 
-  test('recordAudio reflects config', () => {
-    const { result } = renderHook(() => useRecording());
-    expect(result.current.recordAudio).toBe(false);
-  });
-
   test('stopScreenCapture can be called with null refs without crashing', () => {
     const { result } = renderHook(() => useRecording());
     act(() => { result.current.stopScreenCapture(); });
@@ -324,7 +324,7 @@ describe('useRecording startScreenCapture', () => {
       { ...mockTrackFactory(), readyState: 'live', getSettings: () => ({}) } as ReturnType<typeof mockTrackFactory>,
     ]) as unknown as MediaStream;
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockImplementation(async () => screenStream());
-    const { result } = renderHook(() => useRecording());
+    const { result, rerender } = renderHook(() => useRecording());
 
     expect(result.current.entireScreenCompatibilityMessage).toMatch(/cannot verify .* confirm it in the preview/);
     act(() => { result.current.startScreenCapture(); });
@@ -336,6 +336,9 @@ describe('useRecording startScreenCapture', () => {
     expect(result.current.getVisitEntireScreenVerification()).toBe('participant-confirmed');
 
     act(() => { result.current.stopScreenCapture(); });
+    mockIdentifier = 'second_0';
+    mockAssetOwner.trialAssetEntry = { identifier: mockIdentifier, key: 'next-visit' };
+    rerender();
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.entireScreenConfirmationPending).toBe(true));
     expect(result.current.hasActiveScreenCapture()).toBe(false);
@@ -376,11 +379,11 @@ describe('useRecording startScreenCapture', () => {
     const { result, rerender } = renderHook(() => useRecording());
 
     expect(result.current.requiresScreenCapture).toBe(false);
-    expect(result.current.isScreenShareBlocked).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
 
     mockCurrentComponent = 'trial';
     rerender();
-    expect(result.current.isScreenShareBlocked).toBe(true);
+    expect(result.current.isRecordingBlocked).toBe(true);
   });
 
   test('success path: sets isScreenCapturing, isAudioCapturing, isMediaCapturing', async () => {
@@ -449,6 +452,7 @@ describe('useRecording startScreenCapture', () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: false,
+      isAfterRecordingPermission: false,
       studyHasAudioRecording: true,
     };
     const { result } = renderHook(() => useRecording());
@@ -497,7 +501,7 @@ describe('useRecording startScreenCapture', () => {
     const { result } = renderHook(() => useRecording());
 
     act(() => { result.current.startScreenCapture(); });
-    await waitFor(() => expect(result.current.screenRecordingError).toBe('Recording permission denied'));
+    await waitFor(() => expect(result.current.webcamRecordingError).toBe('Recording permission denied'));
     expect(screenStream.getTracks()[0].stop).toHaveBeenCalled();
   });
 
@@ -524,6 +528,141 @@ describe('useRecording startScreenCapture', () => {
 
     await waitFor(() => expect(result.current.isScreenCapturing).toBe(false));
     expect(screenStream.getTracks()[0].stop).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['screen', 0, 'screenRecordingError', 'Screen sharing stopped.'],
+    ['webcam', 1, 'webcamRecordingError', 'Your webcam stopped.'],
+    ['microphone', 2, 'audioRecordingError', 'Your microphone stopped.'],
+  ] as const)('reports a %s that stops during the study and preserves the other streams', async (medium, index, errorKey, message) => {
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      studyHasWebcamRecording: true,
+      studyHasAudioRecording: true,
+    };
+    const streams = [new MockMediaStream(), new MockMediaStream(), new MockMediaStream()];
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(streams[0] as unknown as MediaStream);
+    vi.mocked(navigator.mediaDevices.getUserMedia)
+      .mockResolvedValueOnce(streams[1] as unknown as MediaStream)
+      .mockResolvedValueOnce(streams[2] as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
+    const ended = streams[index].getTracks()[0].addEventListener.mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+    act(() => { ended(); });
+
+    expect(result.current[errorKey]).toBe(message);
+    expect(result.current.isScreenCapturing).toBe(medium !== 'screen');
+    expect(result.current.isWebcamCapturing).toBe(medium !== 'webcam');
+    expect(result.current.isAudioCapturing).toBe(medium !== 'microphone');
+    streams.forEach((stream, streamIndex) => {
+      expect(stream.getTracks()[0].stop).toHaveBeenCalledTimes(Number(streamIndex === index));
+    });
+  });
+
+  test('preserves webcam capture across a dynamic task after optional screen loss', async () => {
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      studyHasWebcamRecording: true,
+      currentComponentHasWebcamRecording: true,
+    };
+    mockStorageEngine = { saveWebcamRecording: vi.fn(async () => {}) };
+    const firstScreen = new MockMediaStream();
+    const secondScreen = new MockMediaStream();
+    vi.mocked(navigator.mediaDevices.getDisplayMedia)
+      .mockResolvedValueOnce(firstScreen as unknown as MediaStream)
+      .mockResolvedValueOnce(secondScreen as unknown as MediaStream);
+    const { result, rerender } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isWebcamRecording).toBe(true));
+    const webcamRecorder = mockRecorderInstances[0];
+    const ended = firstScreen.getTracks()[0].addEventListener.mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+    act(() => { ended(); });
+
+    expect(result.current.isRejected).toBe(false);
+    expect(webcamRecorder.stop).not.toHaveBeenCalled();
+
+    mockIdentifier = 'dynamic_loading';
+    mockCurrentComponent = '__dynamicLoading';
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    rerender();
+    expect(result.current.isRejected).toBe(false);
+    expect(result.current.isWebcamCapturing).toBe(true);
+
+    mockIdentifier = 'dynamic_webcam';
+    mockCurrentComponent = 'webcam-only';
+    mockRecordingConfig.currentComponentHasScreenRecording = false;
+    rerender();
+    await waitFor(() => expect(result.current.isWebcamRecording).toBe(true));
+    expect(result.current.isRecordingBlocked).toBe(false);
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  test('releases the healthy webcam when losing a required screen ends the participant session', async () => {
+    mockRecordingConfig = {
+      ...mockRecordingConfig, studyHasScreenRecording: true, studyHasWebcamRecording: true, currentComponentHasScreenRecording: true,
+    };
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
+    const screenStream = new MockMediaStream();
+    const webcam = new MockMediaStream();
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValue(screenStream as unknown as MediaStream);
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue(webcam as unknown as MediaStream);
+    const { result } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isWebcamCapturing).toBe(true));
+    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
+    const ended = screenStream.getTracks()[0].addEventListener.mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+    act(() => { ended(); });
+
+    expect(result.current.isRejected).toBe(true);
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(result.current.screenRecordingError).toBe('Screen sharing stopped.');
+    expect(webcam.getTracks()[0].stop).toHaveBeenCalledOnce();
+  });
+
+  test('preserves the current clip and records a replacement microphone on the next task', async () => {
+    mockModes.developmentModeEnabled = true;
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      studyHasAudioRecording: true,
+      currentComponentHasScreenRecording: true,
+      currentComponentHasAudioRecording: true,
+    };
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}), saveAudioRecording: vi.fn(async () => {}) };
+    const firstMic = new MockMediaStream();
+    const secondMic = new MockMediaStream();
+    vi.mocked(navigator.mediaDevices.getUserMedia)
+      .mockResolvedValueOnce(firstMic as unknown as MediaStream)
+      .mockResolvedValueOnce(secondMic as unknown as MediaStream);
+    const { result, rerender } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isAudioRecording).toBe(true));
+    const originalScreenRecorder = mockRecorderInstances[0];
+    const ended = firstMic.getTracks()[0].addEventListener.mock.calls.find(([event]) => event === 'ended')![1] as () => void;
+    act(() => { ended(); });
+
+    expect(result.current.isScreenRecording).toBe(true);
+    expect(originalScreenRecorder.stop).not.toHaveBeenCalled();
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isAudioCapturing).toBe(true));
+    expect(result.current.resumesNextTask.microphone).toBe(true);
+    expect(originalScreenRecorder.stop).not.toHaveBeenCalled();
+    expect(mockRecorderInstances).toHaveLength(2);
+
+    mockIdentifier = 'next_0';
+    mockCurrentComponent = 'next';
+    rerender();
+    await waitFor(() => expect(result.current.isAudioRecording).toBe(true));
+    expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledOnce();
+    expect(originalScreenRecorder.stop).toHaveBeenCalledOnce();
+    expect(mockRecorderInstances[2].stream.getTracks()).toContain(secondMic.getTracks()[0]);
   });
 
   test('does not start overlapping capture requests', async () => {
@@ -605,8 +744,8 @@ describe('useRecording startScreenCapture', () => {
 
     act(() => { result.current.startScreenCapture(); });
 
-    await waitFor(() => expect(result.current.screenRecordingError).toBe('Recording permission denied'));
-    expect(result.current.captureErrorMedium).toBe('webcam');
+    await waitFor(() => expect(result.current.webcamRecordingError).toBe('Recording permission denied'));
+    expect(result.current.screenRecordingError).toBeNull();
   });
 
   test('a late microphone denial from a canceled capture leaves the newer capture running', async () => {
@@ -677,6 +816,7 @@ describe('useRecording startScreenCapture', () => {
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
 
+    mockIdentifier = 'pushToTalk_1';
     mockRecordingConfig = {
       ...mockRecordingConfig,
       currentComponentHasClickToRecord: true,
@@ -856,6 +996,7 @@ describe('useRecording audio recording effect', () => {
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: false,
+      isAfterRecordingPermission: false,
       studyHasAudioRecording: true,
       currentComponentHasAudioRecording: true,
     };
@@ -978,6 +1119,20 @@ describe('useRecording audio recording effect', () => {
       expect(result.current.isWaitingForAudioRecording).toBe(false);
       expect(result.current.isAudioRecording).toBe(true);
       expect(result.current.audioRecordingError).toBeNull();
+    });
+
+    test('lets Development Mode retry a failed microphone without blocking the trial', async () => {
+      mockModes.developmentModeEnabled = true;
+      vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(denied());
+      const { result } = renderHook(() => useRecording());
+      await act(async () => { /* let effects settle */ });
+      expect(result.current.isMicrophoneBlocked).toBe(false);
+      expect(result.current.canRetryAudioRecording).toBe(true);
+
+      await act(async () => { result.current.retryAudioRecording(); });
+
+      expect(result.current.isAudioRecording).toBe(true);
+      expect(result.current.canRetryAudioRecording).toBe(false);
     });
 
     test('says the microphone is still blocked after each failed retry', async () => {
@@ -1308,22 +1463,188 @@ describe('useRecording pause recording', () => {
   });
 });
 
+// ── required capture after setup ──────────────────────────────────────────────
+
+describe('useRecording required capture after setup', () => {
+  beforeEach(() => {
+    mockCurrentComponent = 'trial';
+    mockRecordingConfig.isAfterRecordingPermission = true;
+  });
+
+  test('blocks a webcam task until the webcam is on again, for example after a reload', async () => {
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRequiredCaptureMissing()).toBe(true);
+    expect(result.current.isRecordingBlocked).toBe(true);
+
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.isWebcamCapturing).toBe(true));
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
+  });
+
+  test('blocks an audio task in a screen study until capture restarts with the microphone', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.studyHasAudioRecording = true;
+    mockRecordingConfig.currentComponentHasAudioRecording = true;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRecordingBlocked).toBe(true);
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isRecordingBlocked).toBe(false));
+  });
+
+  test('allows webcam permission setup before requesting an inherited screen recording on the next task', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = true;
+    mockRecordingConfig.isAfterRecordingPermission = false;
+    mockCurrentComponent = '$webcam-recording.components.webcamRecordingPermission';
+    const { result, rerender } = renderHook(() => useRecording());
+
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.isWebcamCapturing).toBe(true));
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
+
+    mockCurrentComponent = 'screen-task';
+    mockIdentifier = 'screen-task_1';
+    mockRecordingConfig.isAfterRecordingPermission = true;
+    rerender();
+    expect(result.current.isRecordingBlocked).toBe(true);
+    expect(result.current.isRejected).toBe(false);
+  });
+
+  test('requests only the webcam on the first recorded task of a mixed study without a permission step', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    mockRecordingConfig.isAfterRecordingPermission = false;
+    const { result } = renderHook(() => useRecording());
+
+    expect(result.current.isRecordingBlocked).toBe(true);
+    act(() => { result.current.requestRecordingCapture(); });
+    await waitFor(() => expect(result.current.isRecordingBlocked).toBe(false));
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+    expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['before the permission step', () => {
+      mockRecordingConfig.hasRecordingPermissionStep = true;
+      mockRecordingConfig.isAfterRecordingPermission = false;
+    }],
+    ['on the webcam permission step', () => { mockCurrentComponent = '$webcam-recording.components.webcamRecordingPermission'; }],
+    ['in Development Mode', () => { mockModes.developmentModeEnabled = true; }],
+    ['without data collection', () => { mockModes.dataCollectionEnabled = false; }],
+    ['on a task that does not record the webcam', () => { mockRecordingConfig.currentComponentHasWebcamRecording = false; }],
+  ])('does not require the webcam %s', (_, arrange) => {
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    arrange();
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
+  });
+});
+
 // ── isRejected effect test ─────────────────────────────────────────────────────
 
 describe('useRecording isRejected effect', () => {
-  test('isRejected set true when screenCaptureStarted but not isScreenCapturing', async () => {
+  test('allows Development Mode browsing without screen or microphone capture', () => {
+    mockModes.developmentModeEnabled = true;
     mockRecordingConfig = {
       ...mockRecordingConfig,
       studyHasScreenRecording: true,
+      studyHasAudioRecording: true,
+      currentComponentHasScreenRecording: true,
+      currentComponentHasAudioRecording: true,
+    };
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.isRecordingBlocked).toBe(false);
+    expect(result.current.isMicrophoneBlocked).toBe(false);
+    expect(result.current.isWaitingForAudioRecording).toBe(false);
+  });
+
+  test('does not reject a task that does not require the lost capture', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    const { result, rerender } = renderHook(() => useRecording());
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
+    act(() => { result.current.stopScreenCapture(); });
+    expect(result.current.isRejected).toBe(false);
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    rerender();
+    expect(result.current.isRejected).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(true);
+  });
+
+  test('shows Development Mode recording errors after permission or after capture has started', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = true;
+    const { result, rerender } = renderHook(() => useRecording());
+    expect(result.current.showDevelopmentRecordingError).toBe(false);
+    mockRecordingConfig.isAfterRecordingPermission = true;
+    rerender();
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+    mockRecordingConfig.isAfterRecordingPermission = false;
+    rerender();
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(result.current.isMediaCapturing).toBe(true));
+    act(() => { result.current.stopScreenCapture(); });
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+  });
+
+  test('shows Development Mode recording errors from the start when the sequence has no permission step', () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = false;
+    const { result } = renderHook(() => useRecording());
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+  });
+
+  test('shows a webcam permission failure after browsing past webcam setup in Development Mode', async () => {
+    mockModes.developmentModeEnabled = true;
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasWebcamRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = true;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    const { result, rerender } = renderHook(() => useRecording());
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.webcamRecordingError).not.toBeNull());
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(result.current.showDevelopmentRecordingError).toBe(false);
+    mockRecordingConfig.isAfterRecordingPermission = true;
+    rerender();
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+    expect(result.current.isRecordingBlocked).toBe(false);
+  });
+
+  test('keeps explicit microphone failures visible in Development Mode without a screen permission step', async () => {
+    mockStorageEngine = { saveAudioRecording: vi.fn(async () => {}) };
+    mockModes.developmentModeEnabled = true;
+    mockRecordingConfig.studyHasAudioRecording = true;
+    mockRecordingConfig.currentComponentHasAudioRecording = true;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    const { result } = renderHook(() => useRecording());
+    await waitFor(() => expect(result.current.audioRecordingError).not.toBeNull());
+    expect(result.current.showDevelopmentRecordingError).toBe(true);
+    expect(result.current.isMicrophoneBlocked).toBe(false);
+  });
+
+  test('rejects the current task when its active screen recording is stopped', async () => {
+    mockStorageEngine = { saveScreenRecording: vi.fn(async () => {}) };
+    mockRecordingConfig = {
+      ...mockRecordingConfig,
+      studyHasScreenRecording: true,
+      currentComponentHasScreenRecording: true,
       studyHasAudioRecording: false,
     };
     const { result } = renderHook(() => useRecording());
-    // startScreenCapture → screenCaptureStarted=true, isScreenCapturing=true
     act(() => { result.current.startScreenCapture(); });
     await waitFor(() => { expect(result.current.isMediaCapturing).toBe(true); });
-    expect(result.current.isScreenCapturing).toBe(true);
-    // stopScreenCapture → isScreenCapturing=false, screenCaptureStarted stays true
-    // Effect: screenCaptureStarted=true && !isScreenCapturing=true → setIsRejected(true)
+    await waitFor(() => expect(result.current.isScreenRecording).toBe(true));
     act(() => { result.current.stopScreenCapture(); });
     expect(result.current.isRejected).toBe(true);
   });
@@ -1442,7 +1763,7 @@ describe('ScreenRecordingPermission component', () => {
     const stopScreenCapture = vi.fn();
     vi.spyOn(recordingHooks, 'useRecordingContext').mockReturnValue({
       studyHasAudioRecording: false,
-      recordVideoRef: { current: null },
+      screenMediaStream: { current: null },
       startScreenCapture,
       stopScreenCapture,
       isScreenCapturing: false,
@@ -1474,7 +1795,7 @@ describe('ScreenRecordingPermission component', () => {
     const stopScreenCapture = vi.fn();
     vi.spyOn(recordingHooks, 'useRecordingContext').mockReturnValue({
       studyHasAudioRecording: true,
-      recordVideoRef: { current: null },
+      screenMediaStream: { current: null },
       startScreenCapture,
       stopScreenCapture,
       isScreenCapturing: false,
