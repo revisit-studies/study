@@ -1495,6 +1495,28 @@ describe('useRecording required capture after setup', () => {
     await waitFor(() => expect(result.current.isRecordingBlocked).toBe(false));
   });
 
+  test('allows webcam permission setup before requesting an inherited screen recording on the next task', async () => {
+    mockRecordingConfig.studyHasScreenRecording = true;
+    mockRecordingConfig.studyHasWebcamRecording = true;
+    mockRecordingConfig.currentComponentHasScreenRecording = true;
+    mockRecordingConfig.hasRecordingPermissionStep = true;
+    mockRecordingConfig.isAfterRecordingPermission = false;
+    mockCurrentComponent = '$webcam-recording.components.webcamRecordingPermission';
+    const { result, rerender } = renderHook(() => useRecording());
+
+    act(() => { result.current.startWebcamCapture(); });
+    await waitFor(() => expect(result.current.isWebcamCapturing).toBe(true));
+    expect(result.current.isRequiredCaptureMissing()).toBe(false);
+    expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
+
+    mockCurrentComponent = 'screen-task';
+    mockIdentifier = 'screen-task_1';
+    mockRecordingConfig.isAfterRecordingPermission = true;
+    rerender();
+    expect(result.current.isRecordingBlocked).toBe(true);
+    expect(result.current.isRejected).toBe(false);
+  });
+
   test('requests only the webcam on the first recorded task of a mixed study without a permission step', async () => {
     mockRecordingConfig.studyHasScreenRecording = true;
     mockRecordingConfig.studyHasWebcamRecording = true;

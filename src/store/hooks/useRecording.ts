@@ -163,7 +163,8 @@ export function useRecording(onTabCapture?: () => void) {
     && !currentComponent.startsWith('__') && !startupInteractionBlocked;
   const participantCaptureRequired = isRecordingVisit && dataCollectionEnabled && !developmentModeEnabled;
   const captureSetupApplies = isAfterRecordingPermission || !hasRecordingPermissionStep;
-  const recordsScreen = currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission;
+  const recordsScreen = currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
+    && (!isPermissionComponent || isScreenPermission);
   const recordsWebcam = currentComponentHasWebcamRecording && captureSetupApplies && !isPermissionComponent;
   const recordsMicrophone = currentComponentHasAudioRecording && captureSetupApplies && !isPermissionComponent;
   const requiresScreenCapture = participantCaptureRequired && recordsScreen;

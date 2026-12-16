@@ -49,6 +49,7 @@ async function openRecordingTrial(page: Page, configure: (config: StudyConfig) =
     const config: StudyConfig = await (await route.fetch()).json();
     config.uiConfig.allowPauseRecording = true;
     config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task'] };
+    config.components.introduction = { ...config.components.introduction, recordWebcam: false, recordAudio: false };
     configure(config);
     await route.fulfill({ json: config });
   });
