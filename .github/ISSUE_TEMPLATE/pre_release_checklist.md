@@ -27,6 +27,7 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `demo-html`
 - [ ] `demo-react`
 - [ ] `demo-form-elements`
+- [ ] `demo-custom-form-elements`
 - [ ] `demo-training`
 - [ ] `demo-html-trrack`
 - [ ] `demo-svelte-trrack`

@@ -1,0 +1,125 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Custom Form Elements",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-12-16",
+    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. One is a set of shape-sorter buttons for matching an object to its shape, the other an HSL color picker whose answer is scored by how close it is to the target color. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/responses/custom-form-elements/) in the docs.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "Graz University of Technology",
+      "University of British Columbia"
+    ],
+    "thumbnail": "demo-custom-form-elements/assets/thumbnail.png"
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-custom-form-elements/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false
+  },
+  "baseComponents": {
+    "shape-match": {
+      "type": "image",
+      "instruction": "**Which shape does this object have?**",
+      "instructionLocation": "aboveStimulus",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "shape",
+          "prompt": "Click the matching shape.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/ShapeButtons.tsx"
+        }
+      ]
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-custom-form-elements/assets/introduction.md",
+      "response": []
+    },
+    "shape-pizza": {
+      "baseComponent": "shape-match",
+      "description": "Match a slice of pizza to the triangle.",
+      "path": "demo-custom-form-elements/assets/pizza.svg",
+      "correctAnswer": [
+        {
+          "id": "shape",
+          "answer": "triangle"
+        }
+      ]
+    },
+    "shape-clock": {
+      "baseComponent": "shape-match",
+      "description": "Match a clock to the circle.",
+      "path": "demo-custom-form-elements/assets/clock.svg",
+      "correctAnswer": [
+        {
+          "id": "shape",
+          "answer": "circle"
+        }
+      ]
+    },
+    "shape-gift": {
+      "baseComponent": "shape-match",
+      "description": "Match a gift box to the square.",
+      "path": "demo-custom-form-elements/assets/gift.svg",
+      "correctAnswer": [
+        {
+          "id": "shape",
+          "answer": "square"
+        }
+      ]
+    },
+    "color-match": {
+      "type": "image",
+      "description": "Match an orange swatch with the HSL color picker; scored by closeness.",
+      "instruction": "**Match this color as closely as you can.**",
+      "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/target-color.svg",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "color",
+          "prompt": "Pick the matching color.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/HslColorPicker.tsx"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "color",
+          "answer": {
+            "h": 28,
+            "s": 85,
+            "l": 55
+          }
+        }
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      "shape-pizza",
+      "shape-clock",
+      "shape-gift",
+      "color-match"
+    ]
+  }
+}

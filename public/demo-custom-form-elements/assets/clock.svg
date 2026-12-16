@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="A wall clock">
+  <circle cx="120" cy="120" r="100" fill="#ffffff" stroke="#343a40" stroke-width="10"/>
+  <g stroke="#343a40" stroke-width="6" stroke-linecap="round">
+    <line x1="120" y1="32" x2="120" y2="48"/>
+    <line x1="208" y1="120" x2="192" y2="120"/>
+    <line x1="120" y1="208" x2="120" y2="192"/>
+    <line x1="32" y1="120" x2="48" y2="120"/>
+    <line x1="120" y1="120" x2="120" y2="66"/>
+    <line x1="120" y1="120" x2="160" y2="140"/>
+  </g>
+  <circle cx="120" cy="120" r="8" fill="#c0392b"/>
+</svg>
