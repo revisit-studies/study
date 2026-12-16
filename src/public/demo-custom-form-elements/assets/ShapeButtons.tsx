@@ -46,8 +46,8 @@ export default function ShapeButtons({
               onBlur={() => field.onBlur()}
               p="sm"
               style={{
-                border: `2px solid ${selected ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
                 borderRadius: 'var(--mantine-radius-md)',
+                // Without a border, the tinted background marks the chosen shape.
                 backgroundColor: selected ? 'var(--mantine-primary-color-light)' : undefined,
                 // Replays render responses disabled; keep them at full strength so the
                 // recorded choice stays easy to see.
