@@ -54,6 +54,9 @@ test('custom form elements store shape, rating, color, time and points answers',
   await setSlider(page, 'Saturation', 85);
   await setSlider(page, 'Lightness', 5);
   await expect(swatchLabel).toHaveText('#ee862b');
+  // The trial gives feedback: Check Answer grades the color with the score function before Next.
+  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  await expect(page.getByText('You have answered the question correctly.')).toBeVisible();
 
   await advanceStudyStep(page);
   await expect(page.getByText('Set the dial to this time.')).toBeVisible();

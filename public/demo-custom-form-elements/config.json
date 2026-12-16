@@ -87,9 +87,11 @@
             "h": 28,
             "s": 85,
             "l": 55
-          }
+          },
+          "correctnessThreshold": 0.9
         }
-      ]
+      ],
+      "provideFeedback": true
     },
     "time-match": {
       "type": "image",
