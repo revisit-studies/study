@@ -148,6 +148,8 @@ export function useRecording(onTabCapture?: () => void) {
     currentComponentHasAudioRecording,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
+    explicitlyRecordsAudio,
+    explicitlyRecordsWebcam,
     currentComponentHasClickToRecord,
     currentComponentAllowsPauseRecording,
   } = useRecordingConfig();
@@ -165,10 +167,13 @@ export function useRecording(onTabCapture?: () => void) {
   const captureSetupApplies = isAfterRecordingPermission || !hasRecordingPermissionStep;
   const recordsScreen = currentComponentHasScreenRecording && !isBeforeScreenRecordingPermission
     && (!isPermissionComponent || isScreenPermission);
-  const recordsWebcam = currentComponentHasWebcamRecording && captureSetupApplies && !isPermissionComponent;
-  const recordsMicrophone = currentComponentHasAudioRecording && captureSetupApplies && !isPermissionComponent;
+  // Before setup, an explicit task setting still applies. Inherited settings can wait for permission.
+  const recordsWebcam = currentComponentHasWebcamRecording && !isPermissionComponent
+    && (captureSetupApplies || explicitlyRecordsWebcam);
+  const recordsMicrophone = currentComponentHasAudioRecording && !isPermissionComponent
+    && (captureSetupApplies || explicitlyRecordsAudio || !isPersistentCaptureStudy);
   const requiresScreenCapture = participantCaptureRequired && recordsScreen;
-  const pageRecordsAudio = currentComponentHasAudioRecording && currentComponent !== 'end' && !currentComponent.startsWith('__');
+  const pageRecordsAudio = recordsMicrophone && currentComponent !== 'end' && !currentComponent.startsWith('__');
   const canRecordAudioVisit = studyHasAudioRecording && !isPersistentCaptureStudy && isRecordingVisit && pageRecordsAudio
     && !!assetIdentifier && !!storageEngine && dataCollectionEnabled;
   const requiresAudioRecording = canRecordAudioVisit && participantCaptureRequired;
@@ -939,10 +944,10 @@ export function useRecording(onTabCapture?: () => void) {
     studyHasAudioRecording,
     studyHasWebcamRecording,
     currentComponentHasAudioRecording: pageRecordsAudio,
-    currentComponentHasScreenRecording,
-    currentComponentHasWebcamRecording,
-    // Without a permission step, no task waits for recording setup.
-    showDevelopmentRecordingError: mediaCaptureStarted || isAfterRecordingPermission || !hasRecordingPermissionStep
+    currentComponentHasScreenRecording: recordsScreen,
+    currentComponentHasWebcamRecording: recordsWebcam,
+    showDevelopmentRecordingError: mediaCaptureStarted || captureSetupApplies
+      || (!isPermissionComponent && (recordsScreen || recordsWebcam || pageRecordsAudio))
       || (!isPersistentCaptureStudy && !!audioRecordingError),
     isMuted,
     setIsMuted,

@@ -477,6 +477,48 @@ test('pauses and resumes the screen recording from the header without ending cap
   expect(recordingEvents[1][0]).toBeLessThanOrEqual(trial.endTime);
 });
 
+test('warns in Development Mode when a task explicitly records before permission', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    Object.assign(config.uiConfig, { recordAudio: true, recordWebcam: true });
+    config.components.introduction = { ...config.components.introduction, recordScreen: true };
+    await route.fulfill({ json: config });
+  });
+
+  await page.goto(`/${studyId}`);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Screen not recording. Show recording controls' })).toBeVisible();
+});
+
+for (const [setting, source] of [['recordWebcam', 'webcam'], ['recordAudio', 'microphone']] as const) {
+  test(`requires an explicitly recorded ${source} before the later screen permission task`, async ({ page }) => {
+    await page.route(`**/${studyId}/config.json`, async (route) => {
+      const config: StudyConfig = await (await route.fetch()).json();
+      config.components.introduction = { ...config.components.introduction, [setting]: true };
+      await route.fulfill({ json: config });
+    });
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        if (constraints?.video) return document.createElement('canvas').captureStream();
+        const audioContext = new AudioContext();
+        return audioContext.createMediaStreamDestination().stream;
+      };
+    });
+
+    await disableDevelopmentMode(page, studyId);
+    await page.goto(`/${studyId}`);
+    const blocker = page.getByRole('dialog', { name: 'Recording required' });
+    await expect(blocker.getByText(`Turn on your ${source} to continue this task.`)).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+    await blocker.getByRole('button', { name: `Turn on ${source}` }).click();
+    await expect(main.getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  });
+}
+
 test('prompts on the first recorded task when the assigned sequence has no permission step', async ({ page }) => {
   await page.route(`**/${studyId}/config.json`, async (route) => {
     const config = await (await route.fetch()).json();

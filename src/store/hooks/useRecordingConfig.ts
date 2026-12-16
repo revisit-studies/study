@@ -119,6 +119,8 @@ export function useRecordingConfig() {
     currentComponentHasAudioRecording,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
+    explicitlyRecordsAudio: resolvedStepConfig?.recordAudio === true,
+    explicitlyRecordsWebcam: resolvedStepConfig?.recordWebcam === true,
     currentComponentHasClickToRecord,
     currentComponentAllowsPauseRecording,
   };
