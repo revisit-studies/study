@@ -2608,6 +2608,22 @@ export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
  *       "as": ["word", "inkColor"]
  *     },
  *     "items": "congruentPairs"
+ *   },
+ *   "stroopTrials": {
+ *     "action": "repeat",
+ *     "numRepeats": 2,
+ *     "factors": [{
+ *       "action": "concat",
+ *       "factors": [
+ *         "congruentPairs",
+ *         {
+ *           "action": "sample",
+ *           "factors": ["incongruentPairs"],
+ *           "numSamples": 3,
+ *           "samplingStrategy": "withoutReplacement"
+ *         }
+ *       ]
+ *     }]
  *   }
  * },
  * "sequence": {
@@ -2616,7 +2632,7 @@ export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
  *     {
  *       "type": "factor",
  *       "id": "stroop",
- *       "factor": "incongruentPairs",
+ *       "factor": "stroopTrials",
  *       "components": "stroopTrial",
  *       "order": "random"
  *     }
