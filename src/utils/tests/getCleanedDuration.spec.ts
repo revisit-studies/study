@@ -59,12 +59,16 @@ describe('getCleanedDuration', () => {
     expect(getCleanedDuration(makeArgs(1000, 5000, events))).toBe(3000);
   });
 
-  test('returns -1 when the whole trial was hidden', () => {
+  test('returns 0 when the whole trial was hidden', () => {
     const events: EventType[] = [
       [0, 'visibility', 'hidden'],
       [3000, 'visibility', 'visible'],
     ];
-    expect(getCleanedDuration(makeArgs(0, 1000, events))).toBe(-1);
+    expect(getCleanedDuration(makeArgs(0, 1000, events))).toBe(0);
+  });
+
+  test('returns -1 when the trial ends before it starts', () => {
+    expect(getCleanedDuration(makeArgs(5000, 1000))).toBe(-1);
   });
 
   test('ignores non-visibility events', () => {
