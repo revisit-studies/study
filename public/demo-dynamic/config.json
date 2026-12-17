@@ -32,20 +32,23 @@
     "HSLColorCodes": {
       "type": "react-component",
       "path": "demo-dynamic/assets/HSL.tsx",
-      "provideFeedback": true,
       "response": [
         {
           "id": "buttonResponse",
-          "type": "radio",
-          "prompt": "Which square has the higher saturation?",
+          "type": "buttons",
+          "prompt": "Choose the square with the higher saturation.",
+          "location": "belowStimulus",
           "options": [
             "Left",
-            "Right",
-            "Same"
-          ],
-          "location": "belowStimulus"
+            "Same",
+            "Right"
+          ]
         }
-      ]
+      ],
+      "correctAnswer": [],
+      "provideFeedback": true,
+      "allowFailedTraining": true,
+      "trainingAttempts": 2
     }
   },
   "sequence": {

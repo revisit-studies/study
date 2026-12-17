@@ -125,6 +125,28 @@
       "path": "test-global-store/assets/purchase.html",
       "templated": true
     },
+    "dynamicPurchase": {
+      "type": "questionnaire",
+      "instruction": "# Dynamic purchase {{iteration}}\n\nEntry budget: {{globalVariables.budget}}",
+      "instructionLocation": "aboveStimulus",
+      "previousButton": true,
+      "response": [
+        {
+          "id": "dynamicCost",
+          "type": "numerical",
+          "prompt": "Dynamic cost",
+          "location": "belowStimulus",
+          "min": 0,
+          "max": "{{globalVariables.budget}}",
+          "onSubmit": [
+            {
+              "variable": "budget",
+              "operation": "subtract"
+            }
+          ]
+        }
+      ]
+    },
     "branchDecision": {
       "type": "questionnaire",
       "instruction": "# Budget decision\n\nEntry budget: {{globalVariables.budget}}",
@@ -168,27 +190,6 @@
           "id": "summary",
           "type": "textOnly",
           "prompt": "Final budget: {{globalVariables.budget}}"
-        }
-      ]
-    },
-    "dynamicPurchase": {
-      "type": "questionnaire",
-      "instruction": "# Dynamic purchase {{iteration}}\n\nEntry budget: {{globalVariables.budget}}",
-      "instructionLocation": "aboveStimulus",
-      "previousButton": true,
-      "response": [
-        {
-          "id": "dynamicCost",
-          "type": "numerical",
-          "prompt": "Dynamic cost",
-          "min": 0,
-          "max": "{{globalVariables.budget}}",
-          "onSubmit": [
-            {
-              "variable": "budget",
-              "operation": "subtract"
-            }
-          ]
         }
       ]
     }
