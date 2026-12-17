@@ -67,6 +67,10 @@ describe('getCleanedDuration', () => {
     expect(getCleanedDuration(makeArgs(0, 1000, events))).toBe(0);
   });
 
+  test('returns 0 for a completed trial with no duration', () => {
+    expect(getCleanedDuration(makeArgs(1000, 1000))).toBe(0);
+  });
+
   test('returns -1 when the trial ends before it starts', () => {
     expect(getCleanedDuration(makeArgs(5000, 1000))).toBe(-1);
   });
