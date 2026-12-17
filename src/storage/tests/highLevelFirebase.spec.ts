@@ -28,6 +28,7 @@ const storageObjects: Record<string, string> = {};
 let failConfigActivation = false;
 let failSequenceReads = false;
 let failParticipantReads = false;
+const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string }> = {};
 const localStore: Record<string, string | number | object | null> = {};
 const authState: { currentUser: { email: string | null; uid: string } | null } = {
   currentUser: null,
@@ -84,7 +85,7 @@ vi.mock('firebase/storage', () => {
       if (data === undefined) {
         return Promise.reject(Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }));
       }
-      return Promise.resolve({ size: data.length });
+      return Promise.resolve({ size: data.length, ...storageMetadata[refObj.path] });
     }),
     getBlob: vi.fn(async (refObj: { path: string }) => {
       if (failParticipantReads && refObj.path.endsWith('_participantData')) throw new Error('Participant storage unavailable');
@@ -509,6 +510,7 @@ describe.each([
   afterEach(async () => {
     Object.keys(firestoreData).forEach((k) => delete firestoreData[k]);
     Object.keys(storageObjects).forEach((k) => delete storageObjects[k]);
+    Object.keys(storageMetadata).forEach((k) => delete storageMetadata[k]);
     Object.keys(localStore).forEach((k) => delete localStore[k]);
     authState.currentUser = null;
     // Reset in-memory engine state (participantData, currentParticipantId)
@@ -3699,6 +3701,33 @@ describe.each([
   test('_getWebcamRecordingUrl returns null when recording does not exist', async () => {
     // @ts-expect-error protected
     expect(await storageEngine._getWebcamRecordingUrl('missing', 'p1')).toBeNull();
+  });
+
+  test('_getScreenRecordingUrl returns null while a fresh recording may still be converting', async () => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_pending`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date().toISOString() };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl('pending', 'p1')).toBeNull();
+  });
+
+  test.each(['converted', 'failed'])('_getScreenRecordingUrl returns URL once conversion is %s', async (status) => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_${status}`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date().toISOString(), customMetadata: { conversionStatus: status } };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl(status, 'p1')).toContain(path);
+  });
+
+  test('_getScreenRecordingUrl returns URL for an old unconverted recording', async () => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_old`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl('old', 'p1')).toContain(path);
   });
 
   test('_getTranscriptUrl returns URL when transcript exists', async () => {

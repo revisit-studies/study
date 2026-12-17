@@ -24,6 +24,7 @@ import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
 import { StudyConfig } from '../../parser/types';
 import { ParticipantData } from '../types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
+import { isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
 import {
   LOCK_LEASE_MS, LockHolder, isSameLockHolder, parseLockHolder, startLeaseClock,
@@ -451,6 +452,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T) {
+    // Screen recordings may still be replaced by the conversion function; caching the source for
+    // a year would keep serving it after conversion. The function sets cache headers itself.
+    if (isScreenRecordingPath(prefix)) {
+      return;
+    }
+
     const storageRef = ref(
       this.storage,
       `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
@@ -1286,6 +1293,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const screenRecordingRef = ref(storage, `${this.collectionPrefix}${this.studyId}/screenRecording/${participantId}_${task}`);
 
     try {
+      // Don't expose the original upload while the conversion function may still replace it.
+      const { customMetadata, timeCreated } = await getMetadata(screenRecordingRef);
+      if (!isScreenRecordingReady(customMetadata, timeCreated)) {
+        console.warn(`Screen recording for task ${task} and participant ${participantId} is still being converted.`);
+        return null;
+      }
       return await getDownloadURL(screenRecordingRef);
     } catch {
       console.warn(`Screen recording for task ${task} and participant ${participantId} not found.`);

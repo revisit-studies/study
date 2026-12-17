@@ -112,7 +112,7 @@ export default defineConfig(({ command, mode }) => {
     },
     test: {
       environment: 'jsdom',
-      exclude: ['./tests/**', 'node_modules/**'],
+      exclude: ['./tests/**', 'node_modules/**', './functions/**'],
       // Custom response lookup imports study assets that unit tests do not render.
       alias: [
         { find: /^@excalidraw\/excalidraw$/, replacement: fileURLToPath(new URL('./src/shims/excalidrawTest.ts', import.meta.url)) },
@@ -136,6 +136,7 @@ export default defineConfig(({ command, mode }) => {
           'public/**',
           'src/public/**',
           'dist/**',
+          'functions/**',
           'eslint.config.js',
           'vite.config.ts',
           'playwright.config.ts',

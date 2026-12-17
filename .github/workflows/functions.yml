@@ -1,0 +1,54 @@
+name: Firebase functions
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/functions.yml'
+      - 'firebase.json'
+      - 'functions/**'
+  push:
+    branches:
+      - dev
+      - main
+    paths:
+      - '.github/workflows/functions.yml'
+      - 'firebase.json'
+      - 'functions/**'
+
+jobs:
+  check:
+    name: Lint, build and test functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v7
+
+      # Matches the deployed runtime in functions/package.json "engines".
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'yarn'
+          cache-dependency-path: functions/yarn.lock
+
+      # --frozen-lockfile fails if functions/yarn.lock drifts from functions/package.json.
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Build
+        run: yarn build
+
+      - name: Unit tests
+        run: yarn test
+
+      # The runner is Linux x64, like the deployed runtime, so this checks the binary that ships.
+      - name: Check FFmpeg encoders
+        run: yarn check:ffmpeg

@@ -12,6 +12,7 @@ import {
 import { getDoc, setDoc } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider } from '@firebase/app-check';
 
+import { updateMetadata } from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
@@ -499,6 +500,13 @@ describe.each([
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  test('_cacheStorageObject skips screen recordings that may still be converted', async () => {
+    vi.mocked(updateMetadata).mockClear();
+    // @ts-expect-error using protected method for testing
+    await storageEngine._cacheStorageObject('screenRecording/p1', 'task1');
+    expect(updateMetadata).not.toHaveBeenCalled();
   });
 
   test('_getCurrentConfigHash and _setCurrentConfigHash work correctly', async () => {
