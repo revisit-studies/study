@@ -22,8 +22,8 @@ describe('getReplayIntervals', () => {
       [4000, 'recording', 'resumed'],
     ]))).toEqual([
       { kind: 'mute', start: 500, end: 2000 },
-      { kind: 'browsedAway', start: 1500, end: 2500 },
       { kind: 'pause', start: 1000, end: 3000 },
+      { kind: 'browsedAway', start: 1500, end: 2500 },
     ]);
   });
 
@@ -37,9 +37,9 @@ describe('getReplayIntervals', () => {
     ]);
   });
 
-  test('ignores closing events without an opening one and repeated opening events', () => {
+  test('ignores pause and mute closing events without an opening one and repeated opening events', () => {
     expect(getReplayIntervals(answer([
-      [1100, 'visibility', 'visible'],
+      [1100, 'recording', 'unmuted'],
       [1200, 'recording', 'resumed'],
       [2000, 'recording', 'paused'],
       [2500, 'recording', 'paused'],
@@ -89,6 +89,11 @@ describe('getReplayIntervals', () => {
       [2000, 'tabcapture', 'browser'],
       [6001, 'visibility', 'hidden'],
     ]))).toEqual([]);
+  });
+
+  test('shows the page as browsed away from the trial start when the trial started hidden', () => {
+    // Visibility is logged only on change, so a trial that auto-advanced while hidden leaves the next one starting hidden.
+    expect(getReplayIntervals(answer([[1500, 'visibility', 'visible']]))).toEqual([{ kind: 'browsedAway', start: 0, end: 500 }]);
   });
 
   test('sorts events by time before pairing them', () => {

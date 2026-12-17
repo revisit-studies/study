@@ -1,4 +1,5 @@
 import type { StoredAnswer } from '../../store/types';
+import { getBrowsedAwayIntervals } from '../../utils/browsedAway';
 import { getWindowFocusIntervals } from '../../utils/windowFocus';
 
 export type ReplayIntervalKind = 'pause' | 'mute' | 'browsedAway' | 'outOfFocus';
@@ -12,7 +13,7 @@ export type ReplayInterval = {
   estimated?: boolean;
 };
 
-type ToggledKind = Exclude<ReplayIntervalKind, 'outOfFocus'>;
+type ToggledKind = 'pause' | 'mute';
 
 /** The window event values that start and end each toggled interval. */
 const TRANSITIONS: Record<string, { kind: ToggledKind; opens: boolean } | undefined> = {
@@ -20,8 +21,6 @@ const TRANSITIONS: Record<string, { kind: ToggledKind; opens: boolean } | undefi
   'recording:resumed': { kind: 'pause', opens: false },
   'recording:muted': { kind: 'mute', opens: true },
   'recording:unmuted': { kind: 'mute', opens: false },
-  'visibility:hidden': { kind: 'browsedAway', opens: true },
-  'visibility:visible': { kind: 'browsedAway', opens: false },
 };
 
 export const REPLAY_INTERVAL_LABELS: Record<ReplayIntervalKind, string> = {
@@ -34,8 +33,9 @@ export const REPLAY_INTERVAL_LABELS: Record<ReplayIntervalKind, string> = {
 
 /**
  * Turns a trial's window events into paused, muted, browsed-away and out-of-focus intervals.
- * Events outside the trial are ignored, a closing event without an opening one is ignored,
+ * Events outside the trial are ignored, a closing pause or mute event without an opening one is ignored,
  * and an interval still open when the trial ends runs to the trial's end.
+ * Browsed-away intervals come from the shared visibility helper, so they match the all-tasks timeline and cleaned durations.
  * Out-of-focus intervals come from the window focus events logged while a tab is being captured,
  * where switching tabs does not hide the page.
  */
@@ -70,7 +70,10 @@ export function getReplayIntervals(answer?: Pick<StoredAnswer, 'windowEvents' | 
 
   finish('pause', endTime);
   finish('mute', endTime);
-  finish('browsedAway', endTime);
+
+  getBrowsedAwayIntervals(answer).forEach(({ start, end }) => {
+    intervals.push({ kind: 'browsedAway', start: start - startTime, end: end - startTime });
+  });
 
   getWindowFocusIntervals(answer.windowEvents).forEach(({ start, end, estimated }) => {
     const clampedStart = Math.max(start, startTime);
