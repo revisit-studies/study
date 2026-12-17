@@ -2045,8 +2045,9 @@ export abstract class StorageEngine {
       }
 
       // These modes decided whether to reserve a place and store the record.
-      // Atomic engines abort their reservation if data collection changed
-      // since this read, so the decision is the same either way.
+      // A new atomic reservation aborts if data collection changed since this
+      // read. Reusing an existing reservation skips that check, but these modes
+      // still say whether the record was stored.
       participantModes = modes;
       return participantData;
     };
