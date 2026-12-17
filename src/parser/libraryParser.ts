@@ -1681,6 +1681,85 @@ export function resolveBetweenSubjectsFactorLevels(
   return undefined;
 }
 
+// A between-subjects assignment narrows a sample to the participant's eligible
+// values before drawing. Records each named sample in `source` and whether an
+// assigned name, directly or through an alias, reaches it.
+function collectNamedSamples(
+  source: FactorOption,
+  factors: Record<string, Factor>,
+  isAssigned: (names: Iterable<string>) => boolean,
+  filtered: boolean,
+  samples: Map<string, boolean>,
+  stack: string[] = [],
+) {
+  const named = typeof source === 'string' ? source : undefined;
+  if (named && stack.includes(named)) return;
+  const factor = named ? factors[named] : source as Exclude<FactorOption, string>;
+  if (!factor || Array.isArray(factor) || isOrderedFactorValues(factor)) return;
+  if (named && factor.action === 'sample') {
+    samples.set(named, !!samples.get(named) || filtered || isAssigned(getFactorPublicNames(source, factors)));
+  }
+  const nextStack = named ? [...stack, named] : stack;
+  const aliases = factor.action === 'cross' || factor.action === 'zip' ? factor.as : undefined;
+  const selectorFiltered = (factor.action === 'keep' || factor.action === 'remove')
+    && isAssigned(getFactorPublicNames(factor.factor, factors));
+  getFactorSources(factor, true).forEach((input, index) => {
+    const inputFiltered = filtered || selectorFiltered
+      || isAssigned(aliases ? [aliases[index]] : getFactorPublicNames(input, factors));
+    collectNamedSamples(input, factors, isAssigned, inputFiltered, samples, nextStack);
+  });
+}
+
+/**
+ * Rejects a named sample that a between-subjects factor filters in one factor block while
+ * another block uses it differently. The filtered block would draw from the participant's
+ * eligible values on its own, so the blocks would not share one selection.
+ */
+export function validateFilteredSampleReuse(
+  sequence: StudyConfig['sequence'],
+  config: StudyConfig,
+  errors: ParserErrorWarning[] = [],
+) {
+  const factors = config.factors || {};
+  const assignment = Object.fromEntries((config.betweenSubjects || []).flatMap((factorName) => [
+    factorName,
+    ...(resolveBetweenSubjectsFactorLevels(factorName, factors) || []).flatMap((level) => (
+      typeof level === 'object' && level !== null && !Array.isArray(level) ? Object.keys(level) : []
+    )),
+  ]).map((name) => [name, true]));
+  if (Object.keys(assignment).length === 0) return;
+  const isAssigned = (names: Iterable<string>) => getRelevantFactorAssignment(assignment, new Set(names)) !== undefined;
+
+  const uses = new Map<string, { blockId: string; source: string; filtered: boolean }[]>();
+  const visit = (block: StudyConfig['sequence']) => {
+    if (isDynamicBlock(block)) return;
+    if (isFactorBlock(block)) {
+      const samples = new Map<string, boolean>();
+      collectNamedSamples(block.factor, factors, isAssigned, false, samples);
+      samples.forEach((filtered, sample) => {
+        uses.set(sample, [...uses.get(sample) || [], { blockId: block.id, source: JSON.stringify(block.factor), filtered }]);
+      });
+      return;
+    }
+    block.components.forEach((component) => {
+      if (typeof component !== 'string') visit(component);
+    });
+  };
+  visit(sequence);
+
+  uses.forEach((sampleUses, sample) => {
+    const filteredUse = sampleUses.find((use) => use.filtered);
+    const otherUse = filteredUse && sampleUses.find((use) => use.source !== filteredUse.source);
+    if (filteredUse && otherUse) {
+      addFactorError(
+        errors,
+        `Sample factor \`${sample}\` is used by factor blocks \`${otherUse.blockId}\` and \`${filteredUse.blockId}\`, but a between-subjects factor filters it in \`${filteredUse.blockId}\`, which would draw a separate selection. Use the sample in only one of these blocks, or define a separate sample for each.`,
+        '/sequence/',
+      );
+    }
+  });
+}
+
 export function validateBetweenSubjects(
   config: StudyConfig,
   warnings: ParserErrorWarning[] = [],

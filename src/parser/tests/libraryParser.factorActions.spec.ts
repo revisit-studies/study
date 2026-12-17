@@ -3275,6 +3275,37 @@ describe('sampled factors resolve to one list per participant', () => {
     expect(levels.some(({ first, second }) => !isEqual(first, second))).toBe(true);
   });
 
+  test('rejects a named sample shared with a block that a between-subjects factor filters', async () => {
+    const config = sampleConfig([
+      {
+        type: 'factor', id: 'direct', factor: 'sampled', components: 'trial',
+      },
+      {
+        type: 'factor', id: 'aliased', factor: 'alias', components: 'trial',
+      },
+    ], {
+      alias: { action: 'zip', factors: ['sampled'], as: ['arm'] },
+      arm: ['RED', 'GREEN'],
+    });
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors.map((error) => error.message)).toContainEqual(expect.stringContaining('Sample factor `sampled` is used by factor blocks `direct` and `aliased`'));
+  });
+
+  test('shares a named sample with a block that crosses it with a between-subjects factor', async () => {
+    const config = sampleConfig([
+      {
+        type: 'factor', id: 'direct', factor: 'sampled', components: 'trial',
+      },
+      {
+        type: 'factor', id: 'crossed', factor: { action: 'cross', factors: ['arm', 'sampled'] }, components: 'trial',
+      },
+    ], { arm: ['control', 'treatment'] });
+    config.betweenSubjects = ['arm'];
+    const levels = await blockLevels(config);
+    levels.forEach(({ direct, crossed }) => expect(crossed).toEqual(direct));
+  });
+
   test('random block order shuffles the participant list', async () => {
     const levels = await blockLevels(sampleConfig([
       {
