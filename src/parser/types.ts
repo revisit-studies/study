@@ -309,7 +309,7 @@ export type Styles = {
  */
 export interface UIConfig {
   // Required fields
-  /** The path to the logo image. This is displayed on the landing page and the header. */
+  /** The path to the logo image. This is displayed on the landing page and the header, and in previews of shared study links. Link previews can't show SVG, so for an SVG logo they use a PNG, JPG, GIF, or WebP file with the same name in the same folder (for example, `logo.png` next to `logo.svg`) and otherwise fall back to the reVISit logo. */
   logoPath: string;
   /** The email address that used during the study if a participant clicks contact. */
   contactEmail: string;
@@ -363,6 +363,8 @@ export interface UIConfig {
   requireEntireScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If true, will record webcam video on all components unless deactivated on individual components. Defaults to false. Studies using webcam without screen capture should include the webcam permission component before any recorded component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
+  /** Show a header button that lets participants pause and resume all active recordings (screen, webcam, and microphone). While paused, the recordings keep running but capture black video frames and silent audio, so their timelines stay aligned. Individual components can override this setting. Defaults to false. */
+  allowPauseRecording?: boolean;
   /** Desired fps for recording screen. If possible, this value will be used, but if it's not possible, the user agent will use the closest possible match. */
   recordScreenFPS?: number;
   /** Whether or not to capture game controller input into windowEvents. If true, gamepad button and axis events are recorded on all components unless deactivated on individual components. Defaults to false. Browsers do not expose a gamepad to the page until the participant presses a button on it, so nothing is captured before that first press. */
@@ -1316,6 +1318,8 @@ export interface ResponseFeedback {
   correctText?: string | string[];
   /** Message when this response is incorrect. Also used after the final attempt when exhaustedText is absent. */
   incorrectText?: string | string[];
+  /** Incorrect-feedback message selected by the submitted option value. Falls back to incorrectText when no value matches. */
+  incorrectTextByValue?: Record<string, string>;
   /** Message when this response is incorrect and all attempts have been used. */
   exhaustedText?: string | string[];
   /** Progressive hints shown alongside incorrect feedback while attempts remain. One per trial-wide answer-checking attempt, repeating the final hint for later attempts. */
@@ -1325,7 +1329,7 @@ export interface ResponseFeedback {
 /**
  * The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.
  *
- * Answers are used to defined correct answers for a task. These are generally used in training tasks or if skip logic is required based on the answer. The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields are used to define a range of acceptable answers (inclusive, also used for skip logic and analysis). For example, if the correct answer is 5, and the acceptableLow is 4 and the acceptableHigh is 6, then any answer between 4 and 6 will be considered correct.
+ * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show "Almost Correct" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
  *
  * Here's an example of how to use the Answer interface to define the correct answer to a question:
  *
@@ -1356,9 +1360,9 @@ export interface Answer {
   /** The exact or preferred answer. Optional when acceptableAnswers or a numeric bound defines accepted answers. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   answer?: any;
-  /** The acceptable low value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableLow?: number;
-  /** The acceptable high value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableHigh?: number;
   /** Minimum score from 0 to 1 required for this answer to be considered correct. Defaults to 1. @minimum 0 @maximum 1 */
   correctnessThreshold?: number;
@@ -1448,6 +1452,8 @@ export interface BaseIndividualComponent {
   recordScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If present, will override the record webcam setting in the uiConfig. Studies using webcam without screen capture should include the webcam permission component before this component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
+  /** Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig. */
+  allowPauseRecording?: boolean;
   /** Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig. */
   captureGamepad?: boolean;
   /** Whether to prepend questions with their index (+ 1). This should only be used when all questions are in the same location, e.g. all are in the side bar. If present, will override the enumeration of questions setting in the uiConfig. */
@@ -1747,15 +1753,17 @@ export type VegaComponent = VegaComponentPath | VegaComponentConfig;
 /**
  * The VideoComponent interface is used to define the properties of a video component. This component is used to render a video with optional controls.
  *
- * Most often, video components will be used for trainings, and will have a `forceCompletion` field set to true. This will prevent the participant from moving on until the video has finished playing.
+ * Set `forceCompletion` to true to prevent participants from moving on until the video has finished playing, for example in training.
  *
- * As such, the `forceCompletion` field is set to true by default, and the `withTimeline` field is set to false by default.
+ * Both `forceCompletion` and `withTimeline` default to false.
  *
  * For example, to render a training video with a path of `<study-name>/assets/video.mp4`, you would use the following snippet:
  * ```json
  * {
  *   "type": "video",
  *   "path": "<study-name>/assets/video.mp4",
+ *   "forceCompletion": true,
+ *   "response": []
  * }
  * ```
  */
@@ -1764,7 +1772,7 @@ export interface VideoComponent extends BaseIndividualComponent {
   type: 'video';
   /** The path to the video. This could be a relative path from the public folder or might be a url to an external website. */
   path: string;
-  /** Whether to force the video to play until the end. Defaults to true. */
+  /** Whether participants must reach the end of the video before continuing. Defaults to false. */
   forceCompletion?: boolean;
   /** Whether to show the video timeline. Defaults to false. */
   withTimeline?: boolean;

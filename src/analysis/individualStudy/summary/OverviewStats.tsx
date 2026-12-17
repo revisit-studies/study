@@ -11,7 +11,6 @@ export function OverviewStats({
 }: {
   overviewData: OverviewData;
 }) {
-  // Check if there are participants with invalid clean time (e.g. due to a window events bug)
   const hasExcluded = overviewData && overviewData.participantsWithInvalidCleanTimeCount > 0;
 
   return (
@@ -57,7 +56,7 @@ export function OverviewStats({
         <Flex direction="column">
           <Flex align="center" gap="xs">
             {hasExcluded && (
-              <Tooltip label={`${overviewData.participantsWithInvalidCleanTimeCount} participants with invalid timing data were excluded from the average clean time calculation`}>
+              <Tooltip label={`${overviewData.participantsWithInvalidCleanTimeCount} participants were excluded from average clean time because it was unavailable or affected by tab capture.`}>
                 <IconAlertTriangle size={16} color="var(--mantine-color-orange-text)" />
               </Tooltip>
             )}

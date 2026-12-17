@@ -1,5 +1,5 @@
 import {
-  afterEach, beforeEach, describe, expect, test,
+  afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { ParticipantData } from '../../types';
 import testConfigSimple from '../../tests/testConfigSimple.json';
@@ -8,7 +8,7 @@ import { ParticipantMetadata, Sequence } from '../../../store/types';
 import { generateSequenceArray } from '../../../utils/handleRandomSequences';
 import { LocalStorageEngine } from '../LocalStorageEngine';
 import {
-  getStageAllocationFromAssignments, getBetweenSubjectsCombinationKey, getStageParticipantCounts, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, StorageEngine, type SequenceAssignment, type StorageObject, type StorageObjectType,
+  getStageAllocationFromAssignments, getBetweenSubjectsCombinationKey, getStageParticipantCounts, RequestedFactorsUnavailableError, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, StorageEngine, type SequenceAssignment, type StorageObject, type StorageObjectType,
 } from '../types';
 
 const studyId = 'stage-capacity-test';
@@ -24,6 +24,12 @@ const latinSquareConfig: StudyConfig = {
   uiConfig: { ...betweenSubjectsConfig.uiConfig, numSequences: 4 },
   components: { ...config.components, secondComponent: config.components.testComponent },
   sequence: { order: 'latinSquare', components: ['testComponent', 'secondComponent'] },
+};
+const partialOverrideLatinSquareConfig: StudyConfig = {
+  ...latinSquareConfig,
+  uiConfig: { ...latinSquareConfig.uiConfig, numSequences: 8 },
+  factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+  betweenSubjects: ['fontSize', 'theme'],
 };
 const metadata: ParticipantMetadata = {
   userAgent: 'test-user-agent',
@@ -93,6 +99,85 @@ describe('stage capacity', () => {
   afterEach(async () => {
     // @ts-expect-error Protected test-only cleanup.
     await storageEngine._testingReset(studyId);
+  });
+
+  test('balances unpinned factors and enforces capacity within the requested combinations', async () => {
+    const factorsConfig: StudyConfig = {
+      ...betweenSubjectsConfig,
+      factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+      betweenSubjects: ['fontSize', 'theme'],
+    };
+    await storageEngine.setSequenceArray(generateSequenceArray(factorsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants: 4 });
+
+    const first = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'first');
+    const second = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'second');
+    expect(first.sequence.parameters?.fontSize).toBe('large');
+    expect(second.sequence.parameters?.fontSize).toBe('large');
+    expect(new Set([first.sequence.parameters?.theme, second.sequence.parameters?.theme])).toEqual(new Set(['light', 'dark']));
+    await expect(storageEngine.initializeParticipantSession({ fontSize: 'large' }, factorsConfig, metadata, 'third'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(await storageEngine.getSequenceAssignment(studyId, 'third')).toBeNull();
+
+    // Resuming through a different link keeps the original assignment.
+    const resumed = await storageEngine.initializeParticipantSession({ fontSize: 'small' }, factorsConfig, metadata, 'first');
+    expect(resumed.sequence.parameters).toEqual(first.sequence.parameters);
+    const unpinned = await storageEngine.initializeParticipantSession({}, factorsConfig, metadata, 'third');
+    expect(unpinned.sequence.parameters?.fontSize).toBe('small');
+  });
+
+  test('rejects invalid factor values and links to disabled combinations before enrollment', async () => {
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      maxParticipants: 2,
+      disabledBetweenSubjectsCombinations: [getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version'])],
+    });
+    await expect(storageEngine.initializeParticipantSession({ version: 'other' }, betweenSubjectsConfig, metadata, 'invalid'))
+      .rejects.toThrow(/invalid value for the factor "version"/);
+    await expect(storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'disabled'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(0);
+  });
+
+  test('rejects a zero-target override without running a timeout sweep', async () => {
+    const control = getBetweenSubjectsCombinationKey({ version: 'control' }, ['version']);
+    const treatment = getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version']);
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      participantAssignmentMode: 'manual',
+      manualDesiredParticipantsByCombination: { [control]: 0, [treatment]: 1 },
+    });
+    await storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'unrelated');
+    await storageEngine.setAutoTimeoutMinutes(studyId, 1);
+    const sweep = vi.spyOn(storageEngine, 'releaseExpiredAssignments');
+
+    await expect(storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'zero'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect(sweep).not.toHaveBeenCalled();
+  });
+
+  test('only sweeps matching expired assignments when a requested combination is full', async () => {
+    const control = getBetweenSubjectsCombinationKey({ version: 'control' }, ['version']);
+    const treatment = getBetweenSubjectsCombinationKey({ version: 'treatment' }, ['version']);
+    await storageEngine.setSequenceArray(generateSequenceArray(betweenSubjectsConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', {
+      maxParticipants: 3,
+      participantAssignmentMode: 'manual',
+      manualDesiredParticipantsByCombination: { [control]: 1, [treatment]: 2 },
+    });
+    // Only the unrelated participant is old enough to expire.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 120_000);
+    try {
+      await storageEngine.initializeParticipantSession({ version: 'treatment' }, betweenSubjectsConfig, metadata, 'unrelated');
+    } finally {
+      clock.mockRestore();
+    }
+    await storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'matching');
+    await storageEngine.setAutoTimeoutMinutes(studyId, 1);
+
+    await expect(storageEngine.initializeParticipantSession({ version: 'control' }, betweenSubjectsConfig, metadata, 'blocked'))
+      .rejects.toBeInstanceOf(RequestedFactorsUnavailableError);
+    expect((await storageEngine.getSequenceAssignment(studyId, 'unrelated'))?.autoTimedOutAt).toBeUndefined();
   });
 
   test('revalidates a saved maximum when re-enabling a participant limit', async () => {
@@ -407,6 +492,59 @@ describe('stage capacity', () => {
     const replacement = await storageEngine.initializeParticipantSession({}, latinSquareConfig, metadata, 'replacement');
 
     expect(replacement.sequence.parameters).toEqual(rejected.sequence.parameters);
+    expect(replacement.sequence.components).toEqual(rejected.sequence.components);
+  });
+
+  test.each([null, 16])('balances task-order rows under a partial override with stage maximum %s', async (maxParticipants) => {
+    const studyConfig = partialOverrideLatinSquareConfig;
+    const sequences = generateSequenceArray(studyConfig);
+    await storageEngine.setSequenceArray(sequences);
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants });
+
+    const assigned: Sequence[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const participant = await storageEngine.initializeParticipantSession({ fontSize: 'large' }, studyConfig, metadata, `pinned-${index}`);
+      assigned.push(participant.sequence);
+    }
+
+    expect(assigned.every(({ parameters }) => parameters?.fontSize === 'large')).toBe(true);
+    ['light', 'dark'].forEach((theme) => {
+      const expectedOrders = sequences
+        .filter(({ parameters }) => parameters?.fontSize === 'large' && parameters.theme === theme)
+        .map(({ components }) => components);
+      expect(expectedOrders).toHaveLength(2);
+      expect(expectedOrders[0]).not.toEqual(expectedOrders[1]);
+
+      const assignedOrders = assigned.filter(({ parameters }) => parameters?.theme === theme).map(({ components }) => components);
+      const firstPass = assignedOrders.slice(0, 2);
+      const secondPass = assignedOrders.slice(2);
+      expect(firstPass).toEqual(expect.arrayContaining(expectedOrders));
+      expect(secondPass).toHaveLength(2);
+      expect(secondPass).toEqual(expect.arrayContaining(expectedOrders));
+    });
+  });
+
+  test('fills the freed task order within the same combination under a partial override', async () => {
+    const studyConfig = partialOverrideLatinSquareConfig;
+    await storageEngine.setSequenceArray(generateSequenceArray(studyConfig));
+    await storageEngine.updateStage(studyId, 'LIMITED', { maxParticipants: 8 });
+
+    const participants: ParticipantData[] = [];
+    const link = { fontSize: 'large' };
+    for (let index = 0; index < 4; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      participants.push(await storageEngine.initializeParticipantSession(link, studyConfig, metadata, `pinned-${index}`));
+    }
+
+    const lightParticipants = participants.filter(({ sequence }) => sequence.parameters?.theme === 'light');
+    expect(lightParticipants).toHaveLength(2);
+    const [retained, rejected] = lightParticipants;
+    expect(rejected.sequence.components).not.toEqual(retained.sequence.components);
+    await storageEngine.rejectParticipant(rejected.participantId, 'Test task-order replacement');
+
+    const replacement = await storageEngine.initializeParticipantSession(link, studyConfig, metadata, 'replacement');
+    expect(replacement.sequence.parameters).toMatchObject({ fontSize: 'large', theme: 'light' });
     expect(replacement.sequence.components).toEqual(rejected.sequence.components);
   });
 

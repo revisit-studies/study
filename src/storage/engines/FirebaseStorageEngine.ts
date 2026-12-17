@@ -17,14 +17,14 @@ import {
   gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
 } from './utils/storageEngineHelpers';
 import {
-  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, StageNoAvailableConditionsError, StageOnlyDisabledConditionsHaveCapacityError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getDesiredParticipantCountsByCombination, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, isSequenceEnabledForStage, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator,
+  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator,
 } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
 import { StudyConfig } from '../../parser/types';
-import { Sequence } from '../../store/types';
 import { ParticipantData } from '../types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
+import { isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
 import {
   LOCK_LEASE_MS, LockHolder, isSameLockHolder, parseLockHolder, startLeaseClock,
@@ -116,8 +116,14 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     }, { mergeFields: ['count', 'combinationCounts', 'rowCounts', 'hasUnkeyedAssignments', ...(conditionKeys === undefined ? [] : ['conditionKeys'])] });
   }
 
-  protected override async _getSequence(conditions: string[] | undefined, bootstrapData: ModesAndStageData, config: StudyConfig, participantConfigHash: string) {
-    if (!bootstrapData.modes.dataCollectionEnabled) return super._getSequence(conditions, bootstrapData, config, participantConfigHash);
+  protected override async _getSequence(
+    conditions: string[] | undefined,
+    bootstrapData: ModesAndStageData,
+    config: StudyConfig,
+    participantConfigHash: string,
+    searchParams: Record<string, string> = {},
+  ) {
+    if (!bootstrapData.modes.dataCollectionEnabled) return super._getSequence(conditions, bootstrapData, config, participantConfigHash, searchParams);
     const sequences = (await bootstrapData.sequenceArray) ?? await this.getSequenceArray(await this._getCurrentConfigHash() ? participantConfigHash : undefined);
     if (!sequences?.length) throw new Error('Latin square not initialized');
     const participantId = this.currentParticipantId!;
@@ -201,7 +207,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
             currentRow: row, creationIndex: own.creationIndex + 1, stage: own.stage, reservationToken,
           };
         }
-        if (isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) throw new StageCapacityExceededError(stage.stageName);
+        if (!betweenSubjects.length && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) throw new StageCapacityExceededError(stage.stageName);
         if (!betweenSubjects.length && !state.hasUnkeyedAssignments && Object.values(state.rowCounts).reduce((total, count) => total + count, 0) !== state.count) {
           // Cache when legacy rows cannot be reconstructed, so each newcomer
           // does not repeat the same full-history scan with timeout disabled.
@@ -213,15 +219,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
           }).rowCounts;
         }
         if (stage.conditionKeys?.length && JSON.stringify(stage.conditionKeys) !== JSON.stringify(conditionKeys) && await this.hasStageAssignments(stage.stageName)) assertAppendOnlyConditions(stage.conditionKeys || [], conditionKeys);
-        const enabled = sequences.filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
-        if (!enabled.length) throw new StageNoAvailableConditionsError(stage.stageName);
-        const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
-        const hasCapacity = (row: Sequence) => !targets || (state.combinationCounts[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)] || 0) < targets[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)];
-        const eligible = enabled.filter(hasCapacity);
-        if (!eligible.length) {
-          if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
-          throw new StageCapacityExceededError(stage.stageName);
-        }
+        const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, true);
         if (candidate && (!source?.rejected || source.claimed)) return null;
         const sequenceIndex = source ? source.reusableSequenceIndex ?? source.sequenceIndex ?? legacyIndex : allocator.availableSequenceIndexes?.[0] ?? allocator.nextSequenceIndex;
         if (sequenceIndex === undefined) throw new Error('Unable to determine sequence assignment index');
@@ -454,6 +452,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T) {
+    // Screen recordings may still be replaced by the conversion function; caching the source for
+    // a year would keep serving it after conversion. The function sets cache headers itself.
+    if (isScreenRecordingPath(prefix)) {
+      return;
+    }
+
     const storageRef = ref(
       this.storage,
       `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
@@ -1165,12 +1169,13 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   private async updateModesAtomically(studyId: string, update: (modes: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>, configHash?: string) {
     const studyCollection = collection(this.firestore, `${this.collectionPrefix}${studyId}`);
     const reference = doc(studyCollection, 'modes');
-    await runTransaction(this.firestore, async (transaction) => {
-      const state = await this.readAllocation(transaction, studyCollection);
+    return runTransaction(this.firestore, async (transaction) => {
       const current = (await transaction.get(reference)).data() || {
         dataCollectionEnabled: true, developmentModeEnabled: true, dataSharingEnabled: true,
       };
       const next = await update(current);
+      if (next === current && configHash === undefined) return current;
+      const state = await this.readAllocation(transaction, studyCollection);
       const stageData = next.stage as StageData | undefined;
       if (shouldValidateAutoTimeoutStage(current as RuntimeStudySettings, next as RuntimeStudySettings)) {
         assertAutoTimeoutStageSupported(state.assignments, stageData?.currentStage.stageName ?? 'DEFAULT');
@@ -1194,7 +1199,16 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       });
       transaction.set(reference, next, { merge: true });
       if (configHash !== undefined) transaction.set(doc(studyCollection, 'configHash'), { configHash });
+      return next;
     });
+  }
+
+  protected override async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
+    const modes = await this.updateModesAtomically(studyId, (current) => update(current as RuntimeStudySettings));
+    return cleanupModes(modes) as RuntimeStudySettings;
   }
 
   protected override async activateConfig(configHash: string, keys: string[]) {
@@ -1279,6 +1293,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const screenRecordingRef = ref(storage, `${this.collectionPrefix}${this.studyId}/screenRecording/${participantId}_${task}`);
 
     try {
+      // Don't expose the original upload while the conversion function may still replace it.
+      const { customMetadata, timeCreated } = await getMetadata(screenRecordingRef);
+      if (!isScreenRecordingReady(customMetadata, timeCreated)) {
+        console.warn(`Screen recording for task ${task} and participant ${participantId} is still being converted.`);
+        return null;
+      }
       return await getDownloadURL(screenRecordingRef);
     } catch {
       console.warn(`Screen recording for task ${task} and participant ${participantId} not found.`);

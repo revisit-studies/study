@@ -240,9 +240,9 @@ vi.mock('../ResponseSwitcher', () => ({
 
 vi.mock('../FeedbackAlert', async (importOriginal) => ({
   ...await importOriginal<typeof FeedbackAlertModule>(),
-  FeedbackAlert: ({ response, alertConfig }: { response: { id: string }; alertConfig: Record<string, { visible: boolean; title: string; message: string; hint?: string; showHelpTextLink?: boolean; fitHeight?: boolean }> }) => (
+  FeedbackAlert: ({ response, alertConfig }: { response: { id: string }; alertConfig: Record<string, { visible: boolean; title: string; message: string; color?: string; hint?: string; showHelpTextLink?: boolean; fitHeight?: boolean }> }) => (
     alertConfig[response.id]?.visible ? (
-      <div data-testid={`feedback-alert-${response.id}`} data-title={alertConfig[response.id].title} data-show-help-text-link={alertConfig[response.id].showHelpTextLink} data-fit-height={alertConfig[response.id].fitHeight}>
+      <div data-testid={`feedback-alert-${response.id}`} data-title={alertConfig[response.id].title} data-color={alertConfig[response.id].color} data-show-help-text-link={alertConfig[response.id].showHelpTextLink} data-fit-height={alertConfig[response.id].fitHeight}>
         {alertConfig[response.id].message}
         {alertConfig[response.id].hint && <p>{alertConfig[response.id].hint}</p>}
       </div>
@@ -1278,6 +1278,87 @@ describe('ResponseBlock', () => {
     expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Partially Correct');
   });
 
+  test('shows almost-correct feedback and the exact answer for an in-range numeric response', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 24 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: 24 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'slider', prompt: 'Choose a value', options: [{ label: '0', value: 0 }, { label: '50', value: 50 }],
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 25, acceptableLow: 22, acceptableHigh: 28,
+      }],
+    };
+    mockAnswerField.values = { q1: 24 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+    const alert = container.querySelector('[data-testid="feedback-alert-q1"]');
+
+    expect(alert?.getAttribute('data-title')).toBe('Almost Correct');
+    expect(alert?.getAttribute('data-color')).toBe('lime');
+    expect(alert?.textContent).toContain('The correct answer is 25');
+    expect(alert?.textContent).toContain('within an acceptable margin of error');
+  });
+
+  test('preserves a correct custom scorer result inside the almost-correct range', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 58 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        scores: { q1: 1 },
+        checkedAnswers: { q1: 58 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'numerical', prompt: 'Choose a value', path: 'test-response-functions/assets/SliderScore.ts',
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 60, acceptableLow: 55, acceptableHigh: 65,
+      }],
+    };
+    mockAnswerField.values = { q1: 58 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
+  });
+
+  test('does not show almost-correct feedback for a numeric answer in a text response', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: '24' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: '24' },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{ id: 'q1', type: 'shortText', prompt: 'Enter a value' }],
+      correctAnswer: [{
+        id: 'q1', answer: 25, acceptableLow: 22, acceptableHigh: 28,
+      }],
+    };
+    mockAnswerField.values = { q1: '24' };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
+  });
+
   test('does not show answer totals before checking an enabled training page', async () => {
     const config: IndividualComponent = {
       type: 'questionnaire',
@@ -1345,6 +1426,33 @@ describe('ResponseBlock', () => {
     const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
 
     expect(container.querySelector('[role="status"]')?.textContent).toBe('incorrect');
+  });
+
+  test('keeps a Likert response label correct when its answer is in the almost-correct range', async () => {
+    const checkedAnswer = makeStoredAnswer({
+      answer: { q1: 4 },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: true,
+        responses: { q1: true },
+        checkedAnswers: { q1: 4 },
+      },
+    });
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'likert', prompt: 'Rate this', numItems: 5,
+      }],
+      correctAnswer: [{
+        id: 'q1', answer: 5, acceptableLow: 3, acceptableHigh: 5,
+      }],
+    };
+    mockAnswerField.values = { q1: 4 };
+    const { container } = await renderWithStore(<ResponseBlock config={config} location="belowStimulus" status={checkedAnswer} />);
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('correct');
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.getAttribute('data-title')).toBe('Correct Answer');
   });
 
   test('shows partially correct overall feedback when all matrix rows are partial', async () => {
@@ -3028,6 +3136,225 @@ describe('custom training feedback', () => {
     />);
     expect(container.textContent).toContain('Keep this explanation');
     expect(container.textContent).not.toContain('Helpful hint');
+  });
+
+  test.each([
+    ['mean', 'The mean changes with extreme values.'],
+    ['range', 'The range measures spread.'],
+    ['mode', 'Try another option.'],
+  ])('uses option-specific incorrect feedback for the checked value %s', async (checkedValue, expectedMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'radio', prompt: 'Choose one', options: ['mean', 'median', 'mode', 'range'], optionOrder: 'random',
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: {
+            mean: 'The mean changes with extreme values.',
+            range: 'The range measures spread.',
+          },
+        },
+      }],
+    };
+    const status = makeStoredAnswer({
+      answer: { q1: 'range' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: checkedValue },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['single-select', {}, 'The mean changes with extreme values.'],
+    ['multiselect', { minSelections: 1 }, 'Try another option.'],
+  ])('chooses feedback for a scalar value in a %s dropdown', async (_, selections, expectedMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      response: [{
+        id: 'q1', type: 'dropdown', prompt: 'Choose', options: ['mean', 'median'], ...selections,
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'median',
+        feedback: {
+          incorrectText: 'Try another option.',
+          incorrectTextByValue: { mean: 'The mean changes with extreme values.' },
+        },
+      }],
+    };
+    // A captured URL parameter can leave a multiselect dropdown with a scalar value.
+    const status = makeStoredAnswer({
+      answer: { q1: 'mean' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'mean' },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    expect(container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent).toContain(expectedMessage);
+  });
+
+  describe('with "I don\'t know"', () => {
+    // Ticking "I don't know" resets the response to its initial value (a default, a captured
+    // URL parameter, or empty). Grading ignores that retained value, so option feedback must too.
+    type OptionResponse = IndividualComponent['response'][number];
+    const SPECIFIC = 'Specific explanation.';
+    const GENERAL = 'Try another option.';
+    const optionFeedbackConfig = (
+      response: OptionResponse,
+      retainedValue: string,
+      answer: string,
+      feedback: Record<string, unknown> = { incorrectText: GENERAL },
+    ): IndividualComponent => ({
+      ...baseConfig,
+      provideFeedback: true,
+      trainingAttempts: 3,
+      response: [response],
+      correctAnswer: [{
+        id: 'q1',
+        answer,
+        feedback: { ...feedback, incorrectTextByValue: { [retainedValue]: SPECIFIC } },
+      }],
+    });
+    const alertText = (container: HTMLElement) => container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+
+    test.each([
+      ['radio', { type: 'radio', options: ['mean', 'median'] }, 'mean', 'median'],
+      ['buttons', { type: 'buttons', options: ['mean', 'median'] }, 'mean', 'median'],
+      ['likert', { type: 'likert', numItems: 5 }, '3', '5'],
+      ['single-select dropdown', { type: 'dropdown', options: ['mean', 'median'] }, 'mean', 'median'],
+    ])('%s: shows general feedback when "I don\'t know" is checked and option feedback once it is unchecked', async (_, responseFields, retainedValue, answer) => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', prompt: 'Choose', withDontKnow: true, ...responseFields,
+      } as OptionResponse, retainedValue, answer);
+      const renderBlock = () => <ResponseBlock config={dontKnowConfig} location="belowStimulus" />;
+      mockAnswerField.values = { q1: retainedValue, 'q1-dontKnow': true };
+      const {
+        container, store, rerender, studyStore,
+      } = await renderWithStore(renderBlock());
+
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(store.getState().checkAnswer.trial1_0).toMatchObject({
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: retainedValue, 'q1-dontKnow': true },
+      });
+      expect(alertText(container)).toContain(GENERAL);
+      expect(alertText(container)).not.toContain(SPECIFIC);
+
+      mockAnswerField.values = { q1: retainedValue, 'q1-dontKnow': false };
+      rerender(withStore(studyStore, renderBlock()));
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+
+    test('keeps the feedback from the last check while "I don\'t know" changes before the next check', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], withDontKnow: true,
+      }, 'mean', 'median');
+      const renderBlock = () => <ResponseBlock config={dontKnowConfig} location="belowStimulus" />;
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container, rerender, studyStore } = await renderWithStore(renderBlock());
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(GENERAL);
+
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': false };
+      rerender(withStore(studyStore, renderBlock()));
+      expect(alertText(container)).toContain(GENERAL);
+
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+      expect(alertText(container)).toContain(SPECIFIC);
+
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      rerender(withStore(studyStore, renderBlock()));
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+
+    test('does not grade a retained correct value as correct', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], default: 'median', withDontKnow: true,
+      }, 'median', 'median', { correctText: 'Well done.', incorrectText: GENERAL });
+      mockAnswerField.values = { q1: 'median', 'q1-dontKnow': true };
+      const { container, store } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(store.getState().checkAnswer.trial1_0).toMatchObject({ correct: false, responses: { q1: false } });
+      expect(alertText(container)).toContain(GENERAL);
+      expect(alertText(container)).not.toContain('Well done.');
+      expect(alertText(container)).not.toContain(SPECIFIC);
+    });
+
+    test('falls back to the built-in message when only option feedback is configured', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'], withDontKnow: true,
+      }, 'mean', 'median', {});
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(alertText(container)).toContain('Please try again. You have 2 attempts left.');
+      expect(alertText(container)).not.toContain(SPECIFIC);
+    });
+
+    test('ignores a stray "I don\'t know" flag when the response does not offer it', async () => {
+      const dontKnowConfig = optionFeedbackConfig({
+        id: 'q1', type: 'radio', prompt: 'Choose', options: ['mean', 'median'],
+      }, 'mean', 'median');
+      mockAnswerField.values = { q1: 'mean', 'q1-dontKnow': true };
+      const { container } = await renderWithStore(<ResponseBlock config={dontKnowConfig} location="belowStimulus" />);
+      await act(async () => { capturedNextButtonProps.onCheckAnswer?.(); });
+
+      expect(alertText(container)).toContain(SPECIFIC);
+    });
+  });
+
+  test.each([
+    ['shows exhaustedText instead of the option-specific message', 'No more attempts.', 'No more attempts.', 'That choice is wrong.'],
+    ['shows the option-specific message when exhaustedText is absent', undefined, 'That choice is wrong.', 'Try again.'],
+  ])('on the final attempt, %s', async (_, exhaustedText, shownMessage, hiddenMessage) => {
+    const optionConfig: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      trainingAttempts: 1,
+      response: [{
+        id: 'q1', type: 'radio', prompt: 'Choose one', options: ['wrong', 'right'],
+      }],
+      correctAnswer: [{
+        id: 'q1',
+        answer: 'right',
+        feedback: {
+          incorrectText: 'Try again.',
+          exhaustedText,
+          incorrectTextByValue: { wrong: 'That choice is wrong.' },
+        },
+      }],
+    };
+    const status = makeStoredAnswer({
+      answer: { q1: 'wrong' },
+      checkAnswer: {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { q1: false },
+        checkedAnswers: { q1: 'wrong' },
+      },
+    });
+    const { container } = await renderWithStore(<ResponseBlock config={optionConfig} location="belowStimulus" status={status} />);
+    const alertText = container.querySelector('[data-testid="feedback-alert-q1"]')?.textContent;
+    expect(alertText).toContain(shownMessage);
+    expect(alertText).not.toContain(hiddenMessage);
   });
 
   test('clears hints when the answer is correct', async () => {

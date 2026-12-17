@@ -257,7 +257,12 @@ describe('getTableData', () => {
 
   test.each([
     [{ id: 'response', acceptableAnswers: ['saved option'] }, JSON.stringify(['saved option'])],
-    [{ id: 'response', acceptableLow: 0, acceptableHigh: 5 }, JSON.stringify({ acceptableLow: 0, acceptableHigh: 5 })],
+    [
+      {
+        id: 'response', answer: 3, acceptableLow: 0, acceptableHigh: 5,
+      },
+      JSON.stringify({ answer: 3, acceptableLow: 0, acceptableHigh: 5 }),
+    ],
   ])('uses a saved answer rule instead of a configured exact answer: %j', async (savedRule, expected) => {
     const configWithExactAnswer = {
       ...configWithComponentMetadata,
@@ -546,6 +551,33 @@ describe('getTableData', () => {
     expect(tableData.rows.find((row) => row.responseId === 'windowEvents')).toBeUndefined();
   });
 
+  test.each([false, true])('exports focus duration and flags visibility-based timing during tab capture (sampled: %s)', async (sampled) => {
+    const participant = makeParticipant();
+    participant.answers.testComponent_0 = {
+      ...participant.answers.testComponent_0,
+      startTime: 100,
+      endTime: 300,
+      windowEvents: [
+        [100, 'windowfocus', 'focused'],
+        ...(sampled ? [[120, 'windowfocus', 'sampling'] satisfies StoredAnswer['windowEvents'][number]] : []),
+        [150, 'windowfocus', 'blurred'],
+        [200, 'windowfocus', 'focused'],
+        [300, 'tabcapture', 'browser'],
+        [300, 'windowfocus', 'visit-end'],
+      ],
+    };
+    const table = await getTableData(
+      ['duration', 'cleanedDuration', 'cleanedDurationStatus', 'outOfFocusDuration', 'outOfFocusDurationStatus'],
+      [participant],
+      makeStorageEngine({ 'hash-1': configSimple }),
+      'test-study',
+    );
+    expect(table.rows[0]).toEqual(expect.objectContaining({
+      duration: 200, cleanedDuration: -1, cleanedDurationStatus: 'tab capture', outOfFocusDuration: 50,
+    }));
+    expect(table.rows[0].outOfFocusDurationStatus).toBe(sampled ? 'estimated' : undefined);
+  });
+
   test('exports empty answer rows and selected window event counts', async () => {
     const participant = makeParticipant({
       answers: {
@@ -608,6 +640,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
@@ -643,6 +676,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
@@ -762,6 +796,54 @@ describe('DownloadTidy', () => {
     cleanup();
     storageEngineHookMock.storageEngine = undefined;
     vi.clearAllMocks();
+  });
+
+  test('explains optional fields on hover and keyboard focus without changing selection', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.mouseEnter(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Adds the time from the start to the end of each task, in milliseconds (1,000 milliseconds = 1 second).');
+    fireEvent.mouseLeave(durationButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    const eventsButton = screen.getByRole('button', { name: 'windowEvents' });
+    fireEvent.focus(eventsButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Adds a separate row for each task containing counts of recorded activity');
+    await waitFor(() => expect(within(document.body.querySelector('tbody')!).getByText('response')).not.toBeNull());
+    expect(within(document.body.querySelector('tbody')!).queryByText('windowEvents')).toBeNull();
+    fireEvent.blur(eventsButton);
+  });
+
+  test('replaces a focused tooltip when another field is hovered and closes on leaving', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.focus(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('start to the end of each task');
+
+    const answerButton = screen.getByRole('button', { name: 'answer' });
+    fireEvent.mouseEnter(answerButton);
+    await waitFor(() => {
+      const tooltips = screen.getAllByRole('tooltip');
+      expect(tooltips).toHaveLength(1);
+      expect(tooltips[0].textContent).toContain('participant’s answer to each question');
+      expect(window.getComputedStyle(tooltips[0]).pointerEvents).toBe('none');
+    });
+
+    fireEvent.mouseLeave(answerButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.blur(durationButton);
   });
 
   test('regression: previews generated object-valued factor parameters', async () => {

@@ -38,4 +38,5 @@ supabase/volumes/
 /supabase-migration-backup/
 
 coverage/
+.firebaserc
 /dist-perf/

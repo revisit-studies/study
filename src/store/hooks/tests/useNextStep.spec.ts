@@ -206,8 +206,8 @@ describe('getSkipConditionCorrectAnswers', () => {
     const studyConfig = createStudyConfig();
 
     const correctAnswers = getSkipConditionCorrectAnswers([
-      ['trial1_0', { answer: { q1: 'Blue', q2: 'Cat' } }],
-      ['attentionCheck_1', { answer: { q1: 'No' } }],
+      { componentName: 'trial1', answer: { q1: 'Blue', q2: 'Cat' } },
+      { componentName: 'attentionCheck', answer: { q1: 'No' } },
     ], studyConfig);
 
     expect(correctAnswers).toEqual([true, false]);
@@ -221,8 +221,8 @@ describe('getSkipConditionCorrectAnswers', () => {
   test('returns all true when every answer is correct', () => {
     const config = createStudyConfig();
     const result = getSkipConditionCorrectAnswers([
-      ['trial1_0', { answer: { q1: 'Blue', q2: 'Cat' } }],
-      ['attentionCheck_1', { answer: { q1: 'Yes' } }],
+      { componentName: 'trial1', answer: { q1: 'Blue', q2: 'Cat' } },
+      { componentName: 'attentionCheck', answer: { q1: 'Yes' } },
     ], config);
     expect(result).toEqual([true, true]);
   });
@@ -230,16 +230,17 @@ describe('getSkipConditionCorrectAnswers', () => {
   test('returns all false when every answer is wrong', () => {
     const config = createStudyConfig();
     const result = getSkipConditionCorrectAnswers([
-      ['trial1_0', { answer: { q1: 'Red', q2: 'Dog' } }],
-      ['attentionCheck_1', { answer: { q1: 'No' } }],
+      { componentName: 'trial1', answer: { q1: 'Red', q2: 'Dog' } },
+      { componentName: 'attentionCheck', answer: { q1: 'No' } },
     ], config);
     expect(result).toEqual([false, false]);
   });
 
-  test('extracts component name correctly with multiple underscores', () => {
+  test('uses the full component name when it contains underscores', () => {
     const config = createStudyConfig();
+    config.components.trial_with_underscores = config.components.trial1;
     const result = getSkipConditionCorrectAnswers([
-      ['trial1_5', { answer: { q1: 'Blue', q2: 'Cat' } }],
+      { componentName: 'trial_with_underscores', answer: { q1: 'Blue', q2: 'Cat' } },
     ], config);
     expect(result).toEqual([true]);
   });
@@ -1025,7 +1026,7 @@ describe('useNextStep', () => {
   });
 
   test('waits for a required audio recording to start before submitting', async () => {
-    const recording = { isWaitingForAudioRecording: true } as ContextType<typeof RecordingContext>;
+    const recording = { isRequiredCaptureMissing: () => true } as ContextType<typeof RecordingContext>;
     const { result } = renderHook(() => useNextStep(), {
       wrapper: ({ children }: PropsWithChildren) => createElement(RecordingContext.Provider, { value: recording }, children),
     });
@@ -1069,6 +1070,7 @@ describe('useNextStep', () => {
       },
     };
     mockAnswers = {};
+    mockStoredAnswer = { ...defaultStoredAnswer, componentName: 'trial1', trialOrder: '0' };
 
     const { result } = renderHook(() => useNextStep());
     await act(async () => { await result.current.goToNextStep(); });

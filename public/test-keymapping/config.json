@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback. Learn more about [input devices](https://revisit.dev/docs/designing-studies/input-devices/) in the docs.",
+    "description": "Manual tests for button keymapping, auto-advance, previous navigation, validation, and feedback. Learn more about [keyboard shortcuts](https://revisit.dev/docs/designing-studies/responses/forms/#keyboard-shortcuts) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"

@@ -332,6 +332,10 @@ export async function studyStoreCreator(
           },
         };
       },
+      // Applies the study's modes to the startup preview store once they are known.
+      setModes: (state, action: PayloadAction<Record<REVISIT_MODE, boolean>>) => {
+        state.modes = action.payload;
+      },
       toggleStudyBrowser: (state) => {
         state.showStudyBrowser = !state.showStudyBrowser;
       },

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -8,8 +8,11 @@ import type { StimulusParams } from '../../../../../store/types';
 
 const stimulusProps = { setAnswer: vi.fn() } as unknown as StimulusParams<undefined>;
 
-const recordingErrors = vi.hoisted(() => ({
-  screenRecordingError: null as string | null,
+const recording = vi.hoisted(() => ({
+  isWebcamCapturing: false,
+  isAudioCapturing: false,
+  audioMediaStream: { current: null as MediaStream | null },
+  webcamRecordingError: null as string | null,
   audioRecordingError: null as string | null,
 }));
 
@@ -19,11 +22,7 @@ vi.mock('../../../../../store/hooks/useRecording', () => ({
     webcamVideoRef: { current: null },
     startWebcamCapture: vi.fn(),
     stopScreenCapture: vi.fn(),
-    isWebcamCapturing: false,
-    isAudioCapturing: false,
-    screenRecordingError: recordingErrors.screenRecordingError,
-    audioRecordingError: recordingErrors.audioRecordingError,
-    audioMediaStream: { current: null },
+    ...recording,
   }),
 }));
 
@@ -45,8 +44,12 @@ function renderPermission() {
 
 describe('WebcamRecordingPermission', () => {
   beforeEach(() => {
-    recordingErrors.screenRecordingError = null;
-    recordingErrors.audioRecordingError = null;
+    vi.clearAllMocks();
+    recording.isWebcamCapturing = false;
+    recording.isAudioCapturing = false;
+    recording.audioMediaStream.current = null;
+    recording.webcamRecordingError = null;
+    recording.audioRecordingError = null;
     vi.stubGlobal('matchMedia', vi.fn(() => ({
       matches: false,
       addEventListener: vi.fn(),
@@ -57,15 +60,16 @@ describe('WebcamRecordingPermission', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   test('keeps one persistent alert region whose lines use the header error color', () => {
     const { rerender } = render(renderPermission());
     const alert = screen.getByRole('alert');
     const lines = () => Array.from(alert.children) as HTMLElement[];
-    const update = (screenRecordingError: string | null, audioRecordingError: string | null) => {
-      recordingErrors.screenRecordingError = screenRecordingError;
-      recordingErrors.audioRecordingError = audioRecordingError;
+    const update = (webcamRecordingError: string | null, audioRecordingError: string | null) => {
+      recording.webcamRecordingError = webcamRecordingError;
+      recording.audioRecordingError = audioRecordingError;
       rerender(renderPermission());
       expect(screen.getByRole('alert')).toBe(alert);
     };
@@ -81,5 +85,50 @@ describe('WebcamRecordingPermission', () => {
 
     update(null, null);
     expect(alert.textContent).toBe('');
+  });
+
+  test('checks sound from the replacement microphone while webcam capture stays on', () => {
+    const connect = vi.fn();
+    const createMediaStreamSource = vi.fn(() => ({ connect, disconnect: vi.fn() }));
+    const close = vi.fn(async () => {});
+    vi.stubGlobal('AudioContext', class {
+      createMediaStreamSource = createMediaStreamSource;
+
+      close = close;
+
+      createAnalyser() {
+        return {
+          frequencyBinCount: 1,
+          disconnect: vi.fn(),
+          getByteFrequencyData: (data: Uint8Array) => { data[0] = 1; },
+        };
+      }
+    });
+    let checkSound: FrameRequestCallback | undefined;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      checkSound = callback;
+      return 1;
+    });
+
+    recording.isWebcamCapturing = true;
+    recording.isAudioCapturing = true;
+    recording.audioMediaStream.current = {} as MediaStream;
+    const { rerender } = render(renderPermission());
+    act(() => { checkSound!(0); });
+    expect(stimulusProps.setAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ status: true }));
+
+    recording.isAudioCapturing = false;
+    recording.audioMediaStream.current = null;
+    rerender(renderPermission());
+    expect(close).toHaveBeenCalledOnce();
+    expect(stimulusProps.setAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ status: false }));
+
+    recording.isAudioCapturing = true;
+    const replacement = {} as MediaStream;
+    recording.audioMediaStream.current = replacement;
+    rerender(renderPermission());
+    expect(createMediaStreamSource).toHaveBeenLastCalledWith(replacement);
+    act(() => { checkSound!(0); });
+    expect(stimulusProps.setAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ status: true }));
   });
 });

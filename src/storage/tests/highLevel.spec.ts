@@ -664,7 +664,28 @@ describe.each([
     expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
   });
 
+  test('hasExistingParticipant finds the participants getCurrentParticipantId would reuse', async () => {
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(false);
+    expect(await storageEngine.hasExistingParticipant(studyId, 'url-participant')).toBe(true);
+
+    // A URL ID stays in memory without being stored, and is reused.
+    await storageEngine.getCurrentParticipantId('url-participant');
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(true);
+  });
+
   // clearCurrentParticipantId tested in rejectParticipant test
+
+  test('clearCurrentParticipantId forgets a study this engine was not initialized for', async () => {
+    const participantSession = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
+
+    const freshEngine = new TestEngine(true);
+    await freshEngine.connect();
+    await freshEngine.clearCurrentParticipantId(studyId);
+
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+  });
 
   // _getSequence tested in rejectParticipant test
 

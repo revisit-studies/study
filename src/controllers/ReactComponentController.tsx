@@ -2,7 +2,7 @@ import {
   ComponentType, Suspense, useCallback, useMemo, useState,
 } from 'react';
 import { useGlobalStore, useGlobalStoreUpdaterRegistration } from '../store/hooks/useGlobalStore';
-import { ParticipantData, ReactComponent } from '../parser/types';
+import { Factor, ParticipantData, ReactComponent } from '../parser/types';
 import { StimulusParams, TrrackedProvenance } from '../store/types';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -19,6 +19,8 @@ import { compileTemplate } from '../utils/handlebars';
 import { useTemplateAnswerContext } from '../store/hooks/useTemplateAnswerContext';
 import { useAssetStatus, useAssetLoadStatus } from '../store/hooks/useAssetStatus';
 import { getStudyModule, getStudyModuleStatus, useStudyModules } from '../utils/studyModules';
+
+const EMPTY_FACTORS: Record<string, Factor> = {};
 
 export function ReactComponentController({ currentConfig, provState, answers }: { currentConfig: ReactComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
   const globalVariables = useGlobalStore();
@@ -39,11 +41,7 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
   const retainedValues = useStoreSelector((state) => state.trialValidation[identifier]?.stimulus.values);
   const [restoredAnswers] = useState(() => ({ ...answers[identifier]?.answer, ...retainedValues }));
   const [restoreAttempt, setRestoreAttempt] = useState(0);
-  // Registration is part of the study-state hook contract but no longer drives any UI.
-  const stateContext = useMemo(() => ({
-    answers: restoredAnswers,
-    register: () => () => {},
-  }), [restoredAnswers]);
+  const stateContext = useMemo(() => ({ answers: restoredAnswers }), [restoredAnswers]);
   const hostResponseKeys = new Set((currentConfig.response ?? [])
     .filter((response) => response.type !== 'reactive').flatMap(responseValueKeys));
   const hasSavedData = !!provenance || Object.keys(stateContext.answers).some((key) => !hostResponseKeys.has(key));
@@ -112,6 +110,7 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
                     globalVariables={globalVariables}
                     registerGlobalStoreUpdater={registerGlobalStoreUpdater}
                     parameters={currentConfig.parameters}
+                    factorDefinitions={studyConfig.factors ?? EMPTY_FACTORS}
                     setAnswer={setAnswer}
                     answers={answers}
                     provenanceState={provState}

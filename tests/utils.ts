@@ -115,6 +115,16 @@ export async function openStudyFromLanding(
   throw new Error(`Could not find study card in "${sectionLabel}" for matchers: ${matchers.map(String).join(', ')}`);
 }
 
+/**
+ * Waits for a newly opened study's live first step. The startup preview shows the same
+ * content at the bare study path, and React replaces its `<main>` once startup finishes,
+ * so DOM changes or URL reads made before then are lost or stale. The live trial renders
+ * only after startup finishes, and only on the step route.
+ */
+export async function waitForLiveFirstStep(page: Page) {
+  await expect(page.getByRole('main').locator('[data-trial-identifier]')).toBeAttached();
+}
+
 export async function nextClick(page: Page, timeout = 10000) {
   const nextButton = page.getByRole('button', { name: 'Next', exact: true });
   const deadline = Date.now() + timeout;
@@ -360,9 +370,9 @@ export async function seekReplay(
 
 export async function disableDevelopmentMode(page: Page, id: string) {
   await page.goto(`/analysis/stats/${id}/manage`);
-  const developmentMode = page.getByLabel('Development Mode', { exact: true });
+  const developmentMode = page.getByRole('switch', { name: 'Development Mode', exact: true });
   await expect(developmentMode).toBeChecked();
-  await page.locator(`label[for="${await developmentMode.getAttribute('id')}"]`).click();
+  await page.locator('label').filter({ has: developmentMode }).click();
   await expect(developmentMode).not.toBeChecked();
   await page.reload();
   await expect(developmentMode).not.toBeChecked();

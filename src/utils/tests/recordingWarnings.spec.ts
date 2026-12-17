@@ -14,7 +14,7 @@ describe('recordingWarnings', () => {
   });
 
   test('uses press-and-hold copy for click-to-record studies', () => {
-    expect(getMutedInstruction(true)).toBe('Your microphone is muted. Press and hold the microphone icon to unmute.');
+    expect(getMutedInstruction(true)).toBe('Your microphone is muted. Press and hold the Hold to talk button to speak.');
   });
 
   test('uses click-to-toggle copy for regular mute controls', () => {

@@ -21,6 +21,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     isWebcamCapturing: webcamCapturing,
     isMediaCapturing: mediaCapturing,
     screenRecordingError,
+    webcamRecordingError,
     audioRecordingError,
     audioMediaStream,
     entireScreenConfirmationPending,
@@ -138,6 +139,7 @@ function ScreenRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           </Button>
           <div role="alert">
             {screenRecordingError && <Text c="red" my="md">{screenRecordingError}</Text>}
+            {webcamRecordingError && <Text c="red" my="md">{webcamRecordingError}</Text>}
             {audioRecordingError && <Text c="red" my="md">{audioRecordingError}</Text>}
           </div>
           {!requireEntireScreen && <p><i>Please make sure you are recording the correct tab or window. Otherwise, stop and re-share the correct one.</i></p>}

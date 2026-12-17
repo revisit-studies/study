@@ -15,7 +15,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     stopScreenCapture,
     isWebcamCapturing,
     isAudioCapturing,
-    screenRecordingError: error,
+    webcamRecordingError: error,
     audioRecordingError,
     audioMediaStream,
   } = useRecordingContext();
@@ -46,7 +46,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   }, [dataCollectionEnabled, isWebcamCapturing, setAnswer, setupComplete]);
 
   useEffect(() => {
-    if (!isWebcamCapturing || !studyHasAudioRecording) {
+    if (!isWebcamCapturing || !isAudioCapturing || !studyHasAudioRecording) {
       return undefined;
     }
 
@@ -93,7 +93,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
       analyser.disconnect();
       audioContext.close().catch(() => undefined);
     };
-  }, [audioMediaStream, isWebcamCapturing, studyHasAudioRecording]);
+  }, [audioMediaStream, isAudioCapturing, isWebcamCapturing, studyHasAudioRecording]);
 
   return (
     <Box p="md">

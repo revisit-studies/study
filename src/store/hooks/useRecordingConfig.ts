@@ -13,6 +13,11 @@ function isScreenRecordingPermission(component: IndividualComponent | null) {
     && component.path === 'libraries/screen-recording/assets/ScreenRecording.tsx';
 }
 
+function isWebcamRecordingPermission(component: IndividualComponent | null) {
+  return component?.type === 'react-component'
+    && component.path === 'libraries/webcam-recording/assets/WebcamRecording.tsx';
+}
+
 function getAssignedComponentNames(
   flatSequence: string[],
   participantSequence: Sequence,
@@ -52,12 +57,17 @@ export function useRecordingConfig() {
   const firstScreenPermission = useMemo(() => flatSequence.findIndex(
     (name) => isScreenRecordingPermission(getComponent(name, studyConfig)),
   ), [flatSequence, studyConfig]);
+  const firstRecordingPermission = useMemo(() => flatSequence.findIndex((name) => {
+    const component = getComponent(name, studyConfig);
+    return isScreenRecordingPermission(component) || isWebcamRecordingPermission(component);
+  }), [flatSequence, studyConfig]);
 
   const {
     recordScreen,
     recordAudio,
     recordWebcam,
     clickToRecord,
+    allowPauseRecording,
   } = studyConfig.uiConfig;
 
   const {
@@ -89,8 +99,18 @@ export function useRecordingConfig() {
     [clickToRecord, resolvedStepConfig],
   );
 
+  const currentComponentAllowsPauseRecording = useMemo(
+    () => resolvedStepConfig?.allowPauseRecording ?? !!allowPauseRecording,
+    [allowPauseRecording, resolvedStepConfig],
+  );
+
   return {
     isScreenRecordingPermission: isScreenRecordingPermission(resolvedStepConfig),
+    isWebcamRecordingPermission: isWebcamRecordingPermission(resolvedStepConfig),
+    hasRecordingPermissionStep: firstRecordingPermission !== -1,
+    // Browse Components previews the task outside the sequence, as it would run after setup.
+    isAfterRecordingPermission: firstRecordingPermission !== -1
+      && (typeof currentStep === 'number' ? currentStep > firstRecordingPermission : currentStep.startsWith('reviewer-')),
     // Existing studies often inherit recordScreen on introductory steps before permission.
     isBeforeScreenRecordingPermission: resolvedStepConfig?.recordScreen !== true
       && typeof currentStep === 'number' && currentStep < firstScreenPermission,
@@ -100,6 +120,9 @@ export function useRecordingConfig() {
     currentComponentHasAudioRecording,
     currentComponentHasScreenRecording,
     currentComponentHasWebcamRecording,
+    explicitlyRecordsAudio: resolvedStepConfig?.recordAudio === true,
+    explicitlyRecordsWebcam: resolvedStepConfig?.recordWebcam === true,
     currentComponentHasClickToRecord,
+    currentComponentAllowsPauseRecording,
   };
 }

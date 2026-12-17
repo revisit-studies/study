@@ -7,7 +7,7 @@ import {
   ComponentBlock, ComponentOrder, Factor, FactorAction, FactorBlock, FactorExpression, FactorObject, FactorObjectValue, FactorOption, FactorValue, IndividualComponent, LibraryConfig, OrderedFactorValues, ParsedConfig, ParserErrorWarning, StudyConfig,
 } from './types';
 import {
-  FactorPlanBlock, hasSidebarInstruction, isDynamicBlock, isFactorBlock, isInheritedComponent,
+  hasSidebarInstruction, isDynamicBlock, isFactorBlock, isInheritedComponent,
 } from './utils';
 import { mergeComponentConfigs, studyComponentToIndividualComponent } from '../utils/handleComponentInheritance';
 import { PREFIX } from '../utils/Prefix';
@@ -1552,19 +1552,22 @@ function compileFactorBlock(
   const conditions = resolution.conditions.map((condition) => (
     materializeFactorCondition(condition.values, errors)
   ));
-  let sequenceComponents: ComponentBlock['components'];
-  let order = block.order ?? 'fixed';
-
-  if (resolution.hasRuntimeOrder || resolution.hasRuntimeSample) {
-    if (block.order !== undefined) {
-      addFactorError(errors, `Factor block \`${block.id}\` uses runtime factor ordering or sampling and cannot also define \`order\``, '/sequence/');
+  // Sampled and runtime-ordered factors resolve to one list per participant,
+  // which the block's order then arranges like any other list of conditions.
+  if (resolution.hasRuntimeOrder || resolution.hasRuntimeSample || resolution.numSamples !== undefined) {
+    if (block.order === 'latinSquare') {
+      addFactorError(
+        errors,
+        `Factor block \`${block.id}\` samples or reorders its factor for each participant and cannot use \`latinSquare\` order; use \`random\` or \`fixed\``,
+        '/sequence/',
+      );
     }
     conditions.forEach((condition) => materializeCondition(condition));
     return {
       sequence: withFactorLabels({
         type: 'factor-runtime-plan',
         id: block.id,
-        order: 'fixed',
+        order: block.order ?? 'fixed',
         components: [],
         factor: block.factor,
         factors: config.factors || {},
@@ -1577,30 +1580,11 @@ function compileFactorBlock(
     };
   }
 
-  if (resolution.numSamples === undefined) {
-    sequenceComponents = conditions.flatMap(materializeCondition);
-  } else {
-    if (block.order !== undefined) {
-      addFactorError(
-        errors,
-        `Factor block \`${block.id}\` materializes a sample and cannot also define \`order\``,
-        '/sequence/',
-      );
-    }
-    sequenceComponents = conditions.map((condition): FactorPlanBlock => ({
-      type: 'factor-plan',
-      order: 'fixed',
-      components: materializeCondition(condition),
-    }));
-    order = 'random';
-  }
-
   return {
     sequence: withFactorLabels({
       id: block.id,
-      order,
-      components: sequenceComponents,
-      ...(resolution.numSamples !== undefined ? { numSamples: resolution.numSamples } : {}),
+      order: block.order ?? 'fixed',
+      components: conditions.flatMap(materializeCondition),
       ...(block.interruptions !== undefined ? { interruptions: block.interruptions } : {}),
       ...(block.skip !== undefined ? { skip: block.skip } : {}),
       ...(block.conditional !== undefined ? { conditional: block.conditional } : {}),

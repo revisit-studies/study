@@ -26,13 +26,54 @@ import { parseTrialOrder } from '../../utils/parseTrialOrder';
 import { useUpdateProvenance } from './useUpdateProvenance';
 import { useReplayContext } from '../../store/hooks/useReplay';
 import { syncChannel, syncEmitter } from '../../utils/syncReplay';
-import type { ProvenanceLocation, StoredProvenance } from '../../store/types';
+import type {
+  ProvenanceLocation, StoredProvenance,
+} from '../../store/types';
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../store/provenance';
 import { getReplaySelection } from './provenanceReplay';
 
 const margin = {
   left: 20, top: 0, right: 20, bottom: 0,
 };
+
+const waveformHeight = 50;
+
+type RecordingInterval = {
+  kind: 'pause' | 'mute';
+  start: number;
+  end: number;
+};
+
+function getRecordingIntervals(answer?: StoredAnswer): RecordingInterval[] {
+  if (!answer?.windowEvents) return [];
+
+  const { startTime, endTime } = answer;
+  const events = answer.windowEvents
+    .filter((event) => event[1] === 'recording' && event[0] >= startTime && event[0] <= endTime)
+    .sort((a, b) => a[0] - b[0]);
+  const intervals: RecordingInterval[] = [];
+  const starts: Record<RecordingInterval['kind'], number | undefined> = { pause: undefined, mute: undefined };
+
+  const finish = (kind: RecordingInterval['kind'], end: number) => {
+    const start = starts[kind];
+    if (start !== undefined && start < end) {
+      intervals.push({ kind, start: start - startTime, end: end - startTime });
+    }
+    starts[kind] = undefined;
+  };
+
+  events.forEach(([time, , state]) => {
+    if (state === 'paused') starts.pause ??= time;
+    if (state === 'muted') starts.mute ??= time;
+    if (state === 'resumed') finish('pause', time);
+    if (state === 'unmuted') finish('mute', time);
+  });
+
+  finish('pause', endTime);
+  finish('mute', endTime);
+
+  return intervals;
+}
 
 function safe<T>(p: Promise<T>): Promise<T | null> {
   return p.catch(() => null);
@@ -82,8 +123,10 @@ export function AudioProvenanceVis({
   const [ref, { width }] = useResizeObserver();
   const [waveSurferWidth, setWaveSurferWidth] = useState<number>(0);
 
-  const assetIdentifier = answers[taskName]?.assetIdentifier ?? taskName;
-  const startTime = useMemo(() => answers[taskName]?.startTime || 0, [answers, taskName]);
+  const trialAnswer = answers[taskName];
+  const assetIdentifier = trialAnswer?.assetIdentifier ?? taskName;
+  const startTime = trialAnswer?.startTime ?? 0;
+  const recordingIntervals = useMemo(() => getRecordingIntervals(trialAnswer), [trialAnswer]);
 
   const [currentNode, setCurrentNode] = useState<string | null>(null);
   const [currentResponseNodes, setCurrentResponseNodes] = useState<Record<ProvenanceLocation, string | undefined>>({
@@ -309,6 +352,9 @@ export function AudioProvenanceVis({
   const isAnalysis = useIsAnalysis();
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme('light');
+  const pauseFill = theme.colors.orange[colorScheme === 'dark' ? 5 : 6];
+  const pauseInk = colorScheme === 'dark' ? theme.colors.orange[2] : '#92350d';
+  const pauseOpacity = colorScheme === 'dark' ? 0.20 : 0.36;
   const waveColors = useMemo(() => ({
     waveColor: colorScheme === 'dark' ? theme.colors.dark[2] : theme.colors.gray[7],
     progressColor: theme.colors.blue[colorScheme === 'dark' ? 4 : 7],
@@ -417,8 +463,8 @@ export function AudioProvenanceVis({
                 display={analysisHasAudio ? 'block' : 'none'}
                 id="waveformDiv"
               >
-                <WaveSurfer backend="MediaElement" onMount={handleWSMount} plugins={[]} container="#waveformDiv" height={50} {...waveColors} barHeight={0} cursorColor="rgba(0, 0, 0, 0)">
-                  <WaveForm id="waveform" height={50} />
+                <WaveSurfer backend="MediaElement" onMount={handleWSMount} plugins={[]} container="#waveformDiv" height={waveformHeight} {...waveColors} barHeight={0} cursorColor="rgba(0, 0, 0, 0)">
+                  <WaveForm id="waveform" height={waveformHeight} />
                 </WaveSurfer>
               </Box>
             </Box>
@@ -439,7 +485,48 @@ export function AudioProvenanceVis({
           ) : null}
 
         {xScale ? (
-          <Timer height={(analysisHasAudio ? 49 : 0) + 25} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime} />
+          <Timer height={(analysisHasAudio ? 49 : 0) + 25} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime}>
+            {hasLoadableTask && analysisHasAudio && duration > 0 && recordingIntervals.map(({ kind, start, end }) => {
+              const paused = kind === 'pause';
+              const label = `${paused ? 'Recordings paused' : 'Microphone muted'} from ${youtubeReadableDuration(start)} to ${youtubeReadableDuration(end)}`;
+              const x = xScale(start / 1000);
+              const intervalWidth = xScale(end / 1000) - x;
+              if (intervalWidth <= 0) return null;
+
+              return (
+                <g key={`${kind}-${start}-${end}`}>
+                  <rect
+                    role="img"
+                    aria-label={label}
+                    x={x}
+                    y={paused ? 0 : waveformHeight - 4}
+                    width={intervalWidth}
+                    height={paused ? waveformHeight : 4}
+                    fill={paused ? pauseFill : 'var(--mantine-color-gray-6)'}
+                    fillOpacity={paused ? pauseOpacity : 0.65}
+                    stroke={paused ? pauseInk : undefined}
+                    strokeWidth={paused ? 2 : undefined}
+                  >
+                    <title>{label}</title>
+                  </rect>
+                  {paused && intervalWidth >= 56 && (
+                    <text
+                      aria-hidden
+                      x={x + intervalWidth / 2}
+                      y={waveformHeight - 8}
+                      textAnchor="middle"
+                      fill={pauseInk}
+                      fontSize={12}
+                      fontWeight={600}
+                      pointerEvents="none"
+                    >
+                      Paused
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </Timer>
         ) : null}
       </Stack>
     </Group>

@@ -37,9 +37,9 @@ import {
 } from '../utils/dateTimeValidation';
 import { verifyTextResponseConstraints } from '../utils/textResponseConstraints';
 import { responseValueKeys, visibilityControllerTypes } from '../utils/responseVisibility';
-import { getDropdownOptions } from '../utils/dropdownOptions';
+import { getDropdownOptions, isMultiselectDropdown } from '../utils/dropdownOptions';
 import { normalizeKeyMapping } from '../utils/keyMapping';
-import { hasResponseScorer } from '../utils/correctAnswer';
+import { getCorrectAnswerConfigError, hasResponseScorer } from '../utils/correctAnswer';
 import {
   collectStudyModulePaths, getStudyModuleStatus, hasStudyModule, preloadStudyModules,
 } from '../utils/studyModules';
@@ -562,12 +562,12 @@ function verifyCorrectAnswers(
   errors: ParsedConfig<StudyConfig>['errors'],
 ) {
   component.correctAnswer?.forEach((answer, index) => {
-    if (Object.hasOwn(answer, 'answer') || answer.acceptableAnswers?.length
-      || answer.acceptableLow !== undefined || answer.acceptableHigh !== undefined) return;
+    const validationError = getCorrectAnswerConfigError(answer);
+    if (!validationError) return;
     errors.push({
-      message: 'A correctAnswer must define an answer, a non-empty acceptableAnswers list, or a numeric bound',
+      message: validationError,
       instancePath: `${basePath}/correctAnswer/${index}`,
-      params: { action: 'Define answer, acceptableAnswers, acceptableLow, or acceptableHigh' },
+      params: { action: validationError },
       category: 'invalid-config',
     });
   });
@@ -700,8 +700,7 @@ function verifyStudyConfig(studyConfig: StudyConfig, importedLibrariesData: Reco
         else if (!controller) message = 'visibleIf must reference a response in the same component';
         else if (!visibilityControllerTypes.has(controller.type)) message = `visibleIf cannot use a ${controller.type} response as its controller`;
         else {
-          const isMultiselect = controller.type === 'dropdown'
-            && ((controller.minSelections ?? 0) >= 1 || (controller.maxSelections ?? 0) > 1);
+          const isMultiselect = controller.type === 'dropdown' && isMultiselectDropdown(controller);
           if (condition.comparison === 'equals' || condition.comparison === 'doesNotEqual') {
             const expectsList = controller.type === 'checkbox' || isMultiselect;
             const expectedType = expectsList ? 'string[]' : controller.type === 'numerical' ? 'number' : 'string';

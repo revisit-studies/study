@@ -43,6 +43,7 @@ const pdfExportMocks = vi.hoisted(() => ({
 let mockShowTitleBar = true;
 let mockShowStudyBrowser = false;
 let mockDevelopmentModeEnabled = false;
+let mockComponentSidebar = true;
 let mockStorageEngine: Pick<LocalStorageEngine, 'subscribeToParticipantDataWriteErrors'> = {
   subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
 };
@@ -86,6 +87,8 @@ vi.mock('../interface/AppAside', () => ({
   AppAside: () => <div data-testid="app-aside" />,
 }));
 
+vi.mock('../interface/RecordingStatus', () => ({ RecordingStatus: () => <div data-testid="recording-status" /> }));
+
 vi.mock('../interface/AppHeader', () => ({
   AppHeader: ({
     isExportingPdf,
@@ -126,7 +129,7 @@ vi.mock('../interface/AnalysisFooter', () => ({
 }));
 
 vi.mock('../interface/ScreenRecordingRejection', () => ({
-  ScreenRecordingRejection: () => null,
+  ScreenRecordingRejection: () => <h3>Recording Stopped</h3>,
 }));
 
 vi.mock('../interface/DeviceWarning', () => ({
@@ -221,12 +224,14 @@ vi.mock('../../utils/useParticipantSessionGuards', () => ({
 
 vi.mock('../../routes/utils', () => ({
   useCurrentComponent: () => 'intro',
+  useCurrentIdentifier: () => 'intro_0',
+  useCurrentStep: () => 0,
 }));
 
 vi.mock('../../utils/handleComponentInheritance', () => ({
   studyComponentToIndividualComponent: vi.fn(() => ({
     captureGamepad: gamepadMocks.capture,
-    withSidebar: true,
+    withSidebar: mockComponentSidebar,
     sidebarWidth: 300,
     showTitleBar: mockShowTitleBar,
     windowEventDebounceTime: 100,
@@ -273,6 +278,10 @@ vi.mock('react-router', () => ({
 
 vi.mock('@mantine/core', () => ({
   useComputedColorScheme: () => 'light',
+  Modal: ({ children, title }: { children: ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div>,
+  Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Title: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
   ActionIcon: ({
     'aria-label': ariaLabel, children,
   }: { 'aria-label'?: string; children: ReactNode }) => (
@@ -284,7 +293,11 @@ vi.mock('@mantine/core', () => ({
       Header: ({ children }: { children: ReactNode }) => <header>{children}</header>,
       Navbar: ({ children }: { children: ReactNode }) => <nav>{children}</nav>,
       Aside: ({ children }: { children: ReactNode }) => <aside>{children}</aside>,
-      Main: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+      Main: ({
+        children, className, 'data-sidebar-open': sidebarOpen,
+      }: { children: ReactNode; className?: string; 'data-sidebar-open'?: boolean }) => (
+        <main className={className} data-sidebar-open={sidebarOpen}>{children}</main>
+      ),
       Footer: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
     },
   ),
@@ -313,10 +326,6 @@ vi.mock('@tabler/icons-react', () => ({
   IconFileTypePdf: () => null,
 }));
 
-vi.mock('lodash.debounce', () => ({
-  default: (fn: (...args: unknown[]) => unknown) => fn,
-}));
-
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('StepRenderer', () => {
@@ -340,6 +349,7 @@ describe('StepRenderer', () => {
     mockDevelopmentModeEnabled = false;
     recordingMocks.value = { isRejected: false };
     mockUseParticipantSessionGuards.mockClear();
+    mockComponentSidebar = true;
     mockStorageEngine = {
       subscribeToParticipantDataWriteErrors: mockSubscribeToParticipantDataWriteErrors,
     };
@@ -459,6 +469,13 @@ describe('StepRenderer', () => {
     expect(getByTestId('app-shell')).toBeDefined();
   });
 
+  test.each([true, false])('sets the content layout sidebar state to %s', async (sidebarOpen) => {
+    mockComponentSidebar = sidebarOpen;
+    const { container } = await act(async () => render(<StepRenderer />));
+
+    expect(container.querySelector('.main')?.getAttribute('data-sidebar-open')).toBe(String(sidebarOpen));
+  });
+
   test('places the header and main content before the study browser in reading order', async () => {
     mockShowStudyBrowser = true;
     mockDevelopmentModeEnabled = true;
@@ -480,16 +497,49 @@ describe('StepRenderer', () => {
     expect(getAllByTestId('outlet').length).toBeGreaterThan(0);
   });
 
-  test('keeps one persistent alert region in the screen-share blocker while it is shown', async () => {
+  test.each([false, true])('shows recording failure only outside Development Mode (dev=%s)', async (developmentMode) => {
+    mockDevelopmentModeEnabled = developmentMode;
+    recordingMocks.value = { isRejected: true, studyHasScreenRecording: false };
+    const { queryByRole, getByRole, getByTestId } = await act(async () => render(<StepRenderer />));
+    // It replaces the task in the main area, so the header can still show the recording error.
+    const stopped = queryByRole('heading', { name: 'Recording Stopped' });
+    expect(stopped ? getByRole('main').contains(stopped) : false).toBe(!developmentMode);
+    expect(!!getByTestId('outlet').closest('[hidden]')).toBe(!developmentMode);
+  });
+
+  test.each([
+    [{ screen: true, webcam: false, microphone: false }, 'Share your screen', 'Share screen'],
+    [{ screen: false, webcam: true, microphone: false }, 'Turn on your webcam', 'Turn on webcam'],
+    [{ screen: false, webcam: true, microphone: true }, 'Turn on your webcam and microphone', 'Turn on webcam'],
+    [{ screen: false, webcam: false, microphone: true }, 'Turn on your microphone', 'Turn on microphone'],
+  ] as const)('requests missing capture from the recording blocker (%j)', async (missingCapture, message, button) => {
+    const requestRecordingCapture = vi.fn();
+    recordingMocks.value = {
+      isRejected: false, isRecordingBlocked: true, missingCapture, requestRecordingCapture,
+    };
+    const { getByRole, getByText } = await act(async () => render(<StepRenderer />));
+
+    const heading = getByRole('heading', { name: 'Recording required' });
+    const main = getByRole('main');
+    expect(main.contains(heading)).toBe(true);
+    expect(main.getAttribute('data-sidebar-open')).toBe('false');
+    expect(getByText(`${message} to continue this task.`)).not.toBeNull();
+    getByRole('button', { name: button }).click();
+    expect(requestRecordingCapture).toHaveBeenCalledOnce();
+  });
+
+  test('keeps one persistent alert region in the recording blocker while it is shown', async () => {
     const blocked = (screenRecordingError: string | null, audioRecordingError: string | null) => ({
       isRejected: false,
-      isScreenShareBlocked: true,
+      isRecordingBlocked: true,
+      missingCapture: { screen: true, webcam: false, microphone: false },
       screenRecordingError,
       audioRecordingError,
     });
     recordingMocks.value = blocked(null, null);
 
     const { getByRole, queryByTestId, rerender } = await act(async () => render(<StepRenderer />));
+    expect(getByRole('heading', { name: 'Recording required' })).not.toBeNull();
     const alert = getByRole('alert');
     const lines = () => Array.from(alert.children);
     const update = async (screenRecordingError: string | null, audioRecordingError: string | null) => {
@@ -516,7 +566,7 @@ describe('StepRenderer', () => {
     const retryAudioRecording = vi.fn();
     const blockedMicrophone = (isAudioRequestPending: boolean) => ({
       isRejected: false,
-      isScreenShareBlocked: false,
+      isRecordingBlocked: false,
       isMicrophoneBlocked: true,
       isAudioRequestPending,
       retryAudioRecording,
@@ -530,6 +580,7 @@ describe('StepRenderer', () => {
 
     const outlet = queryByTestId('outlet');
     expect(outlet?.closest('[hidden]')).not.toBeNull();
+    expect(getByRole('dialog', { name: 'Microphone required' })).not.toBeNull();
     expect(getByText('Your microphone is needed to continue this task.')).toBeDefined();
     expect(getByRole('alert').textContent).toBe('No microphone was found. Connect a microphone, then click Try again.');
     expect(mockUseParticipantSessionGuards).not.toHaveBeenCalled();
@@ -627,9 +678,11 @@ describe('StepRenderer', () => {
 
   test('offers PDF export when the title bar is hidden', async () => {
     mockShowTitleBar = false;
-    const { getByRole, queryByRole } = await act(async () => render(<StepRenderer />));
+    const { getByRole, getByTestId, queryByRole } = await act(async () => render(<StepRenderer />));
 
     expect(getByRole('button', { name: 'Study actions' })).toBeDefined();
+    // Recording status and warnings stay visible without the header.
+    expect(getByTestId('recording-status')).toBeDefined();
     expect(queryByRole('button', { name: 'Export PDF' })).toBeNull();
     getByRole('button', { name: 'Export page as PDF' }).click();
 
@@ -689,8 +742,10 @@ describe('StepRenderer', () => {
     await waitFor(() => expect(pdfExportMocks.saveElement).toHaveBeenCalledTimes(2));
   });
 
-  test('window event listeners fire debounced callbacks', async () => {
+  test('registers window event listeners and records visibility transitions immediately', async () => {
     const addSpy = vi.spyOn(window, 'addEventListener');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    vi.useFakeTimers();
     await act(async () => render(<StepRenderer />));
 
     // Verify that event listeners were registered for tracked events
@@ -699,8 +754,6 @@ describe('StepRenderer', () => {
     expect(registeredEvents).toContain('mousemove');
     expect(registeredEvents).toContain('scroll');
 
-    // Fire each tracked window/document event so the debounce callbacks (which
-    // now call through immediately thanks to the lodash.debounce mock) are covered.
     window.dispatchEvent(new Event('focus', { bubbles: true }));
     window.dispatchEvent(new InputEvent('input', { data: 'x' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
@@ -710,9 +763,50 @@ describe('StepRenderer', () => {
     window.dispatchEvent(new Event('resize'));
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 3, clientY: 4 }));
     window.dispatchEvent(new Event('scroll'));
+    visibility.mockReturnValue('hidden');
+    vi.setSystemTime(1000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility.mockReturnValue('visible');
+    vi.setSystemTime(1010);
     document.dispatchEvent(new Event('visibilitychange'));
 
+    expect(gamepadMocks.events!.current.filter((event) => event[1] === 'visibility')).toEqual([
+      [1000, 'visibility', 'hidden'],
+      [1010, 'visibility', 'visible'],
+    ]);
+
     addSpy.mockRestore();
+  });
+
+  test('records document focus changes and ignores focus moves within the study', async () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { getByRole, unmount } = await act(async () => render(
+      <>
+        <StepRenderer />
+        <input aria-label="Study response" />
+      </>,
+    ));
+    const events = gamepadMocks.events!.current;
+    const focusEvents = () => events.filter((event) => event[1] === 'windowfocus');
+    fireEvent.blur(getByRole('textbox', { name: 'Study response' }));
+    fireEvent.blur(window); // An iframe can trigger window blur while the document still has focus.
+    fireEvent.focus(window);
+    expect(focusEvents()).toEqual([]);
+
+    hasFocus.mockReturnValue(false);
+    fireEvent.blur(window);
+    fireEvent.blur(window);
+    hasFocus.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(focusEvents()).toEqual([
+      [expect.any(Number), 'windowfocus', 'blurred'],
+      [expect.any(Number), 'windowfocus', 'focused'],
+    ]);
+
+    unmount();
+    hasFocus.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(focusEvents()).toHaveLength(2);
   });
 
   test('cleanup removes all event listeners on unmount', async () => {
@@ -732,16 +826,19 @@ describe('StepRenderer', () => {
     ));
     const card = getByRole('radio', { name: 'Left' });
     card.focus();
+    vi.useFakeTimers();
     fireEvent.keyDown(card, { key: 'ArrowDown' });
 
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('down', 'keyboard');
     const events = gamepadMocks.events!.current;
+    act(() => vi.advanceTimersByTime(100));
     expect(events.filter((event) => event[1] === 'keydown')).toEqual([
       [expect.any(Number), 'keydown', 'ArrowDown'],
     ]);
 
     unmount();
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    act(() => vi.advanceTimersByTime(100));
     expect(events.filter((event) => event[1] === 'keydown')).toHaveLength(1);
   });
 

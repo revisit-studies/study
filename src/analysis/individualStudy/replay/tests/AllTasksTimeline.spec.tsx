@@ -393,6 +393,28 @@ describe('AllTasksTimeline', () => {
     expect(html).not.toContain('Browsed away');
   });
 
+  test('labels a tab-captured visit as out of focus when the study stays visible', () => {
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeAnswer({
+          windowEvents: [
+            [t0, 'windowfocus', 'focused'],
+            [t0, 'tabcapture', 'browser'],
+            [t0 + 1000, 'windowfocus', 'blurred'],
+            [t0 + 2000, 'windowfocus', 'focused'],
+            [t0 + 4000, 'windowfocus', 'blurred', 'estimated'],
+            [t0 + 6000, 'windowfocus', 'focused'],
+            [t0 + 10_000, 'windowfocus', 'visit-end'],
+          ],
+        }),
+      },
+    });
+    const html = renderToStaticMarkup(<AllTasksTimeline participantData={participant} width={600} studyId="test-study" studyConfig={emptyConfig} maxLength={undefined} />);
+    expect(html).toContain('aria-label="Study out of focus"');
+    expect(html).toContain('aria-label="Study out of focus (estimated)"');
+    expect(html).not.toContain('Browsed away');
+  });
+
   test('marks a large time gap but omits the marker in uniform mode', () => {
     const gapDuration = ((3 * 24 + 5) * 60 * 60 + 2 * 60 + 4) * 1_000;
     const participant = makeParticipant({

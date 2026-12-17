@@ -19,12 +19,13 @@ test('component inspector highlights the active question and stimulus, and suppo
   await expect(browseComponentsTab).toBeVisible();
   await browseComponentsTab.click();
 
-  await page.getByLabel('Browse Components').locator('a').filter({ hasText: 'barChart' }).click();
+  await page.getByLabel('Browse Components').locator('a').filter({ hasText: 'bar-chart-1' }).click();
   const iframe = page.frameLocator('iframe').getByRole('img');
   await expect(iframe).toBeVisible();
-  const responseConfig = page.getByTestId('component-inspector').getByText(/html-response/).last();
-  const question = page.locator('[data-question-id="html-response"]');
-  const stimulus = page.locator('.stimulus#barChart');
+  // Hover the response's own config block; the Correct Answer section also names selected-bar but has no highlight.
+  const responseConfig = page.getByTestId('component-inspector').getByText(/"type": "reactive"/);
+  const question = page.locator('[data-question-id="selected-bar"]');
+  const stimulus = page.locator('.stimulus#bar-chart-1');
   await expect(question).toBeVisible();
   await expect(stimulus).toBeVisible();
   const originalQuestionOutline = await question.evaluate((element) => (element as HTMLElement).style.outline);
@@ -108,15 +109,21 @@ test('analysis trial inspector is anchored to the bottom of its sidebar', async 
   await resetClientStudyState(page);
   await openStudyFromLanding(page, 'Snippets', 'HTML as a Stimulus');
   await advanceStudyStep(page);
-  const answer = page.locator('input[data-path="html-response"]');
-  await expect(answer).toBeVisible();
-  await answer.fill('2');
+  const bars = page.frameLocator('#root iframe').locator('rect.bar');
+  await bars.nth(3).click();
+  await expect(page.getByRole('main').getByText('1.3', { exact: true })).toBeVisible();
   await advanceStudyStep(page);
-  await expect(page.locator('.stimulus#external_website')).toBeVisible();
+  await bars.nth(6).click();
+  await expect(page.getByRole('main').getByText('-0.3', { exact: true })).toBeVisible();
+  await page.locator('[data-question-id="majority"]').getByRole('radio', { name: 'Positive' }).check();
+  await advanceStudyStep(page);
+  await expect(page.locator('.stimulus#external-website')).toBeVisible();
+  await page.locator('#largest-increase').getByRole('combobox').click();
+  await page.getByRole('option', { name: 'Solar', exact: true }).click();
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
 
-  await page.goto('/analysis/stats/demo-html/stats/barChart');
+  await page.goto('/analysis/stats/demo-html/stats/bar-chart-1');
   const inspector = page.getByTestId('component-inspector');
   await expect(inspector).toBeVisible();
   const statsSidebar = inspector.locator('xpath=../..');

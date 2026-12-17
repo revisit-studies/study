@@ -68,7 +68,7 @@ test('answer-only restoration completes only the remaining targets', async () =>
   render(
     <MantineProvider>
       <StudyStateContext.Provider
-        value={{ answers: { hits: 4, misses: 2, completed: false }, register: () => () => {} }}
+        value={{ answers: { hits: 4, misses: 2, completed: false } }}
       >
         <RevisitProvenanceProvider onProvenanceChange={vi.fn()}>
           {(useTrrack) => <GamepadTargetGame globalVariables={{}} registerGlobalStoreUpdater={vi.fn()} parameters={{ targetCount: 6 }} answers={{}} setAnswer={setAnswer} useTrrack={useTrrack} />}

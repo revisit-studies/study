@@ -28,6 +28,7 @@ const storageObjects: Record<string, string> = {};
 let failConfigActivation = false;
 let failSequenceReads = false;
 let failParticipantReads = false;
+const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string }> = {};
 const localStore: Record<string, string | number | object | null> = {};
 const authState: { currentUser: { email: string | null; uid: string } | null } = {
   currentUser: null,
@@ -84,7 +85,7 @@ vi.mock('firebase/storage', () => {
       if (data === undefined) {
         return Promise.reject(Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }));
       }
-      return Promise.resolve({ size: data.length });
+      return Promise.resolve({ size: data.length, ...storageMetadata[refObj.path] });
     }),
     getBlob: vi.fn(async (refObj: { path: string }) => {
       if (failParticipantReads && refObj.path.endsWith('_participantData')) throw new Error('Participant storage unavailable');
@@ -509,6 +510,7 @@ describe.each([
   afterEach(async () => {
     Object.keys(firestoreData).forEach((k) => delete firestoreData[k]);
     Object.keys(storageObjects).forEach((k) => delete storageObjects[k]);
+    Object.keys(storageMetadata).forEach((k) => delete storageMetadata[k]);
     Object.keys(localStore).forEach((k) => delete localStore[k]);
     authState.currentUser = null;
     // Reset in-memory engine state (participantData, currentParticipantId)
@@ -524,6 +526,31 @@ describe.each([
     await expect(storageEngine.updateStage(studyId, 'DEFAULT', { maxParticipants: 0 })).rejects.toThrow(/already assigned/);
     await expect(storageEngine.setStageDesiredParticipants(studyId, 'DEFAULT', assignment!.betweenSubjectsCombinationKey!, 0, {})).rejects.toThrow(/already assigned/);
     await expect(storageEngine.setStageDesiredParticipants(studyId, 'DEFAULT', assignment!.betweenSubjectsCombinationKey!, 1, {})).resolves.toBeUndefined();
+  });
+
+  test('two simultaneous factor links cannot overbook a combination', async () => {
+    const config: StudyConfig = {
+      ...configSimple,
+      uiConfig: { ...configSimple.uiConfig, numSequences: 4 },
+      factors: { fontSize: ['small', 'large'], theme: ['light', 'dark'] },
+      betweenSubjects: ['fontSize', 'theme'],
+    };
+    await storageEngine.setSequenceArray(generateSequenceArray(config));
+    await storageEngine.setCurrentStage(studyId, 'LIMITED', '#00AAFF', 4);
+    const second = new TestEngine(true);
+    await second.connect();
+    await second.initializeStudyDb(studyId);
+    const link = { fontSize: 'large', theme: 'dark' };
+    const admissions = await Promise.allSettled([
+      storageEngine.initializeParticipantSession(link, config, participantMetadata, 'first'),
+      second.initializeParticipantSession(link, config, participantMetadata, 'second'),
+    ]);
+    const joined = admissions.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    expect(joined).toHaveLength(1);
+    expect(joined[0].sequence.parameters).toMatchObject(link);
+    const denied = admissions.find((result) => result.status === 'rejected');
+    expect(denied?.reason).toMatchObject({ name: 'RequestedFactorsUnavailableError' });
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(1);
   });
 
   test('policy changes racing admission never lower the cap below committed reservations', async () => {
@@ -2318,6 +2345,59 @@ describe.each([
     expect((await storageEngine.getModes(studyId)).stage?.currentStage.stageName).toBe('LIVE');
   });
 
+  test('admission preserves a stage activated after it reads settings without a stage', async () => {
+    const designer = new FirebaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    const readModes = storageEngine.getModes.bind(storageEngine);
+    const admissionRead = vi.spyOn(storageEngine, 'getModes').mockImplementationOnce(async (id) => {
+      const snapshot = await readModes(id);
+      expect(snapshot.stage).toBeUndefined();
+      await designer.setCurrentStage(studyId, 'LIVE', '#123456', 3);
+      return snapshot;
+    });
+
+    try {
+      const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining');
+      expect(await designer.getStageData(studyId)).toMatchObject({
+        currentStage: { stageName: 'LIVE', color: '#123456' },
+        allStages: expect.arrayContaining([expect.objectContaining({ stageName: 'LIVE', color: '#123456', maxParticipants: 3 })]),
+      });
+      expect(participant.stage).toBe('LIVE');
+      expect(await storageEngine.getSequenceAssignment(studyId, 'joining')).toMatchObject({ stage: 'LIVE' });
+    } finally {
+      admissionRead.mockRestore();
+    }
+  });
+
+  test('startup with data collection off preserves a stage activated after default initialization', async () => {
+    const designer: StorageEngine = new FirebaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    await designer.setMode(studyId, 'dataCollectionEnabled', false);
+    expect((await designer.getModes(studyId)).stage).toBeUndefined();
+
+    const readSequences = storageEngine.getSequenceArray.bind(storageEngine);
+    const sequenceRead = vi.spyOn(storageEngine, 'getSequenceArray').mockImplementationOnce(async (...args) => {
+      const sequences = await readSequences(...args);
+      expect((await designer.getModes(studyId)).stage?.currentStage.stageName).toBe('DEFAULT');
+      await designer.setCurrentStage(studyId, 'LIVE', '#123456', 3);
+      return sequences;
+    });
+
+    try {
+      const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'joining');
+      expect(participant.sequence).toBeDefined();
+      expect(await storageEngine.getSequenceAssignment(studyId, participant.participantId)).toBeNull();
+      const { currentStage, allStages } = await designer.getStageData(studyId);
+      expect(currentStage).toEqual({ stageName: 'LIVE', color: '#123456' });
+      expect(allStages.find((stage) => stage.stageName === 'LIVE')).toMatchObject({ color: '#123456', maxParticipants: 3 });
+      expect(allStages.find((stage) => stage.stageName === 'DEFAULT')?.conditionKeys).toEqual(['[]']);
+    } finally {
+      sequenceRead.mockRestore();
+    }
+  });
+
   test('the first completion check sees a completion committed by another tab', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'shared');
     const other = new FirebaseStorageEngine(true);
@@ -3621,6 +3701,33 @@ describe.each([
   test('_getWebcamRecordingUrl returns null when recording does not exist', async () => {
     // @ts-expect-error protected
     expect(await storageEngine._getWebcamRecordingUrl('missing', 'p1')).toBeNull();
+  });
+
+  test('_getScreenRecordingUrl returns null while a fresh recording may still be converting', async () => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_pending`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date().toISOString() };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl('pending', 'p1')).toBeNull();
+  });
+
+  test.each(['converted', 'failed'])('_getScreenRecordingUrl returns URL once conversion is %s', async (status) => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_${status}`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date().toISOString(), customMetadata: { conversionStatus: status } };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl(status, 'p1')).toContain(path);
+  });
+
+  test('_getScreenRecordingUrl returns URL for an old unconverted recording', async () => {
+    // @ts-expect-error protected
+    const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_old`;
+    storageObjects[path] = 'data';
+    storageMetadata[path] = { timeCreated: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
+    // @ts-expect-error protected
+    expect(await storageEngine._getScreenRecordingUrl('old', 'p1')).toContain(path);
   });
 
   test('_getTranscriptUrl returns URL when transcript exists', async () => {

@@ -27,6 +27,7 @@ import {
   calculateSnapshotParticipantCounts,
 } from './utils/snapshotParticipantCounts';
 import { getStageCombinationTargets } from './utils/stageAllocation';
+import { getSequencesMatchingUrlFactors, hasBetweenSubjectsUrlParams } from '../../utils/betweenSubjectsUrl';
 
 export interface StoredUser {
   email: string | null,
@@ -148,6 +149,15 @@ export class StageCapacityExceededError extends Error {
   constructor(public readonly stageName: string) {
     super(`The ${stageName} stage has reached its participant limit`);
     this.name = 'StageCapacityExceededError';
+  }
+}
+
+type CombinationTimeoutScope = { stageName: string; combinationKeys: Set<string> };
+
+export class RequestedFactorsUnavailableError extends Error {
+  constructor(public readonly timeoutScope?: CombinationTimeoutScope) {
+    super('No more participants can join with the factor values specified in this link. Please contact the study organizer.');
+    this.name = 'RequestedFactorsUnavailableError';
   }
 }
 
@@ -312,6 +322,46 @@ export function getDesiredParticipantCountsByCombination(
     manuallySpecifiedCounts,
     stage.disabledBetweenSubjectsCombinations,
   );
+}
+
+export function getEligibleStageSequences(
+  config: StudyConfig,
+  searchParams: Record<string, string>,
+  sequences: Sequence[],
+  stage: StageInfo,
+  state: StageAllocation,
+  dataCollectionEnabled: boolean,
+) {
+  const betweenSubjects = config.betweenSubjects || [];
+  const matching = getSequencesMatchingUrlFactors(config, searchParams, sequences);
+  const stageFull = dataCollectionEnabled && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants;
+  if (stageFull && !matching) throw new StageCapacityExceededError(stage.stageName);
+  const enabled = (matching ?? sequences).filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
+  if (!enabled.length) {
+    if (matching) throw new RequestedFactorsUnavailableError();
+    throw new StageNoAvailableConditionsError(stage.stageName);
+  }
+  // Targets are calculated across the entire stage, including combinations this link does not select.
+  const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
+  const combinationKey = (row: Sequence) => getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects);
+  const limits = dataCollectionEnabled ? targets : undefined;
+  const hasCapacity = (row: Sequence) => {
+    if (!limits) return true;
+    const key = combinationKey(row);
+    return (state.combinationCounts[key] || 0) < limits[key];
+  };
+  const eligible = enabled.filter(hasCapacity);
+  if (matching && limits && !eligible.length) {
+    const positiveTargets = new Set(enabled.map(combinationKey).filter((key) => limits[key] > 0));
+    if (!positiveTargets.size) throw new RequestedFactorsUnavailableError();
+    if (!stageFull) throw new RequestedFactorsUnavailableError({ stageName: stage.stageName, combinationKeys: positiveTargets });
+  }
+  if (stageFull) throw new StageCapacityExceededError(stage.stageName);
+  if (!eligible.length) {
+    if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
+    throw new StageCapacityExceededError(stage.stageName);
+  }
+  return { eligible, targets };
 }
 
 // Chooses a sequence from the between-subjects condition furthest from its
@@ -653,10 +703,10 @@ export abstract class StorageEngine {
    */
   protected abstract _getServerTimeMs(): Promise<number>;
 
-  // Runs an operation while holding a distributed lock for this study. This is used for
+  // Runs an operation while holding a lock for the given study or the active study. This is used for
   // operations whose correctness depends on multiple reads and writes, such as assigning
   // the final available participant slot or rejecting a participant with a pending save.
-  protected abstract _runWithLock<T>(lockKey: string, operation: () => Promise<T>): Promise<T>;
+  protected abstract _runWithLock<T>(lockKey: string, operation: () => Promise<T>, studyId?: string): Promise<T>;
 
   /** Waits for lock releases still committing in the background, if the engine has any. */
   async settleLockReleases(): Promise<void> {
@@ -721,8 +771,7 @@ export abstract class StorageEngine {
    * that can merge field by field should override it and skip the lock.
    */
   protected async _updateModesFields(studyId: string, fields: Partial<RuntimeStudySettings>): Promise<void> {
-    await this._runWithLock('study-settings', async () => {
-      const modes = await this._readModesForUpdate(studyId);
+    await this.updateModes(studyId, (modes) => {
       const updatedModes: Record<string, unknown> = { ...modes };
       Object.entries(fields).forEach(([field, value]) => {
         if (value === undefined) {
@@ -731,17 +780,33 @@ export abstract class StorageEngine {
           updatedModes[field] = value;
         }
       });
-      const settings = updatedModes as RuntimeStudySettings;
+      return updatedModes as RuntimeStudySettings;
+    });
+  }
+
+  // Returns the settings with either the existing stage or the newly stored default.
+  protected async _initializeDefaultStage(studyId: string, defaultStage: StageData): Promise<RuntimeStudySettings> {
+    return this.updateModes(studyId, (modes) => (modes.stage ? modes : { ...modes, stage: defaultStage }));
+  }
+
+  protected async updateModes(
+    studyId: string,
+    update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
+  ): Promise<RuntimeStudySettings> {
+    return this._runWithLock('study-settings', async () => {
+      const modes = await this._readModesForUpdate(studyId);
+      const settings = await update(modes);
+      if (settings === modes) return modes;
       if (shouldValidateAutoTimeoutStage(modes, settings)) {
         assertAutoTimeoutStageSupported(await this.getAllSequenceAssignments(studyId), settings.stage?.currentStage.stageName ?? 'DEFAULT');
       }
       await this._setModesDocument(studyId, settings);
-    });
+      return settings;
+    }, studyId);
   }
 
-  // Protected helper: reads the settings that `_updateModesFields` merges into
-  // while it holds the settings lock. An engine whose `getModes` takes that lock
-  // must override this to read without it.
+  // An engine whose `getModes` acquires the settings lock must override this
+  // to read settings while already holding that lock.
   protected async _readModesForUpdate(studyId: string): Promise<RuntimeStudySettings> {
     return await this.getModes(studyId);
   }
@@ -906,13 +971,11 @@ export abstract class StorageEngine {
 
   protected async getModesAndStageData(
     studyId: string,
-    existingModesDocument?: Record<REVISIT_MODE, boolean> & { stage?: StageData },
+    existingModesDocument?: RuntimeStudySettings,
   ): Promise<ModesAndStageData> {
-    const modesDoc = existingModesDocument ?? await this.getModes(studyId);
-    const { stage, ...modeValues } = modesDoc;
-
+    const { stage, ...modes } = existingModesDocument ?? await this.getModes(studyId);
     if (stage) {
-      return { modes: modeValues, stageData: stage };
+      return { modes, stageData: stage };
     }
 
     const defaultStageData: StageData = {
@@ -920,9 +983,8 @@ export abstract class StorageEngine {
       allStages: [{ stageName: 'DEFAULT', color: defaultStageColor }],
     };
 
-    await this._updateModesFields(studyId, { stage: defaultStageData });
-
-    return { modes: modeValues, stageData: defaultStageData };
+    const { stage: storedStage, ...storedModes } = await this._initializeDefaultStage(studyId, defaultStageData);
+    return { modes: storedModes, stageData: storedStage! };
   }
 
   private clearPendingParticipantDataWriteTimer() {
@@ -1479,6 +1541,7 @@ export abstract class StorageEngine {
   }
 
   // Gets the current participant ID from the URL, local persistence, or generates a new one if none exists.
+  // Keep `hasExistingParticipant` in step with the order used here.
   async getCurrentParticipantId(urlParticipantId?: string) {
     // Prioritize urlParticipantId and avoid persisting it across pages.
     if (urlParticipantId) {
@@ -1518,14 +1581,23 @@ export abstract class StorageEngine {
     return this.currentParticipantId;
   }
 
+  // Whether `getCurrentParticipantId` would return an existing participant instead of creating
+  // one, checking the same sources in the same order, without creating or storing anything.
+  async hasExistingParticipant(studyId: string, urlParticipantId?: string) {
+    if (urlParticipantId || this.currentParticipantId) return true;
+    return !!await this.peekCurrentParticipantId(studyId);
+  }
+
   // Clears the current participant ID from persistence and resets the currentParticipantId property.
-  async clearCurrentParticipantId() {
+  // Pass studyId to clear a study this engine has not been initialized for.
+  async clearCurrentParticipantId(studyId?: string) {
     this.currentParticipantId = undefined;
-    if (!this.studyId) {
+    const studyIdToUse = studyId || this.studyId;
+    if (!studyIdToUse) {
       throw new Error('Study ID is not set');
     }
 
-    const storageKey = `${this.collectionPrefix}${this.studyId}/currentParticipantId`;
+    const storageKey = `${this.collectionPrefix}${studyIdToUse}/currentParticipantId`;
     await this.participantStore.removeItem(storageKey);
   }
 
@@ -1537,6 +1609,7 @@ export abstract class StorageEngine {
     bootstrapData: ModesAndStageData,
     config: StudyConfig,
     participantConfigHash: string,
+    searchParams: Record<string, string> = {},
   ) {
     if (!this.currentParticipantId || !this.studyId) throw new Error('Participant not initialized');
     const { modes, stageData } = bootstrapData;
@@ -1558,22 +1631,19 @@ export abstract class StorageEngine {
     const state = await this.getStageAllocation(stage.stageName, keys, modes.dataCollectionEnabled && betweenSubjects.length === 0
       ? { configHash: participantConfigHash, sequenceCount: sequences.length } : undefined);
     if (JSON.stringify(stage.conditionKeys) !== JSON.stringify(keys)) {
-      if (stage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) assertAppendOnlyConditions(stage.conditionKeys || [], keys);
-      await this._updateModesFields(this.studyId, { stage: applyStageUpdates(stageData, stage.stageName, { conditionKeys: keys }) });
+      // The designer may have switched stages since startup read the settings.
+      await this.updateModes(this.studyId, async (settings) => {
+        const storedStageData = settings.stage;
+        const storedStage = storedStageData?.allStages.find((item) => item.stageName === stage.stageName);
+        if (!storedStageData || !storedStage) throw new Error(`Stage ${stage.stageName} not found`);
+        if (JSON.stringify(storedStage.conditionKeys) === JSON.stringify(keys)) return settings;
+        if (storedStage.conditionKeys?.length && await this.hasStageAssignments(stage.stageName)) {
+          assertAppendOnlyConditions(storedStage.conditionKeys, keys);
+        }
+        return { ...settings, stage: applyStageUpdates(storedStageData, stage.stageName, { conditionKeys: keys }) };
+      });
     }
-    if (modes.dataCollectionEnabled && isStageParticipantLimitEnabled(stage) && state.count >= stage.maxParticipants) {
-      throw new StageCapacityExceededError(stage.stageName);
-    }
-    const enabled = sequences.filter((row) => isSequenceEnabledForStage(row, stage, betweenSubjects));
-    if (!enabled.length) throw new StageNoAvailableConditionsError(stage.stageName);
-    const targets = getDesiredParticipantCountsByCombination(stage, sequences, betweenSubjects);
-    const hasCapacity = (row: Sequence) => !modes.dataCollectionEnabled || !targets
-      || (state.combinationCounts[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)] || 0) < targets[getBetweenSubjectsCombinationKey(row.parameters, betweenSubjects)];
-    const eligible = enabled.filter(hasCapacity);
-    if (!eligible.length) {
-      if (sequences.some((row) => !isSequenceEnabledForStage(row, stage, betweenSubjects) && hasCapacity(row))) throw new StageOnlyDisabledConditionsHaveCapacityError(stage.stageName);
-      throw new StageCapacityExceededError(stage.stageName);
-    }
+    const { eligible, targets } = getEligibleStageSequences(config, searchParams, sequences, stage, state, modes.dataCollectionEnabled);
     if (!modes.dataCollectionEnabled) return { currentRow: eligible[Math.floor(Math.random() * eligible.length)], creationIndex: 1 };
     const rowCounts = new Map(sequences.map((row, index) => [row, state.rowCounts[`${participantConfigHash}:${index}`] || 0]));
     const balancedRow = betweenSubjects.length ? getLeastServedSequence(eligible, state.combinationCounts, targets, betweenSubjects, state.count, rowCounts) : undefined;
@@ -1618,9 +1688,9 @@ export abstract class StorageEngine {
    * gets its own pass, with current settings, once that sweep finishes.
    * Resolves to the number of participants released, at most `limit`.
    */
-  async releaseExpiredAssignments(limit = Infinity): Promise<number> {
+  async releaseExpiredAssignments(limit = Infinity, scope?: CombinationTimeoutScope): Promise<number> {
     const studyId = this.studyId!;
-    const sweep = this.timeoutSweeps.then(() => this.timeoutExpiredAssignments(studyId, limit));
+    const sweep = this.timeoutSweeps.then(() => this.timeoutExpiredAssignments(studyId, limit, scope));
     this.timeoutSweeps = sweep.then(() => undefined, () => undefined);
     return sweep;
   }
@@ -1636,8 +1706,7 @@ export abstract class StorageEngine {
     }
   }
 
-  // Reads modes directly: `getModesAndStageData` saves a default stage when none
-  // exists, which could overwrite a stage a designer saves meanwhile.
+  // A timeout sweep only needs to read the settings, even before a stage exists.
   private async readTimeoutSettings(studyId: string) {
     const modes = await this.getModes(studyId);
     return {
@@ -1646,9 +1715,9 @@ export abstract class StorageEngine {
     };
   }
 
-  private async timeoutExpiredAssignments(studyId: string, limit: number): Promise<number> {
+  private async timeoutExpiredAssignments(studyId: string, limit: number, scope?: CombinationTimeoutScope): Promise<number> {
     const { timeoutMinutes, stage } = await this.readTimeoutSettings(studyId);
-    if (timeoutMinutes === undefined) {
+    if (timeoutMinutes === undefined || (scope && scope.stageName !== stage)) {
       return 0;
     }
 
@@ -1659,8 +1728,10 @@ export abstract class StorageEngine {
     // deadline it is compared against has to come from the backend too.
     const serverNow = await this._getServerTimeMs();
     const deadline = serverNow - timeoutMinutes * 60_000;
+    const matchesScope = (assignment: SequenceAssignment) => !scope || scope.combinationKeys.has(assignment.betweenSubjectsCombinationKey ?? '');
     const expiredAssignments = assignments.filter((assignment) => (
       assignment.stage === stage
+      && matchesScope(assignment)
       && consumesCapacity(assignment)
       && assignment.completed === null
       && Number.isFinite(assignment.createdTime)
@@ -1677,7 +1748,7 @@ export abstract class StorageEngine {
       // paying for the timeout write's locks.
       // eslint-disable-next-line no-await-in-loop
       const latest = await this._getSequenceAssignment(assignment.participantId);
-      if (latest && consumesCapacity(latest) && latest.completed === null && latest.stage === stage) {
+      if (latest && matchesScope(latest) && consumesCapacity(latest) && latest.completed === null && latest.stage === stage) {
         // eslint-disable-next-line no-await-in-loop
         const result = await this.releaseExpiredAssignment(studyId, assignment.participantId, serverNow, deadline, { timeoutMinutes, stage });
         if (result === 'stopped') break;
@@ -1879,8 +1950,7 @@ export abstract class StorageEngine {
       // admission lock. Atomic engines re-read modes inside the reservation
       // transaction, so the startup snapshot can prepare it, but only when it
       // leads into that transaction: a snapshot showing data collection off
-      // would skip it, and one without a stage would write a default stage over
-      // one another session may have set since. Read those afresh.
+      // would skip it. Read settings afresh when there's no stage in the snapshot.
       const startupModes = bootstrapData?.modesDocument;
       const reuseStartupModes = !this.cloudEngine
         || (this.hasAtomicSequenceReservation && !!startupModes?.dataCollectionEnabled && !!startupModes.stage);
@@ -1900,7 +1970,8 @@ export abstract class StorageEngine {
       const currentStage = stageData.currentStage.stageName;
       autoTimeoutEnabled = modes.dataCollectionEnabled && modes.autoTimeoutMinutes !== undefined;
       const currentStageInfo = stageData.allStages.find((stage) => stage.stageName === currentStage);
-      if (!this.hasAtomicSequenceReservation && modes.dataCollectionEnabled && (!existingReservation || existingReservation.rejected) && currentStageInfo && isStageParticipantLimitEnabled(currentStageInfo)) {
+      if (!this.hasAtomicSequenceReservation && modes.dataCollectionEnabled && (!existingReservation || existingReservation.rejected) && currentStageInfo && isStageParticipantLimitEnabled(currentStageInfo)
+        && !hasBetweenSubjectsUrlParams(config, searchParams)) {
         const stageParticipantCounts = await this.getStageAllocation(currentStage, getConfigConditionKeys(config));
         if (stageParticipantCounts.count >= currentStageInfo.maxParticipants) {
           throw new StageCapacityExceededError(currentStage);
@@ -1914,7 +1985,7 @@ export abstract class StorageEngine {
       try {
         sequence = await this._getSequence(conditions, {
           modes, stageData, sequenceArray, existingAssignment: existingReservation,
-        }, config, participantConfigHash);
+        }, config, participantConfigHash, searchParams);
       } catch (error) {
         // _getSequence writes the sequence assignment before it picks a row, so a
         // later failure leaves an assignment that occupies a stage slot with no
@@ -1985,14 +2056,15 @@ export abstract class StorageEngine {
         // eslint-disable-next-line no-await-in-loop
         initializedParticipant = await admit();
       } catch (error) {
-        if (!(error instanceof StageCapacityExceededError || error instanceof StageOnlyDisabledConditionsHaveCapacityError)) throw error;
+        const timeoutScope = error instanceof RequestedFactorsUnavailableError ? error.timeoutScope : undefined;
+        if (!timeoutScope && !(error instanceof StageCapacityExceededError || error instanceof StageOnlyDisabledConditionsHaveCapacityError)) throw error;
         // Expired participants are released lazily, so the stage may only be full
         // of them. Release one at a time and retry, so this participant waits only
         // as long as needed, and turn them away once nothing more can be released.
         let released = 0;
         try {
           // eslint-disable-next-line no-await-in-loop
-          released = await this.releaseExpiredAssignments(1);
+          released = await this.releaseExpiredAssignments(1, timeoutScope);
         } catch (sweepError) {
           console.warn('Failed to release expired participant allocations:', sweepError);
         }
