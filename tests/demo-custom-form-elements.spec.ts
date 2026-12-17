@@ -27,6 +27,15 @@ async function setSlider(page: Page, label: string, steps: number) {
   }
 }
 
+test('Form Elements links to the custom form elements demo in the current deployment', async ({ page }) => {
+  await resetClientStudyState(page);
+  await page.goto('/demo-form-elements/reviewer-Validate%20and%20Score');
+  const link = page.getByRole('link', { name: 'Custom Form Elements demo', exact: true });
+  await expect(link).toHaveAttribute('href', '../demo-custom-form-elements');
+  await link.click();
+  await expect(page.getByText(/build your own form elements/i)).toBeVisible();
+});
+
 test('custom form elements store shape, rating, color, time and points answers', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await resetClientStudyState(page);

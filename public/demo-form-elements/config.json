@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/responses/forms/) in the docs.",
+    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -1043,7 +1043,7 @@
         {
           "id": "validate-score-title",
           "type": "textOnly",
-          "prompt": "# Validate and Score\n\nA built-in response can set `path` to a module in `src/public` that exports `validate`, `score`, or both. The input stays the same; the module decides whether the answer is valid and how much credit it earns. To build an input of your own, see the [Custom Form Elements demo](https://revisit.dev/study/demo-custom-form-elements/).",
+          "prompt": "# Validate and Score\n\nA built-in response can set `path` to a module in `src/public` that exports `validate`, `score`, or both. The input stays the same; the module decides whether the answer is valid and how much credit it earns. To build an input of your own, see the [Custom Form Elements demo](../demo-custom-form-elements).",
           "restartEnumeration": true
         },
         {
