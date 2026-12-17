@@ -32,7 +32,7 @@ import type {
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../store/provenance';
 import { getReplaySelection } from './provenanceReplay';
 import { getReplayIntervals } from './replayIntervals';
-import { ReplayIntervalMarks } from './ReplayIntervalMarks';
+import { ReplayIntervalLegend, ReplayIntervalMarks } from './ReplayIntervalMarks';
 
 const margin = {
   left: 20, top: 0, right: 20, bottom: 0,
@@ -464,6 +464,15 @@ export function AudioProvenanceVis({
               />
             )}
           </Timer>
+        ) : null}
+
+        {xScale && hasLoadableTask && duration > 0 ? (
+          // The replay footer has a fixed height, so the legend sits in the gap above the playback controls without taking space.
+          <Box pos="relative" h={0}>
+            <Box pos="absolute" top={2} left={margin.left}>
+              <ReplayIntervalLegend intervals={replayIntervals} hasAudio={analysisHasAudio} />
+            </Box>
+          </Box>
         ) : null}
       </Stack>
     </Group>

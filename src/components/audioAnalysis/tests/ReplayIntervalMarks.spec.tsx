@@ -1,16 +1,18 @@
 import { render, cleanup } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import {
   afterEach, describe, expect, test, vi,
 } from 'vitest';
 import * as d3 from 'd3';
 import { DEFAULT_THEME } from '@mantine/core';
-import { ReplayIntervalMarks } from '../ReplayIntervalMarks';
+import { ReplayIntervalLegend, ReplayIntervalMarks } from '../ReplayIntervalMarks';
 import type { ReplayInterval } from '../replayIntervals';
 
 vi.mock('@mantine/core', async () => ({
   DEFAULT_THEME: (await vi.importActual<{ DEFAULT_THEME: typeof DEFAULT_THEME }>('@mantine/core')).DEFAULT_THEME,
   useMantineTheme: () => DEFAULT_THEME,
   useComputedColorScheme: () => 'light',
+  Group: ({ children, 'data-testid': testId }: { children?: ReactNode; 'data-testid'?: string }) => <div data-testid={testId}>{children}</div>,
 }));
 
 // One second per 100 px, starting at x = 0.
@@ -96,7 +98,7 @@ describe('ReplayIntervalMarks', () => {
     expect(container.querySelectorAll('.tabler-icon-browser-off')).toHaveLength(2);
   });
 
-  test('draws page marks under pauses and pauses under mutes', () => {
+  test('draws pauses under page marks and mutes on top', () => {
     const { getAllByRole } = renderMarks([
       { kind: 'mute', start: 0, end: 1000 },
       { kind: 'pause', start: 1000, end: 2000 },
@@ -105,16 +107,86 @@ describe('ReplayIntervalMarks', () => {
     ]);
 
     expect(getAllByRole('img').map((mark) => mark.getAttribute('aria-label')?.split(' from')[0])).toEqual([
+      'Recordings paused',
       'Browsed away',
       'Study out of focus',
-      'Recordings paused',
       'Microphone muted',
     ]);
+  });
+
+  test('hatches pauses and keeps their label in a strip at the top', () => {
+    const { container, getByRole } = renderMarks([{ kind: 'pause', start: 1000, end: 3000 }]);
+
+    const patternId = container.querySelector('pattern')?.id;
+    expect(patternId).toBeTruthy();
+    const hatch = container.querySelector(`rect[fill="url(#${patternId})"]`);
+    expect(hatch?.getAttribute('y')).toBe('16');
+    expect(hatch?.getAttribute('height')).toBe('59');
+    expect(getByRole('img', { name: /Recordings paused/ }).getAttribute('stroke-width')).toBe('2');
+  });
+
+  test('leaves the pause label to the legend when the trial has no audio row', () => {
+    const { container, queryByText, getByRole } = renderMarks([{ kind: 'pause', start: 1000, end: 3000 }], 0);
+
+    expect(getByRole('img', { name: /Recordings paused/ }).getAttribute('height')).toBe('25');
+    expect(container.querySelector('.tabler-icon-player-pause-filled')).toBeNull();
+    expect(queryByText('Paused')).toBeNull();
+  });
+
+  test('splits the provenance row into lanes when a trial has both page marks', () => {
+    const { getByRole } = renderMarks([
+      { kind: 'browsedAway', start: 1000, end: 3000 },
+      {
+        kind: 'outOfFocus', start: 2000, end: 4000, estimated: false,
+      },
+    ]);
+
+    const away = getByRole('img', { name: /Browsed away/ });
+    const focus = getByRole('img', { name: /Study out of focus/ });
+    expect([away.getAttribute('y'), away.getAttribute('height')]).toEqual(['50', '12.5']);
+    expect([focus.getAttribute('y'), focus.getAttribute('height')]).toEqual(['62.5', '12.5']);
+  });
+
+  test('outlines page marks and keeps very short ones visible', () => {
+    const { getByRole } = renderMarks([{ kind: 'browsedAway', start: 1000, end: 1001 }]);
+
+    const away = getByRole('img', { name: /Browsed away/ });
+    expect(away.getAttribute('width')).toBe('2');
+    expect(away.getAttribute('stroke')).toBe(DEFAULT_THEME.colors.gray[7]);
   });
 
   test('skips intervals with no width', () => {
     const { queryByRole } = renderMarks([{ kind: 'browsedAway', start: 2000, end: 2000 }]);
 
     expect(queryByRole('img')).toBeNull();
+  });
+});
+
+describe('ReplayIntervalLegend', () => {
+  test('names each kind of mark the trial has, with estimated stretches called out', () => {
+    const { getByTestId } = render(
+      <ReplayIntervalLegend
+        hasAudio
+        intervals={[
+          {
+            kind: 'outOfFocus', start: 0, end: 1000, estimated: true,
+          },
+          { kind: 'pause', start: 0, end: 1000 },
+          { kind: 'mute', start: 0, end: 1000 },
+        ]}
+      />,
+    );
+
+    expect(getByTestId('replay-interval-legend').textContent).toBe('Recordings pausedMicrophone mutedStudy out of focusEstimated');
+  });
+
+  test('leaves out mutes without audio and renders nothing without marks', () => {
+    const { getByTestId, rerender, queryByTestId } = render(
+      <ReplayIntervalLegend hasAudio={false} intervals={[{ kind: 'mute', start: 0, end: 1000 }, { kind: 'browsedAway', start: 0, end: 1000 }]} />,
+    );
+    expect(getByTestId('replay-interval-legend').textContent).toBe('Browsed away');
+
+    rerender(<ReplayIntervalLegend hasAudio={false} intervals={[{ kind: 'mute', start: 0, end: 1000 }]} />);
+    expect(queryByTestId('replay-interval-legend')).toBeNull();
   });
 });
