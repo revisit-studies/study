@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-12-15",
-    "description": "A demo of HTML stimuli: an interactive D3 bar chart that receives its data from the study config and sends the clicked bar back to reVISit as the answer, followed by an embedded external website (an Our World in Data chart) with a question about it. Learn more about [HTML stimuli](https://revisit.dev/docs/designing-studies/components/html/) in the docs.",
+    "description": "A demo of HTML stimuli: an interactive D3 bar chart that receives its data from the study config and sends the clicked bar back to reVISit as the answer, followed by an embedded external website (an Our World in Data chart) with a question about it. Learn more about [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",

@@ -1122,6 +1122,17 @@ describe('ConfigSwitcher study cards', () => {
     expect(link.getAttribute('href')).toBe(`${import.meta.env.VITE_REPO_URL}test-study`);
     expect(link.getAttribute('target')).toBe('_blank');
   });
+  test('links source to the configured folder when the study ID differs', async () => {
+    const configWithSharedFolder: GlobalConfig = {
+      ...globalConfig,
+      configs: { 'test-study': { ...globalConfig.configs['test-study'], path: 'tutorial/replication-config.json' } },
+    };
+    const view = await act(async () => render(<ConfigSwitcher globalConfig={configWithSharedFolder} studyConfigs={studyConfigs} />));
+
+    expect(view.getByRole('link', { name: 'View source on GitHub' }).getAttribute('href'))
+      .toBe(`${import.meta.env.VITE_REPO_URL}tutorial`);
+    expect(view.getByRole('link', { name: 'Go to Study' }).getAttribute('href')).toBe('/test-study');
+  });
 });
 
 describe('groupConfigNames', () => {

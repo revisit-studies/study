@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-08-20",
-    "description": "A factors-based version of the second visualization guardrails study. Learn more about [factors](https://revisit.dev/docs/designing-studies/sequences/factors/) in the docs.",
+    "description": "A factors-based version of the second visualization guardrails study. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
     "organizations": [
       "University of Utah"
     ]
@@ -19,6 +19,7 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "instructionLocation": "aboveStimulus",
     "windowEventDebounceTime": 200,
     "urlParticipantIdParam": "PROLIFIC_PID",
     "studyEndMsg": "Thank you for completing the factors-based visualization guardrails demo."

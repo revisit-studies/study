@@ -12,6 +12,7 @@ import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { getStudyModuleStatus } from '../../utils/studyModules';
 import { DeferredModuleLoadError } from '../../utils/deferredModules';
 import type * as DeferredModules from '../../utils/deferredModules';
+import { makeStudyConfig as makeTestStudyConfig } from '../../tests/utils';
 
 const yamlLoader = vi.hoisted(() => ({ calls: 0, failure: null as unknown }));
 
@@ -2419,6 +2420,39 @@ describe('Parser Warnings', () => {
     expect(unusedComponentWarning).toBeDefined();
     expect(unusedComponentWarning?.instancePath).toBe('/components/');
     expect((unusedComponentWarning?.params as { action: string }).action).toBe('Remove the component from the components object or add it to the sequence');
+  });
+
+  test.each([false, true])('does not warn about unused components with a dynamic block (nested: %s)', async (nested) => {
+    const dynamicBlock = {
+      id: 'adaptive', order: 'dynamic' as const, functionPath: 'demo-dynamic/assets/dynamic.tsx',
+    };
+    const studyConfig = makeTestStudyConfig({
+      components: { dynamicTrial: { type: 'questionnaire', response: [] } },
+      sequence: nested
+        ? { order: 'fixed', components: [{ order: 'fixed', components: [dynamicBlock] }] }
+        : dynamicBlock,
+    });
+
+    const result = await parseStudyConfig(JSON.stringify(studyConfig));
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.filter((warning) => warning.category === 'unused-component')).toEqual([]);
+  });
+
+  test('still rejects missing static components when a dynamic block is present', async () => {
+    const studyConfig = makeTestStudyConfig({
+      sequence: {
+        order: 'fixed',
+        components: ['missing', { id: 'adaptive', order: 'dynamic', functionPath: 'demo-dynamic/assets/dynamic.tsx' }],
+      },
+    });
+
+    const result = await parseStudyConfig(JSON.stringify(studyConfig));
+
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      category: 'undefined-component',
+      message: 'Component `missing` is not defined in components object',
+    }));
   });
 
   test('adds unused-component warning for components not used in sequence', async () => {

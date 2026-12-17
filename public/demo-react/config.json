@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-12-15",
-    "description": "A demo of React stimuli: an interactive D3 bar chart, written as a React component, that receives its data from the study config and sends the clicked bar back to reVISit as the answer. It is the same chart as the HTML demo, so you can compare both approaches. Learn more about [React stimuli](https://revisit.dev/docs/designing-studies/components/react/) in the docs.",
+    "description": "A demo of React stimuli: an interactive D3 bar chart, written as a React component, that receives its data from the study config and sends the clicked bar back to reVISit as the answer. It is the same chart as the HTML demo, so you can compare both approaches. Learn more about [React stimuli](https://revisit.dev/docs/designing-studies/react-stimulus/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI",

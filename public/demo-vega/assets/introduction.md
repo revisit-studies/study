@@ -1,6 +1,6 @@
 This is a demo study that uses stimuli built with [Vega](https://vega.github.io/vega/). ReVISit supports both Vega and [Vega-Lite](https://vega.github.io/vega-lite/) based stimuli.
 
-Make sure to review [the Vega documentation](https://revisit.dev/docs/designing-studies/components/vega/).
+Make sure to review [the Vega documentation](https://revisit.dev/docs/designing-studies/vega-stimulus/).
 
 With Vega, reVISit can also track user interactions. To track interactions, define them using [Signals](https://vega.github.io/vega/docs/signals/).
 
@@ -16,4 +16,4 @@ The second demo is a more complex visualization. It uses a movies dataset; parti
  * [Vega Demo 2 Spec](https://github.com/revisit-studies/study/blob/main/public/demo-vega/specs/vegademo2.specs.json)
 
 ## Relevant documentation:
- * [Vega](https://revisit.dev/docs/designing-studies/components/vega/)
+ * [Vega](https://revisit.dev/docs/designing-studies/vega-stimulus/)
