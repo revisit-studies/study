@@ -2422,7 +2422,7 @@ export interface FactorConcatExpression {
  * ]
  * ```
  *
- * Each participant gets their own selection. Within one participant's sequence, every use of the same named factor gets the same selection. Because the selection is made for each participant, a `sample` factor must be used in a {@link FactorBlock}.
+ * The sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection.
  */
 export interface FactorSampleExpression {
   action: 'sample';
@@ -2595,11 +2595,6 @@ export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
  * ```json
  * "factors": {
  *   "color": ["RED", "GREEN", "BLUE"],
- *   "allPairs": {
- *     "action": "cross",
- *     "factors": ["color", "color"],
- *     "as": ["word", "inkColor"]
- *   },
  *   "congruentPairs": {
  *     "action": "zip",
  *     "factors": ["color", "color"],
@@ -2607,24 +2602,12 @@ export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
  *   },
  *   "incongruentPairs": {
  *     "action": "remove",
- *     "factor": "allPairs",
+ *     "factor": {
+ *       "action": "cross",
+ *       "factors": ["color", "color"],
+ *       "as": ["word", "inkColor"]
+ *     },
  *     "items": "congruentPairs"
- *   },
- *   "stroopTrials": {
- *     "action": "repeat",
- *     "numRepeats": 2,
- *     "factors": [{
- *       "action": "concat",
- *       "factors": [
- *         "congruentPairs",
- *         {
- *           "action": "sample",
- *           "factors": ["incongruentPairs"],
- *           "numSamples": 3,
- *           "samplingStrategy": "withoutReplacement"
- *         }
- *       ]
- *     }]
  *   }
  * },
  * "sequence": {
@@ -2633,7 +2616,7 @@ export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
  *     {
  *       "type": "factor",
  *       "id": "stroop",
- *       "factor": "stroopTrials",
+ *       "factor": "incongruentPairs",
  *       "components": "stroopTrial",
  *       "order": "random"
  *     }
