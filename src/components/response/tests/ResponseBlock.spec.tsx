@@ -1,9 +1,13 @@
-import { ReactNode } from 'react';
+import { ReactNode, useMemo } from 'react';
+import { MantineProvider } from '@mantine/core';
+import type * as MantineModule from '@mantine/core';
+import { initializeTrrack, Registry } from '@trrack/core';
+import type * as TrrackModule from '@trrack/core';
 import isEqual from 'lodash.isequal';
 import { Provider } from 'react-redux';
 import { useSearchParams } from 'react-router';
 import {
-  render, act, fireEvent, cleanup,
+  render, act, fireEvent, cleanup, screen, within,
 } from '@testing-library/react';
 import {
   afterEach, beforeAll, beforeEach, describe, expect, test, vi,
@@ -12,12 +16,18 @@ import * as FeedbackAlertModule from '../FeedbackAlert';
 import type { IndividualComponent, StudyConfig } from '../../../parser/types';
 import type { CheckAnswerState, Sequence, StoredAnswer } from '../../../store/types';
 import type { REVISIT_MODE } from '../../../storage/engines/types';
-import { studyStoreCreator, StudyStoreContext } from '../../../store/store';
+import { studyStoreCreator, StudyStoreContext, useStoreSelector } from '../../../store/store';
+import { useStoredAnswer } from '../../../store/hooks/useStoredAnswer';
+import { TrialProvenanceBoundary } from '../../../store/hooks/useTrialProvenance';
 import { ResponseBlock } from '../ResponseBlock';
 import { generateInitFields, useAnswerField } from '../utils';
 import { makeStoredAnswer } from '../../../tests/utils';
 import type * as HandleComponentInheritanceModule from '../../../utils/handleComponentInheritance';
+import type * as ResponseSwitcherModule from '../ResponseSwitcher';
+import type * as ResponseUtilsModule from '../utils';
 import { preloadStudyModules } from '../../../utils/studyModules';
+import { createEmptyProvenance } from '../../../store/provenance';
+import { resolveGlobalStoreResponses } from '../../../utils/globalStore';
 
 // Study code under src/public loads on demand; these tests read it synchronously.
 beforeAll(async () => {
@@ -34,7 +44,9 @@ beforeAll(async () => {
 
 const {
   mockStoredAnswerData, capturedNextButtonProps, capturedSwitcherProps, mockIsAnalysis, mockCurrentIdentifier, mockNavigate, mockSaveAnswers, mockTrrackApply, mockAnswerField, mockCustomResponseModule, mockShowNotification, mockAllowFailedTraining, mockProvideFeedback, mockNextButtonEnableTime,
+  realResponseControls,
 } = vi.hoisted(() => ({
+  realResponseControls: { enabled: false },
   mockStoredAnswerData: {
     formOrder: { response: ['q1'] } as { response: string[] } | undefined,
     questionOrders: {},
@@ -82,6 +94,7 @@ const {
     validate: vi.fn(),
     setValues: vi.fn(),
     setFieldValue: vi.fn(),
+    getInitialValues: vi.fn(() => ({})),
     setInitialValues: vi.fn(),
     reset: vi.fn(),
     getInputProps: vi.fn(() => ({ value: '', onChange: vi.fn() })),
@@ -103,7 +116,8 @@ vi.mock('../../../storage/storageEngineHooks', () => {
   return { useStorageEngine: vi.fn(() => ({ storageEngine })) };
 });
 
-vi.mock('@mantine/core', () => ({
+vi.mock('@mantine/core', async (importOriginal) => ({
+  ...await importOriginal<typeof MantineModule>(),
   Box: ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>,
   Button: ({ children, disabled, onClick }: { children?: ReactNode; disabled?: boolean; onClick?: () => void }) => (
     <button type="button" disabled={disabled} onClick={onClick}>{children}</button>
@@ -120,32 +134,38 @@ vi.mock('react-router', () => ({
   useSearchParams: vi.fn(() => [new URLSearchParams()]),
 }));
 
-vi.mock('@trrack/core', () => ({
-  Registry: {
-    create: vi.fn(() => ({ register: vi.fn(() => vi.fn()) })),
-  },
-  initializeTrrack: vi.fn(() => ({
-    apply: mockTrrackApply,
-    importObject: vi.fn(),
-    getState: () => ({ form: null }),
-    currentChange: vi.fn(() => vi.fn()),
-    graph: {
-      backend: {
-        root: 'root',
-        current: 'root',
-        nodes: {
-          root: {
-            id: 'root',
-            createdOn: 0,
-            children: [],
+vi.mock('@trrack/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof TrrackModule>();
+  return {
+    ...actual,
+    Registry: {
+      create: vi.fn(() => (realResponseControls.enabled ? actual.Registry.create() : { register: vi.fn(() => vi.fn()) })),
+    },
+    initializeTrrack: vi.fn((...args: Parameters<typeof actual.initializeTrrack>) => (realResponseControls.enabled ? actual.initializeTrrack(...args) : {
+      apply: mockTrrackApply,
+      importObject: vi.fn(),
+      getState: () => ({ form: null }),
+      currentChange: vi.fn(() => vi.fn()),
+      graph: {
+        backend: {
+          root: 'root',
+          current: 'root',
+          nodes: {
+            root: {
+              id: 'root',
+              createdOn: 0,
+              children: [],
+            },
           },
         },
       },
-    },
-  })),
-}));
+    })),
+  };
+});
 
-vi.mock('lodash.isequal', () => ({ default: vi.fn(() => true) }));
+vi.mock('lodash.isequal', async (importOriginal) => ({
+  default: vi.fn((await importOriginal<{ default: typeof isEqual }>()).default),
+}));
 
 vi.mock('../../../utils/handleComponentInheritance', async (importOriginal) => ({
   ...await importOriginal<typeof HandleComponentInheritanceModule>(),
@@ -173,8 +193,8 @@ vi.mock('../../../store/hooks/useStudyConfig', () => ({
   })),
 }));
 
-vi.mock('../../../store/hooks/useStoredAnswer', () => ({
-  useStoredAnswer: vi.fn(() => mockStoredAnswerData),
+vi.mock('../../../store/hooks/useStoredAnswer', async (importOriginal) => ({
+  useStoredAnswer: vi.fn((await importOriginal<{ useStoredAnswer: typeof useStoredAnswer }>()).useStoredAnswer),
 }));
 
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({
@@ -186,17 +206,24 @@ vi.mock('../../../store/hooks/useWindowEvents', () => ({
 }));
 
 vi.mock('../../../routes/utils', () => ({
+  useCurrentComponent: () => 'trial1',
   useCurrentStep: vi.fn(() => 0),
   useCurrentIdentifier: vi.fn(() => mockCurrentIdentifier.value),
   useStudyId: vi.fn(() => 'test-study'),
 }));
 
-vi.mock('../utils', () => ({
-  generateInitFields: vi.fn(() => ({})),
-  mergeReactiveAnswers: vi.fn((_: unknown, values: unknown) => values),
-  useAnswerField: vi.fn(() => mockAnswerField),
-  usesStandaloneDontKnowField: vi.fn((response: { withDontKnow?: boolean }) => !!response.withDontKnow),
-}));
+vi.mock('../utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof ResponseUtilsModule>();
+  return {
+    ...actual,
+    generateInitFields: vi.fn(actual.generateInitFields),
+    mergeReactiveAnswers: vi.fn((...args: Parameters<typeof actual.mergeReactiveAnswers>) => (
+      realResponseControls.enabled ? actual.mergeReactiveAnswers(...args) : args[1]
+    )),
+    useAnswerField: vi.fn(actual.useAnswerField),
+    usesStandaloneDontKnowField: vi.fn((response: { withDontKnow?: boolean }) => !!response.withDontKnow),
+  };
+});
 
 vi.mock('../customResponseModules', async (importOriginal) => ({
   ...await importOriginal(),
@@ -204,21 +231,13 @@ vi.mock('../customResponseModules', async (importOriginal) => ({
   getCustomResponseModuleLoadError: vi.fn(() => null),
 }));
 
-vi.mock('../ResponseSwitcher', () => ({
-  ResponseSwitcher: ({
-    response, storedAnswer, answerFinalized, buttonSelectionMade, index, disabled, isDelayedDisabled, form, dontKnowCheckbox, matrixRowFeedback,
-  }: {
-    response: { id: string; type: string };
-    storedAnswer?: Record<string, unknown>;
-    answerFinalized?: boolean;
-    buttonSelectionMade?: boolean;
-    matrixRowFeedback?: Record<string, string>;
-    index: number;
-    disabled?: boolean;
-    isDelayedDisabled?: boolean;
-    form: { onChange?: (value: unknown, source?: 'keyboard' | 'click') => void };
-    dontKnowCheckbox?: { onChange?: (checked: boolean) => void };
-  }) => {
+vi.mock('../ResponseSwitcher', async (importOriginal) => {
+  const { ResponseSwitcher: ActualResponseSwitcher } = await importOriginal<typeof ResponseSwitcherModule>();
+  function ResponseSwitcher(props: Parameters<typeof ActualResponseSwitcher>[0]) {
+    if (realResponseControls.enabled) return <ActualResponseSwitcher {...props} />;
+    const {
+      response, storedAnswer, answerFinalized, buttonSelectionMade, index, disabled, isDelayedDisabled, form, dontKnowCheckbox, matrixRowFeedback,
+    } = props;
     capturedSwitcherProps.storedAnswer = storedAnswer;
     capturedSwitcherProps.answerFinalized = answerFinalized;
     capturedSwitcherProps.buttonSelectionMade = buttonSelectionMade;
@@ -235,8 +254,9 @@ vi.mock('../ResponseSwitcher', () => ({
         <input data-testid={`control-${response.id}`} />
       </div>
     );
-  },
-}));
+  }
+  return { ResponseSwitcher };
+});
 
 vi.mock('../FeedbackAlert', async (importOriginal) => ({
   ...await importOriginal<typeof FeedbackAlertModule>(),
@@ -363,6 +383,9 @@ function countButtons(container: HTMLElement, label: string) {
 // ── setup ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
+  vi.mocked(useStoredAnswer).mockReturnValue(mockStoredAnswerData as unknown as StoredAnswer);
+  vi.mocked(useAnswerField).mockReturnValue(mockAnswerField as unknown as ReturnType<typeof useAnswerField>);
+  vi.mocked(generateInitFields).mockReturnValue({});
   mockAnswerField.values = { q1: 'correct' };
   vi.mocked(isEqual).mockReturnValue(true);
   vi.mocked(useSearchParams).mockReturnValue([new URLSearchParams(), vi.fn()]);
@@ -397,6 +420,8 @@ beforeEach(() => {
 // Unmount between tests so window keydown listeners from prior renders don't leak
 afterEach(() => {
   cleanup();
+  realResponseControls.enabled = false;
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -2850,6 +2875,157 @@ describe('ResponseBlock unlimited attempts', () => {
     );
     await act(async () => { fireEvent.click(findButton(container, 'Next')); });
     expect(findButton(container, 'Next')).toHaveProperty('disabled', false);
+  });
+});
+
+describe('ResponseBlock with saved answers and real controls', () => {
+  beforeEach(() => {
+    realResponseControls.enabled = true;
+    vi.mocked(isEqual).mockReset();
+    vi.mocked(generateInitFields).mockReset();
+    vi.mocked(useStoredAnswer).mockReset();
+    vi.mocked(useAnswerField).mockReset();
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  });
+
+  function ResponseBlocks({ config, sidebar }: { config: IndividualComponent; sidebar?: boolean }) {
+    const status = useStoredAnswer();
+    const answers = useStoreSelector((state) => state.answers);
+    // ComponentController rebuilds the response config when Redux answers change.
+    const mainConfig = useMemo(() => ({
+      ...config,
+      response: resolveGlobalStoreResponses(config.response, {}),
+      correctAnswer: answers.trial1_0?.correctAnswer ?? config.correctAnswer,
+    }), [config, answers]);
+    return (
+      <MantineProvider>
+        <TrialProvenanceBoundary>
+          {sidebar && <ResponseBlock config={config} location="sidebar" status={status} />}
+          <ResponseBlock config={mainConfig} location="belowStimulus" status={status} />
+        </TrialProvenanceBoundary>
+      </MantineProvider>
+    );
+  }
+
+  test('publishes restored answers and validity for both locations without an edit', async () => {
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      response: [
+        {
+          id: 'sidebar', type: 'shortText', prompt: 'Sidebar answer', location: 'sidebar',
+        },
+        { id: 'below', type: 'shortText', prompt: 'Below answer' },
+      ],
+    };
+    const status = makeStoredAnswer({
+      identifier: 'trial1_0', componentName: 'trial1', answer: { sidebar: 'saved sidebar', below: 'saved below' },
+    });
+    const studyStore = await makeStudyStore({}, { trial1_0: status });
+    render(withStore(studyStore, <ResponseBlocks config={config} sidebar />));
+
+    expect(await screen.findByRole('textbox', { name: /Sidebar answer/ })).toHaveProperty('value', 'saved sidebar');
+    expect(screen.getByRole('textbox', { name: /Below answer/ })).toHaveProperty('value', 'saved below');
+    expect(studyStore.store.getState().trialValidation.trial1_0).toMatchObject({
+      sidebar: { initialized: true, valid: true, values: { sidebar: 'saved sidebar' } },
+      belowStimulus: { initialized: true, valid: true, values: { below: 'saved below' } },
+    });
+  });
+
+  test('renders saved and replayed answers without publishing participant validation', async () => {
+    mockIsAnalysis.value = true;
+    const status = makeStoredAnswer({
+      identifier: 'trial1_0', componentName: 'trial1', endTime: 30, answer: { q1: 'submitted answer' },
+    });
+    const studyStore = await makeStudyStore({}, { trial1_0: status });
+    const validation = () => studyStore.store.getState().trialValidation.trial1_0.belowStimulus;
+    const initialValidation = validation();
+
+    render(withStore(studyStore, <ResponseBlocks config={baseConfig} />));
+    expect(screen.getByRole('textbox', { name: /Question 1/ })).toHaveProperty('value', 'submitted answer');
+    const validationOnMount = validation();
+    act(() => studyStore.store.dispatch(studyStore.actions.saveAnalysisState({
+      location: 'belowStimulus', prov: { form: { q1: 'earlier answer' } },
+    })));
+    expect(screen.getByRole('textbox', { name: /Question 1/ })).toHaveProperty('value', 'earlier answer');
+    expect([validationOnMount, validation()]).toEqual([initialValidation, initialValidation]);
+  });
+
+  test.each([false, true])('preserves incorrect matrix, checkbox and ranking selections after Check Answer (restored=%s)', async (restored) => {
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      trainingAttempts: 3,
+      response: [
+        {
+          id: 'matrix', type: 'matrix-checkbox', prompt: 'Matrix', questionOptions: ['Row'], answerOptions: ['A', 'B'], location: 'sidebar',
+        },
+        {
+          id: 'checkbox', type: 'checkbox', prompt: 'Select', options: ['Right', 'Wrong'],
+        },
+        {
+          id: 'ranking', type: 'ranking-sublist', prompt: 'Rank', options: ['Alpha', 'Beta'], min: 2,
+        },
+      ],
+      correctAnswer: [
+        { id: 'matrix', answer: [['A']] },
+        { id: 'checkbox', answer: ['Right'] },
+        { id: 'ranking', answer: { Alpha: '0', Beta: '1' } },
+      ],
+    };
+    const status = makeStoredAnswer({
+      identifier: 'trial1_0', componentName: 'trial1', formOrder: { response: ['matrix', 'checkbox', 'ranking'] }, correctAnswer: config.correctAnswer,
+    });
+    const studyStore = await makeStudyStore({}, { trial1_0: status });
+    if (restored) {
+      const form = { checkbox: ['Right'], ranking: { Alpha: '0', Beta: '1' } };
+      const belowStimulus = initializeTrrack({
+        registry: Registry.create(),
+        initialState: { form, showResponseErrors: false, interactionSource: 'click' },
+      }).graph.backend;
+      studyStore.store.dispatch(studyStore.actions.restoreTrialProvenance({
+        identifier: status.identifier, provenance: { ...createEmptyProvenance(), belowStimulus }, responseValues: {},
+      }));
+    }
+    const { container } = render(withStore(studyStore, <ResponseBlocks config={config} sidebar />));
+    const checkAnswer = await screen.findByRole('button', { name: 'Check Answer' });
+    const matrix = within(container.querySelector<HTMLElement>('[data-question-id="matrix"]')!);
+    const matrixChoice = () => matrix.getAllByRole('checkbox').find((input) => input.getAttribute('value') === 'B')!;
+    const checkboxChoice = () => screen.getByRole('checkbox', { name: 'Wrong' });
+    const ranking = { Beta: '0', Alpha: '1' };
+
+    fireEvent.click(matrixChoice());
+    if (restored) fireEvent.click(screen.getByRole('checkbox', { name: 'Right' }));
+    fireEvent.click(checkboxChoice());
+    act(() => studyStore.store.dispatch(studyStore.actions.setRankingAnswers({ responseId: 'ranking', values: ranking })));
+
+    const expectSelections = () => {
+      const { sidebar, belowStimulus } = studyStore.store.getState().trialValidation.trial1_0;
+      expect({
+        matrixChecked: (matrixChoice() as HTMLInputElement).checked,
+        checkboxChecked: (checkboxChoice() as HTMLInputElement).checked,
+        rankingOrder: screen.getAllByRole('button', { name: /^[12] (Alpha|Beta)$/ }).map((item) => item.textContent),
+        sidebarValues: sidebar.values,
+        belowStimulusValues: belowStimulus.values,
+      }).toEqual({
+        matrixChecked: true,
+        checkboxChecked: true,
+        rankingOrder: ['1Beta', '2Alpha'],
+        sidebarValues: { matrix: { Row: 'B' } },
+        belowStimulusValues: { checkbox: ['Wrong'], ranking },
+      });
+    };
+    expectSelections();
+    await act(async () => { fireEvent.click(checkAnswer); });
+
+    const answer = { matrix: { Row: 'B' }, checkbox: ['Wrong'], ranking };
+    const checkAnswerResult = {
+      attemptsUsed: 1, correct: false, responses: { matrix: false, checkbox: false, ranking: false }, checkedAnswers: answer,
+    };
+    expect(studyStore.store.getState().answers.trial1_0).toMatchObject({ answer, checkAnswer: checkAnswerResult });
+    expect(studyStore.store.getState().checkAnswer.trial1_0).toEqual(checkAnswerResult);
+    expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+    expect(mockSaveAnswers).toHaveBeenCalledWith({ trial1_0: expect.objectContaining({ answer, checkAnswer: checkAnswerResult }) });
+    expectSelections();
   });
 });
 

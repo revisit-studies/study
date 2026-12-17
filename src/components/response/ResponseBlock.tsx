@@ -767,17 +767,14 @@ export function ResponseBlock({
   }, [identifier, location, savedSubmitAttempt]);
 
   useEffect(() => {
-    if (storedAnswer) {
-      answerValidator.setInitialValues(generateInitFields(responses, storedAnswer));
-      answerValidator.reset();
-      updateResponseBlockValidation({
-        location,
-        identifier,
-        status: answerValidator.isValid(),
-        values: structuredClone(answerValidator.values),
-      });
-    }
-    // Disable exhaustive-deps because we only want this to run when there is a new storedAnswer
+    if (!storedAnswer) return;
+
+    // Saving an attempt can rebuild the response config with the same restored values.
+    const initialValues = generateInitFields(responses, storedAnswer);
+    if (isEqual(initialValues, answerValidator.getInitialValues())) return;
+
+    answerValidator.setInitialValues(initialValues);
+    answerValidator.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [responses, storedAnswer]);
   useEffect(() => {
