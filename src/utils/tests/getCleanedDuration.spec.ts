@@ -45,17 +45,21 @@ describe('getCleanedDuration', () => {
     expect(getCleanedDuration(makeArgs(start, end, events))).toBe(end - start - totalAway);
   });
 
-  test('ignores trailing hidden event without a matching visible', () => {
+  test('subtracts time hidden until the trial ends', () => {
     const events: EventType[] = [
       [3000, 'visibility', 'hidden'],
     ];
-    const start = 0;
-    const end = 5000;
-    expect(getCleanedDuration(makeArgs(start, end, events))).toBe(end - start);
+    expect(getCleanedDuration(makeArgs(0, 5000, events))).toBe(3000);
   });
 
-  test('returns -1 when cleaned duration is negative', () => {
-    // 1000ms total, but hidden for 3000ms → cleaned = -2000
+  test('subtracts time hidden from the trial start when the first change is to visible', () => {
+    const events: EventType[] = [
+      [2000, 'visibility', 'visible'],
+    ];
+    expect(getCleanedDuration(makeArgs(1000, 5000, events))).toBe(3000);
+  });
+
+  test('returns -1 when the whole trial was hidden', () => {
     const events: EventType[] = [
       [0, 'visibility', 'hidden'],
       [3000, 'visibility', 'visible'],

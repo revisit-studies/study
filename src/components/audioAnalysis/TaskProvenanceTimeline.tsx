@@ -15,7 +15,8 @@ export function TaskProvenanceTimeline({
   margin,
 }: {
   xScale: d3.ScaleLinear<number, number>;
-  provenanceGraph: StoredProvenance;
+  /** Leave empty to draw only the baseline, for trials with browsed-away or paused stretches but no provenance. */
+  provenanceGraph?: StoredProvenance | null;
   width: number;
   height: number;
   currentNode: string | null;
@@ -36,7 +37,7 @@ export function TaskProvenanceTimeline({
 
   const provenanceNodes = useMemo(
     () => PROVENANCE_LOCATIONS.map((provenanceArea) => {
-      const graph = provenanceGraph[provenanceArea];
+      const graph = provenanceGraph?.[provenanceArea];
       if (graph) {
         return (
           <TaskProvenanceNodes
