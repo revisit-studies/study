@@ -1375,7 +1375,8 @@
           "type": "array"
         },
         "order": {
-          "$ref": "#/definitions/ComponentOrder"
+          "$ref": "#/definitions/ComponentOrder",
+          "description": "How the generated trials are ordered: `fixed` (the default), `random`, or `latinSquare`. `latinSquare` is not available when the factor is sampled or ordered for each participant, such as a `sample`, or a `values` list with a `random` or `latinSquare` order or with `numSamples`. Use `random` instead, or counterbalance in the factor itself with `{ \"values\": [...], \"order\": \"latinSquare\", \"numSamples\": n }`."
         },
         "skip": {
           "$ref": "#/definitions/SkipConditions"
@@ -1615,7 +1616,7 @@
     },
     "FactorSampleExpression": {
       "additionalProperties": false,
-      "description": "Randomly selects `numSamples` conditions from its factors for each participant (`\"action\": \"sample\"`). If there is more than one factor, their conditions are concatenated first, as with `concat`. See  {@link  FactorAction }  for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-sample) for more context.\n\n`samplingStrategy` sets whether a condition can be selected more than once:\n\n- `withoutReplacement`: each condition is selected at most once.\n- `withReplacement`: a condition can be selected more than once.\n\nFor example, this selects three of the six incongruent Stroop pairs (see  {@link  FactorRemoveExpression } ) for each participant:\n\n```json \"sampledIncongruent\": {   \"action\": \"sample\",   \"factors\": [\"incongruentPairs\"],   \"numSamples\": 3,   \"samplingStrategy\": \"withoutReplacement\" } ```\n\nOne participant might get:\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"BLUE\" },   { \"word\": \"RED\", \"inkColor\": \"GREEN\" },   { \"word\": \"BLUE\", \"inkColor\": \"RED\" } ] ```\n\nThe sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection.",
+      "description": "Randomly selects `numSamples` conditions from its factors for each participant (`\"action\": \"sample\"`). If there is more than one factor, their conditions are concatenated first, as with `concat`. See  {@link  FactorAction }  for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-sample) for more context.\n\n`samplingStrategy` sets whether a condition can be selected more than once:\n\n- `withoutReplacement`: each condition is selected at most once.\n- `withReplacement`: a condition can be selected more than once.\n\nFor example, this selects three of the six incongruent Stroop pairs (see  {@link  FactorRemoveExpression } ) for each participant:\n\n```json \"sampledIncongruent\": {   \"action\": \"sample\",   \"factors\": [\"incongruentPairs\"],   \"numSamples\": 3,   \"samplingStrategy\": \"withoutReplacement\" } ```\n\nOne participant might get:\n\n```json [   { \"word\": \"RED\", \"inkColor\": \"BLUE\" },   { \"word\": \"RED\", \"inkColor\": \"GREEN\" },   { \"word\": \"BLUE\", \"inkColor\": \"RED\" } ] ```\n\nThe sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection. To show the selection in random order, set `\"order\": \"random\"` on the  {@link  FactorBlock } .",
       "properties": {
         "action": {
           "const": "sample",
@@ -3572,10 +3573,12 @@
       "description": "A reusable list of factor values with participant-level ordering and optional sampling. The selected order is shared by every reference to the named factor in one sequence.",
       "properties": {
         "numSamples": {
+          "description": "Number of values selected for each participant, taken from the start of the ordered list. Without a `random` or `latinSquare` order, every participant gets the first `numSamples` values.",
           "type": "number"
         },
         "order": {
-          "$ref": "#/definitions/ComponentOrder"
+          "$ref": "#/definitions/ComponentOrder",
+          "description": "How the values are ordered for each participant: `fixed` (the default), `random`, or `latinSquare`."
         },
         "values": {
           "items": {

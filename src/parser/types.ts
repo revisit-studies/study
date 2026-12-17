@@ -2221,7 +2221,9 @@ export type FactorValue = FactorPrimitive | FactorObject;
  */
 export interface OrderedFactorValues {
   values: FactorValue[];
+  /** How the values are ordered for each participant: `fixed` (the default), `random`, or `latinSquare`. */
   order?: ComponentOrder;
+  /** Number of values selected for each participant, taken from the start of the ordered list. Without a `random` or `latinSquare` order, every participant gets the first `numSamples` values. */
   numSamples?: number;
 }
 
@@ -2430,7 +2432,7 @@ export interface FactorConcatExpression {
  * ]
  * ```
  *
- * The sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection.
+ * The sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection. To show the selection in random order, set `"order": "random"` on the {@link FactorBlock}.
  */
 export interface FactorSampleExpression {
   action: 'sample';
@@ -2668,6 +2670,7 @@ export interface FactorBlock {
   factor: FactorOption;
   /** One or more base components materialized for every factor condition. Names may include factor parameter templates. */
   components: string | string[];
+  /** How the generated trials are ordered: `fixed` (the default), `random`, or `latinSquare`. `latinSquare` is not available when the factor is sampled or ordered for each participant, such as a `sample`, or a `values` list with a `random` or `latinSquare` order or with `numSamples`. Use `random` instead, or counterbalance in the factor itself with `{ "values": [...], "order": "latinSquare", "numSamples": n }`. */
   order?: ComponentOrder;
   interruptions?: InterruptionBlock[];
   skip?: SkipConditions;
