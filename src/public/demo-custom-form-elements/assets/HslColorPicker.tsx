@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import {
   Box, Group, Input, Slider, Stack, Text,
 } from '@mantine/core';
@@ -14,6 +15,8 @@ type HslValue = {
 
 // Where the sliders start before the participant picks a color.
 const START: HslValue = { h: 0, s: 0, l: 50 };
+const HUE_NAMES = ['red', 'orange', 'yellow', 'lime green', 'green', 'turquoise', 'cyan', 'azure', 'blue', 'violet', 'magenta', 'pink'];
+const hueName = (hue: number) => HUE_NAMES[Math.round(hue / 30) % HUE_NAMES.length];
 
 const css = ({ h, s, l }: HslValue) => `hsl(${h} ${s}% ${l}%)`;
 const hex = ({ h, s, l }: HslValue) => hsl(h, s / 100, l / 100).formatHex();
@@ -37,6 +40,8 @@ export const score: CustomResponseScore = (value, _values, _response, expected) 
 export default function HslColorPicker({
   response, value, error, disabled, index, enumerateQuestions, field,
 }: CustomResponseParams<Record<string, never>, HslValue>) {
+  const id = useId();
+  const describedBy = `${id}-label ${id}-description${error ? ` ${id}-error` : ''}`;
   const color = value ?? START;
   // Moving any slider stores the full color through the field, so validation and provenance see it.
   const update = (change: Partial<HslValue>) => field.setValue({ ...color, ...change });
@@ -69,11 +74,14 @@ export default function HslColorPicker({
 
   return (
     <Input.Wrapper
+      id={id}
+      labelElement="div"
+      errorProps={{ role: 'alert' }}
       label={<InputLabel prompt={response.prompt} required={response.required !== false} index={index} enumerateQuestions={enumerateQuestions} />}
-      description={response.secondaryText}
+      description={response.secondaryText ?? 'The target is a vivid, warm orange between red and yellow. Hue runs through red, orange, yellow, green, cyan, blue and purple, then back to red. Saturation runs from gray to vivid color; lightness runs from black to white.'}
       error={error}
     >
-      <Group gap="xl" mt="xs" align="flex-start" wrap="nowrap">
+      <Group gap="xl" mt="xs" align="flex-start">
         <Stack gap={4} align="center">
           <Box
             w={112}
@@ -95,7 +103,9 @@ export default function HslColorPicker({
             <div key={key}>
               <Text size="sm">{`${label}: ${color[key]}${unit}`}</Text>
               <Slider
+                attributes={{ thumb: { 'aria-describedby': describedBy, 'aria-invalid': !!error } }}
                 thumbLabel={label}
+                thumbValueText={key === 'h' ? `${color.h} degrees, ${hueName(color.h)}` : `${color[key]} percent`}
                 min={0}
                 max={max}
                 value={color[key]}

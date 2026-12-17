@@ -49,11 +49,20 @@ function renderDial({ value = null, disabled = false, isAnalysis = false }: { va
 }
 
 describe('demo-custom-form-elements ClockDial', () => {
-  test('has no hand and tells screen readers no time is set yet', () => {
+  test('has no hand and describes the target time', () => {
     const { dial } = renderDial();
 
-    expect(dial.getAttribute('aria-valuetext')).toBe('No time yet');
+    expect(dial.getAttribute('aria-valuetext')).toBe('No hand position selected');
+    const description = dial.getAttribute('aria-describedby')!.split(' ')
+      .map((id) => document.getElementById(id)!.textContent).join(' ');
+    expect(description).toContain('The digital clock shows 4:30.');
     expect(dial.querySelectorAll('line')).toHaveLength(0);
+  });
+
+  test('describes the hand direction without reading out the selected time', () => {
+    const { dial } = renderDial({ value: '3:00' });
+    expect(dial.getAttribute('aria-valuetext')).toBe('Hand pointing right');
+    expect(dial.getAttribute('aria-valuetext')).not.toContain('3:00');
   });
 
   test('moves the hand by 15 minutes per arrow key and wraps around 12', () => {
@@ -86,7 +95,7 @@ describe('demo-custom-form-elements ClockDial', () => {
     fireEvent.keyDown(dial, { key: 'ArrowRight' });
     fireEvent.pointerDown(dial, { clientX: 200, clientY: 110, pointerId: 1 });
     expect(field.setValue).not.toHaveBeenCalled();
-    expect(dial.getAttribute('aria-valuetext')).toBe('4:30');
+    expect(dial.getAttribute('aria-valuetext')).toBe('Hand pointing down and right');
     expect(dial.style.opacity).toBe('1');
   });
 });

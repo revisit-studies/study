@@ -48,6 +48,22 @@ describe('demo-custom-form-elements HslColorPicker', () => {
     expect(screen.getByText('No color yet')).toBeTruthy();
   });
 
+  test('describes the target color without giving numerical settings', () => {
+    renderPicker();
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    const description = hue.getAttribute('aria-describedby')!.split(' ')
+      .map((id) => document.getElementById(id)!.textContent).join(' ');
+    expect(description).toContain('vivid, warm orange');
+    expect(description).not.toMatch(/[0-9#]/);
+  });
+
+  test.each<[number, string]>([
+    [0, 'red'], [30, 'orange'], [60, 'yellow'], [120, 'green'], [180, 'cyan'], [240, 'blue'], [300, 'magenta'], [359, 'red'],
+  ])('names hue %s as %s across the spectrum', (hue, name) => {
+    renderPicker({ h: hue, s: 85, l: 55 });
+    expect(screen.getByRole('slider', { name: 'Hue' }).getAttribute('aria-valuetext')).toBe(`${hue} degrees, ${name}`);
+  });
+
   test('stores the whole color when one slider moves', () => {
     const field = renderPicker({ h: 28, s: 85, l: 55 });
 

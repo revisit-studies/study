@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useId } from 'react';
 import {
   Group, Input, UnstyledButton,
 } from '@mantine/core';
@@ -21,12 +21,17 @@ const SHAPES: { value: string; label: string; color: string; shape: ReactNode }[
 export default function ShapeButtons({
   response, value, error, disabled, isAnalysis, index, enumerateQuestions, field,
 }: CustomResponseParams<Record<string, never>, string>) {
+  const id = useId();
+  const describedBy = `${id}-label ${id}-description${error ? ` ${id}-error` : ''}`;
   return (
     // Input.Wrapper and InputLabel give the question the same prompt, required marker and
     // error message as reVISit's built-in responses.
     <Input.Wrapper
+      id={id}
+      labelElement="div"
+      errorProps={{ role: 'alert' }}
       label={<InputLabel prompt={response.prompt} required={response.required !== false} index={index} enumerateQuestions={enumerateQuestions} />}
-      description={response.secondaryText}
+      description={response.secondaryText ?? 'The pictured object is a slice of pizza. Choose the shape that matches its outline.'}
       error={error}
     >
       <Group gap="md" mt="xs" role="group" aria-label={response.prompt}>
@@ -39,6 +44,8 @@ export default function ShapeButtons({
               key={shapeValue}
               // The shapes have no visible text, so the label names them for screen readers.
               aria-label={label}
+              aria-describedby={describedBy}
+              aria-invalid={!!error}
               aria-pressed={selected}
               // Replays render responses disabled. There, keep the buttons enabled and ignore clicks,
               // so the recorded choice isn't shown greyed out.

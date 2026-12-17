@@ -68,6 +68,8 @@ describe('demo-custom-form-elements ShapeButtons', () => {
     renderButtons({ error: 'Please answer this question.' });
 
     expect(screen.getByText('Click the matching shape.')).toBeTruthy();
+    expect(screen.getByText(/pictured object is a slice of pizza/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Please answer this question.');
     expect(screen.getByText('Please answer this question.')).toBeTruthy();
   });
 

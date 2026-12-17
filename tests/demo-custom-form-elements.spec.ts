@@ -45,6 +45,8 @@ test('custom form elements store shape, rating, color, time and points answers',
   await advanceStudyStep(page);
   await expect(page.getByText('Which shape does this object have?')).toBeVisible();
   await expect(page.locator('img[src$="pizza.svg"]')).toBeVisible();
+  await expect(page.locator('[data-question-id="shape"]').getByRole('button', { name: 'Triangle' }))
+    .toHaveAccessibleDescription(/slice of pizza/);
   await pickShape(page, 'Triangle');
   // The rating starts unanswered in the middle; one step right is "slightly happy".
   const fun = page.locator('[data-question-id="fun"]').getByRole('slider', { name: 'Fun' });
@@ -56,10 +58,14 @@ test('custom form elements store shape, rating, color, time and points answers',
 
   await advanceStudyStep(page);
   await expect(page.getByText('Match this color as closely as you can.')).toBeVisible();
+  await expect(page.locator('[data-question-id="color"]').getByRole('slider', { name: 'Hue' }))
+    .toHaveAccessibleDescription(/vivid, warm orange/);
   const swatchLabel = page.locator('[data-question-id="color"]').getByText(/^(No color yet|#[0-9a-f]{6})$/);
   await expect(swatchLabel).toHaveText('No color yet');
   // The sliders start at hue 0, saturation 0, lightness 50; the target is hsl(28 85% 55%).
   await setSlider(page, 'Hue', 28);
+  await expect(page.locator('[data-question-id="color"]').getByRole('slider', { name: 'Hue' }))
+    .toHaveAttribute('aria-valuetext', '28 degrees, orange');
   await setSlider(page, 'Saturation', 85);
   await setSlider(page, 'Lightness', 5);
   await expect(swatchLabel).toHaveText('#ee862b');
@@ -70,17 +76,18 @@ test('custom form elements store shape, rating, color, time and points answers',
   await advanceStudyStep(page);
   await expect(page.getByText('Set the dial to this time.')).toBeVisible();
   const dial = page.locator('[data-question-id="time"]').getByRole('slider', { name: 'Time' });
-  await expect(dial).toHaveAttribute('aria-valuetext', 'No time yet');
+  await expect(dial).toHaveAccessibleDescription(/digital clock shows 4:30/);
+  await expect(dial).toHaveAttribute('aria-valuetext', 'No hand position selected');
   // Click straight right of the center for 3:00, then step on to 4:30 with the keyboard.
   const box = await dial.boundingBox();
   if (!box) throw new Error('The clock dial has no bounding box');
   await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
-  await expect(dial).toHaveAttribute('aria-valuetext', '3:00');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand pointing right');
   await dial.focus();
   for (let step = 0; step < 6; step += 1) {
     await dial.press('ArrowRight');
   }
-  await expect(dial).toHaveAttribute('aria-valuetext', '4:30');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand pointing down and right');
 
   // A points split: several inputs, one answer, and one validate that checks they add up to 100.
   await advanceStudyStep(page);

@@ -1,4 +1,4 @@
-import { KeyboardEvent, PointerEvent } from 'react';
+import { KeyboardEvent, PointerEvent, useId } from 'react';
 import { Box, Input } from '@mantine/core';
 import { InputLabel } from '../../../components/response/InputLabel';
 import { CustomResponseParams } from '../../../store/types';
@@ -6,6 +6,7 @@ import { CustomResponseParams } from '../../../store/types';
 // A 12-hour dial with one hand that snaps to 15-minute steps. The stored answer is the time as a
 // string, such as "4:30", so the config's correct answer is a plain string too.
 const STEPS = 48;
+const DIRECTIONS = ['up', 'up and right', 'right', 'down and right', 'down', 'down and left', 'left', 'up and left'];
 const SIZE = 220;
 const CENTER = SIZE / 2;
 const RING = 90;
@@ -29,7 +30,12 @@ function point(turn: number, radius: number) {
 export default function ClockDial({
   response, value, error, disabled, isAnalysis, index, enumerateQuestions, field,
 }: CustomResponseParams<Record<string, never>, string>) {
+  const id = useId();
+  const describedBy = `${id}-label ${id}-description${error ? ` ${id}-error` : ''}`;
   const step = stepFromTime(value);
+  // Describe the visible hand without converting its position into a time for the participant.
+  const position = step === null ? 'No hand position selected'
+    : `Hand pointing ${DIRECTIONS[Math.round((step / STEPS) * DIRECTIONS.length) % DIRECTIONS.length]}`;
 
   // Store the answer through the field, so validation and provenance see it. Skip repeats so a drag
   // only records the steps it passes.
@@ -60,8 +66,11 @@ export default function ClockDial({
 
   return (
     <Input.Wrapper
+      id={id}
+      labelElement="div"
+      errorProps={{ role: 'alert' }}
       label={<InputLabel prompt={response.prompt} required={response.required !== false} index={index} enumerateQuestions={enumerateQuestions} />}
-      description={response.secondaryText}
+      description={response.secondaryText ?? 'The digital clock shows 4:30. Set the hand on the unnumbered dial to match it. Arrow keys move the hand in 15-minute steps.'}
       error={error}
     >
       <Box mt="xs">
@@ -73,10 +82,12 @@ export default function ClockDial({
           role="slider"
           tabIndex={disabled ? -1 : 0}
           aria-label="Time"
+          aria-describedby={describedBy}
+          aria-invalid={!!error}
           aria-valuemin={0}
           aria-valuemax={STEPS - 1}
-          aria-valuenow={step ?? undefined}
-          aria-valuetext={value ?? 'No time yet'}
+          aria-valuenow={step ?? 0}
+          aria-valuetext={position}
           aria-disabled={disabled}
           onKeyDown={onKeyDown}
           onBlur={() => field.onBlur()}
