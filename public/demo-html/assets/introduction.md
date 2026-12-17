@@ -25,8 +25,8 @@ Every question in this study has a correct answer in the config, so answers can 
  * [bar-chart-interaction.html](https://github.com/revisit-studies/study/blob/main/public/demo-html/assets/bar-chart-interaction.html)
 
 ## Relevant documentation:
- * [HTML](https://revisit.dev/docs/designing-studies/components/html/): HTML stimuli, passing data in, and sending answers back
+ * [HTML](https://revisit.dev/docs/designing-studies/html-stimulus/): HTML stimuli, passing data in, and sending answers back
  * [Base Components and Inheritance](https://revisit.dev/docs/getting-started/how-does-it-work/#base-components-and-inheritance): reusing one stimulus with different data
- * [Forms](https://revisit.dev/docs/designing-studies/responses/forms/): the reactive, radio, and dropdown responses
- * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/responses/answers-trainings/): the correct answers
- * [Navigation](https://revisit.dev/docs/designing-studies/responses/navigation/#previous): the Previous button on the last trial
+ * [Forms](https://revisit.dev/docs/designing-studies/forms/): the reactive, radio, and dropdown responses
+ * [Correct Answers and Training](https://revisit.dev/docs/designing-studies/answers-trainings/): the correct answers
+ * [Navigation](https://revisit.dev/docs/designing-studies/answers-trainings/#previous): the Previous button on the last trial

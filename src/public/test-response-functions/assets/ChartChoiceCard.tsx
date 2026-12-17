@@ -1,21 +1,27 @@
 import {
-  Badge, Button, Code, Group, NumberInput, Paper, Stack, Text, Textarea,
+  Button, Code, Group, Input, NumberInput, Stack, Text, Textarea,
 } from '@mantine/core';
+import { InputLabel } from '../../../components/response/InputLabel';
 import { CustomResponseParams, CustomResponseValidate } from '../../../store/types';
 import { JsonValue } from '../../../parser/types';
 
-interface CustomResponseParameters {
+// A test fixture: a custom response that stores an object answer (chart type, confidence and
+// rationale), reads `parameters`, and exports `validate`. Unit tests for custom responses load it.
+
+// Settings that come from the response's `parameters` in the config.
+interface ChartChoiceCardParameters {
   chartOptions?: string[];
   minimumConfidence?: number;
 }
 
-interface CustomResponseValue {
+// The one answer the three inputs share.
+interface ChartChoiceCardValue {
   chartType?: string;
   confidence?: number | null;
   rationale?: string;
 }
 
-const EMPTY_VALUE: CustomResponseValue = {
+const EMPTY_VALUE: ChartChoiceCardValue = {
   chartType: '',
   confidence: null,
   rationale: '',
@@ -35,7 +41,7 @@ export function normalizeConfidenceValue(value: string | number): number | null 
   return Number.isFinite(parsedValue) ? parsedValue : null;
 }
 
-function getStructuredValue(value: JsonValue | null): CustomResponseValue {
+function getStructuredValue(value: JsonValue | null): ChartChoiceCardValue {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return {
       chartType: typeof value.chartType === 'string' ? value.chartType : '',
@@ -47,6 +53,9 @@ function getStructuredValue(value: JsonValue | null): CustomResponseValue {
   return EMPTY_VALUE;
 }
 
+// reVISit calls an exported `validate` when the participant tries to continue. Because the inputs
+// share one answer, one rule can check them together: pick a chart type, then give a confidence
+// of at least the configured minimum.
 export const validate: CustomResponseValidate = (value, _values, response) => {
   const structuredValue = getStructuredValue(value);
   const minimumConfidence = typeof response.parameters?.minimumConfidence === 'number'
@@ -68,19 +77,26 @@ export const validate: CustomResponseValidate = (value, _values, response) => {
   return null;
 };
 
-export default function CustomResponseCard({
+export default function ChartChoiceCard({
   response,
   parameters,
   value,
   error,
   disabled,
+  isAnalysis,
+  index,
+  enumerateQuestions,
   field,
-}: CustomResponseParams<CustomResponseParameters>) {
+}: CustomResponseParams<ChartChoiceCardParameters>) {
   const structuredValue = getStructuredValue(value);
   const chartOptions = parameters?.chartOptions || ['Bar', 'Line', 'Scatter'];
   const minimumConfidence = parameters?.minimumConfidence ?? 70;
+  // Replays render responses disabled. There, make the inputs read-only instead of greyed out,
+  // so the recorded answer stays easy to read.
+  const greyedOut = disabled && !isAnalysis;
 
-  const updateValue = (partial: Partial<CustomResponseValue>) => {
+  // Every input updates its part of the shared answer and stores the whole answer.
+  const updateValue = (partial: Partial<ChartChoiceCardValue>) => {
     field.setValue({
       ...structuredValue,
       ...partial,
@@ -88,26 +104,19 @@ export default function CustomResponseCard({
   };
 
   return (
-    <Paper withBorder p="md" radius="md">
-      <Stack gap="md">
-        <Stack gap={4}>
-          <Text fw={600}>
-            {response.prompt}
-          </Text>
-          {response.secondaryText && (
-          <Text c="dimmed" size="sm">
-            {response.secondaryText}
-          </Text>
-          )}
-        </Stack>
-
+    <Input.Wrapper
+      label={<InputLabel prompt={response.prompt} required={response.required !== false} index={index} enumerateQuestions={enumerateQuestions} />}
+      description={response.secondaryText}
+      error={error}
+    >
+      <Stack gap="md" mt="xs">
         <Group gap="sm">
           {chartOptions.map((option) => (
             <Button
               key={option}
               variant={structuredValue.chartType === option ? 'filled' : 'default'}
-              onClick={() => updateValue({ chartType: option })}
-              disabled={disabled}
+              onClick={() => { if (!disabled) updateValue({ chartType: option }); }}
+              disabled={greyedOut}
             >
               {option}
             </Button>
@@ -123,7 +132,8 @@ export default function CustomResponseCard({
           value={structuredValue.confidence ?? undefined}
           onChange={(nextValue) => updateValue({ confidence: normalizeConfidenceValue(nextValue) })}
           onBlur={() => field.onBlur()}
-          disabled={disabled}
+          disabled={greyedOut}
+          readOnly={disabled}
         />
 
         <Textarea
@@ -132,20 +142,16 @@ export default function CustomResponseCard({
           value={structuredValue.rationale}
           onChange={(event) => updateValue({ rationale: event.currentTarget.value })}
           onBlur={() => field.onBlur()}
-          disabled={disabled}
+          disabled={greyedOut}
+          readOnly={disabled}
         />
 
+        {/* Shows the single answer reVISit saves for all three inputs. */}
         <Group gap="xs">
-          <Badge variant="light">Structured answer</Badge>
+          <Text size="sm" c="dimmed">Saved as one answer:</Text>
           <Code>{JSON.stringify(structuredValue)}</Code>
         </Group>
-
-        {error && (
-        <Text c="red" size="sm">
-          {error}
-        </Text>
-        )}
       </Stack>
-    </Paper>
+    </Input.Wrapper>
   );
 }

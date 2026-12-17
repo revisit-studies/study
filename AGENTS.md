@@ -29,6 +29,14 @@ Verbiage
 Study Configs
 The study configurations are defined in JSON files with schemas. These configs specify various aspects of the study, including the visualization tools to be used, the tasks participants need to complete, and the data sources involved. You can find the full definition of the study config schema in the TypeScript file at src/parser/types.ts. The answers and participant data specifications are stored separately from the study config to allow for flexibility in data collection and analysis, at src/store/types.ts. Study config JSON files live in the public folder under the /public/{studyName}/config.json path.
 
+Custom Form Elements
+Use a custom form element (a response with `"type": "custom"`) whenever a study needs an input the built-in responses don't offer, rather than building the input into a React or HTML stimulus: it gets validation, grading, saving, provenance and replay like any built-in response. Use a stimulus only when the answer comes from interacting with the stimulus itself (for example, clicking a bar in a chart). To only change a built-in response's validation or scoring, give it a `path` to a module exporting `validate` or `score`; to reuse the same built-in questions, use a base component. See `public/demo-custom-form-elements/` (with unit tests) and https://revisit.dev/docs/designing-studies/custom-form-elements/ for details.
+- The component is the default export of a file under `src/public/`, and the response's `path` is relative to `src/public/`, not `public/`.
+- Store the whole answer through `field.setValue` on every change (and call `field.onBlur` when an interaction ends), and render only from `value` and `parameters`, so provenance and replays can reproduce the element.
+- reVISit draws no prompt, required marker or error around the element. Wrap it in Mantine's `Input.Wrapper` with `InputLabel` (`src/components/response/InputLabel.tsx`).
+- Replays render it with `disabled` and `isAnalysis` set. Keep the answer readable there: don't dim when `isAnalysis` is true, prefer `readOnly` over `disabled` for Mantine inputs, and override a disabled Mantine `Slider`'s hidden thumb with `styles={{ thumb: { display: 'flex' } }}`.
+- ESLint ignores `src/public/**`; lint these files with `npx eslint --no-ignore <paths>`.
+
 Documentation Links
 Use unversioned `https://revisit.dev/docs/…` URLs for user-facing links to Current. For content scheduled for promotion, verify the destination and any heading anchor in Next and keep the link pointed at Current. Keep existing study links when a docs redirect preserves their destination. Update the link when it should point to a different page or section.
 

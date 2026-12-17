@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A randomized 30-question CALVI example using 15 normal and 15 trick questions from the library, selected with factors. See the [CALVI library docs](https://revisit.dev/docs/libraries/calvi/) and [factors documentation](https://revisit.dev/docs/designing-studies/sequences/factors/).",
+    "description": "A randomized 30-question CALVI example using 15 normal and 15 trick questions from the library, selected with factors. See the [CALVI library docs](https://revisit.dev/docs/libraries/calvi/) and [factors documentation](https://revisit.dev/docs/designing-studies/factors/).",
     "organizations": [
       "University of Utah",
       "WPI"

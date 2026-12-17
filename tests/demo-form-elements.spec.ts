@@ -324,30 +324,23 @@ test('Test questionnaire component with responses and randomizing questions and 
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await nextClick(page);
 
-  // Custom Response page
-  await expect(page.getByText('Custom Response', { exact: true })).toBeVisible();
-  const customResponseNextButton = page.getByRole('button', { name: 'Next', exact: true });
-  const checkCustomResponseButton = page.getByRole('button', { name: 'Check Answer', exact: true });
-  await expect(page.getByRole('main').getByText('Pick a chart type and set your confidence.')).toBeVisible();
+  // Validate and Score page: a built-in numerical response with validate and score from a module
+  await expect(page.getByText('Validate and Score', { exact: true })).toBeVisible();
+  const scoreNextButton = page.getByRole('button', { name: 'Next', exact: true });
+  const checkScoreButton = page.getByRole('button', { name: 'Check Answer', exact: true });
   const scoreNumberInput = page.getByPlaceholder('Enter a number from 0 to 10');
   await expect(page.getByRole('main').getByText('How close can you get to 10? Enter a whole number. Try 5.5 for a custom validation error, 5 for 50% credit, then 10 for full credit.')).toBeVisible();
-  await expect(customResponseNextButton).toBeDisabled();
-  await page.getByRole('button', { name: 'Bar', exact: true }).click();
-  await checkCustomResponseButton.click();
-  await expect(page.getByText('Set confidence to at least 70 to continue.')).toBeVisible();
-  await page.getByLabel('Confidence').fill('80');
-  await page.getByLabel('Rationale').fill('Useful for comparing categories');
+  await expect(scoreNextButton).toBeDisabled();
   await scoreNumberInput.fill('5.5');
-  await checkCustomResponseButton.click();
+  await checkScoreButton.click();
   await expect(page.getByText('Enter a whole number.', { exact: true })).toBeVisible();
   await scoreNumberInput.fill('5');
-  await expect(page.getByText('"chartType":"Bar"')).toBeVisible();
-  await checkCustomResponseButton.click();
+  await checkScoreButton.click();
   await expect(page.getByText(/You scored 50% on this question/)).toBeVisible();
   await scoreNumberInput.fill('10');
-  await checkCustomResponseButton.click();
+  await checkScoreButton.click();
   await expect(page.getByText('You have answered the question correctly.')).toBeVisible();
-  await expect(customResponseNextButton).toBeEnabled();
+  await expect(scoreNextButton).toBeEnabled();
   await nextClick(page);
 
   // Fill the survey: Randomizing Options

@@ -1,6 +1,6 @@
 # Stroop Test in HTML with Factors
 
-This demo builds a Stroop test from [factors](https://revisit.dev/docs/designing-studies/sequences/factors/) and a single [HTML stimulus](https://revisit.dev/docs/designing-studies/components/html/). None of the 10 trials is listed separately in the study config.
+This demo builds a Stroop test from [factors](https://revisit.dev/docs/designing-studies/factors/) and a single [HTML stimulus](https://revisit.dev/docs/designing-studies/html-stimulus/). None of the 10 trials is listed separately in the study config.
 
 In a Stroop test, participants see a color word, such as RED, printed in an ink color, and report the ink color while ignoring the word. The ink can match the word (RED in red) or differ from it (RED in blue). When it differs, participants tend to respond more slowly and make more mistakes.
 
@@ -30,7 +30,7 @@ Try to respond as quickly and accurately as possible.
 
 ## Learn more
 
-- [Factors](https://revisit.dev/docs/designing-studies/sequences/factors/): define conditions and combine them with actions such as `cross`.
-- [HTML stimuli](https://revisit.dev/docs/designing-studies/components/html/): build stimuli as HTML pages and exchange data with reVISit.
+- [Factors](https://revisit.dev/docs/designing-studies/factors/): define conditions and combine them with actions such as `cross`.
+- [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/): build stimuli as HTML pages and exchange data with reVISit.
 - [Study sequences](https://revisit.dev/docs/designing-studies/sequences/study-sequences/): control block order, including random order.
 - [`cross` and `zip` actions](https://revisit.dev/docs/typedoc/interfaces/FactorCombinationExpression/): reference for combining factors.

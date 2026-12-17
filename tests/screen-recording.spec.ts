@@ -477,6 +477,67 @@ test('pauses and resumes the screen recording from the header without ending cap
   expect(recordingEvents[1][0]).toBeLessThanOrEqual(trial.endTime);
 });
 
+test('shows paused, browsed-away and out-of-focus stretches on the replay timeline', async ({ page }) => {
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    config.uiConfig.allowPauseRecording = true;
+    // Capture a tab, where switching tabs does not hide the page, so leaving is tracked through window focus.
+    config.uiConfig.requireEntireScreen = false;
+    // Save each visibility change right away instead of after the default debounce.
+    config.uiConfig.windowEventDebounceTime = 0;
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  const share = page.getByRole('button', { name: 'Start Recording', exact: true });
+  await advanceStudyStep(page, undefined, share);
+  await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
+  await share.click();
+  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Continue', exact: true }).click(), answer);
+  const replayPath = new URL(page.url()).pathname;
+
+  const setVisibility = (state: DocumentVisibilityState) => page.evaluate((visibility) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  const setWindowFocus = (focused: boolean) => page.evaluate((hasFocus) => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => hasFocus });
+    window.dispatchEvent(new FocusEvent(hasFocus ? 'focus' : 'blur'));
+  }, focused);
+
+  // Hide the page while pausing and resuming, then leave the window without hiding the page.
+  await setVisibility('hidden');
+  const panel = await openRecordingControls(page);
+  await panel.getByRole('button', { name: 'Pause all recordings' }).click();
+  await panel.getByRole('button', { name: 'Resume all recordings' }).click();
+  await expect(panel.getByRole('button', { name: 'Pause all recordings' })).toBeVisible();
+  await setVisibility('visible');
+  await setWindowFocus(false);
+  await answer.fill('4');
+  await setWindowFocus(true);
+
+  await advanceStudyStep(page);
+  await waitForStudyEndMessage(page);
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 4 });
+  const { participantId } = (await readParticipantRecording(page, studyId, taskId))!;
+  await expect.poll(async () => {
+    const saved = await readStoredValue<{ answers: Record<string, StoredAnswer> }>(
+      page,
+      `dev-${studyId}/participants/${participantId}_participantData`,
+    );
+    return saved?.answers[taskId]?.windowEvents
+      .filter(([, type, value]) => type === 'visibility' || type === 'recording' || (type === 'windowfocus' && value === 'blurred'))
+      .map(([, , value]) => value);
+  }).toEqual(['hidden', 'paused', 'resumed', 'visible', 'blurred']);
+
+  await page.goto(`${replayPath}?participantId=${participantId}&revisitPageId=e2e-replay-intervals`);
+  await expect(page.getByRole('img', { name: /^Recordings paused from / })).toHaveCount(1, { timeout: 15000 });
+  await expect(page.getByRole('img', { name: /^Browsed away from / })).toHaveCount(1);
+  await expect(page.getByRole('img', { name: /^Study out of focus from / })).toHaveCount(1);
+  await expect(page.getByTestId('task-provenance-baseline')).toHaveCount(1);
+});
+
 test('warns in Development Mode when a task explicitly records before permission', async ({ page }) => {
   await page.route(`**/${studyId}/config.json`, async (route) => {
     const config: StudyConfig = await (await route.fetch()).json();

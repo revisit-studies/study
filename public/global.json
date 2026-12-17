@@ -134,6 +134,7 @@
     "demo-dsf-study",
     "demo-templating",
     "demo-form-elements",
+    "demo-custom-form-elements",
     "demo-training",
     "demo-answer-feedback",
     "demo-html-trrack",
@@ -277,6 +278,11 @@
       "tab": "Snippets",
       "group": "Responses and Feedback",
       "path": "demo-form-elements/config.json"
+    },
+    "demo-custom-form-elements": {
+      "tab": "Snippets",
+      "group": "Responses and Feedback",
+      "path": "demo-custom-form-elements/config.json"
     },
     "demo-dark-mode": {
       "tab": "Snippets",

@@ -629,8 +629,8 @@ test('full responses fit the form column while explicit widths remain scrollable
   });
   expect(unrelatedWidth).toBe(1800);
 
-  await page.goto('/demo-form-elements/reviewer-Custom%20Response');
-  await expect(page.locator('#custom-response-demo')).toHaveCSS('width', '880px');
+  await page.goto('/demo-custom-form-elements/reviewer-points-split');
+  await expect(page.locator('#trust-points')).toHaveCSS('width', '880px');
 });
 
 for (const example of [
