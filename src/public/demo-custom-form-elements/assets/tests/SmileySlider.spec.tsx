@@ -24,7 +24,7 @@ const response: CustomResponse = {
   id: 'fun', prompt: 'How fun was this task?', location: 'belowStimulus', type: 'custom', path: 'demo-custom-form-elements/assets/SmileySlider.tsx',
 };
 
-function renderSlider(value: number | null = null, disabled = false) {
+function renderSlider(value: number | null = null, disabled = false, isAnalysis = false) {
   const field = { setValue: vi.fn(), onBlur: vi.fn(), getInputProps: vi.fn() as never };
   render(
     <MantineProvider env="test">
@@ -32,7 +32,7 @@ function renderSlider(value: number | null = null, disabled = false) {
         response={response}
         value={value}
         disabled={disabled}
-        isAnalysis={false}
+        isAnalysis={isAnalysis}
         index={1}
         enumerateQuestions={false}
         field={field}
@@ -68,11 +68,20 @@ describe('demo-custom-form-elements SmileySlider', () => {
     expect(field.setValue).toHaveBeenLastCalledWith(5);
   });
 
-  test('keeps the face visible when disabled, as in a replay', () => {
+  test('keeps the face visible when disabled', () => {
     const { slider } = renderSlider(1, true);
 
     expect(slider.style.display).toBe('flex');
     expect(slider.textContent).toBe('😭');
     expect(slider.getAttribute('aria-valuetext')).toBe('super sad');
+  });
+
+  test('is not greyed out in a replay and ignores changes there', () => {
+    const { field, slider } = renderSlider(2, true, true);
+
+    expect(slider.closest('[data-disabled]')).toBeNull();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(field.setValue).not.toHaveBeenCalled();
+    expect(field.onBlur).not.toHaveBeenCalled();
   });
 });

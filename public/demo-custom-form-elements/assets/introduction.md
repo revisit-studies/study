@@ -9,7 +9,7 @@ A custom form element is a React component that is the default export of a file 
 ## Examples
 
  * **Shape buttons and smiley slider (first trial):** the shape's name is the answer, so the correct answer is just `"triangle"`. The 1–5 rating has no correct answer. One trial can hold several responses, custom or built-in.
- * **HSL color picker (second trial):** the answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`, graded by an exported `score` function for partial credit. Close enough counts as correct: the correct answer sets `correctnessThreshold` to 0.9, about 3° of hue or 3% of lightness away, and **Check Answer** shows your score.
+ * **HSL color picker (second trial):** the answer is an object such as `{ "h": 28, "s": 85, "l": 55 }`, graded by an exported `score` function for partial credit. Close enough counts as correct: the correct answer sets `correctnessThreshold` to 0.9, about 3° of hue or 2% of lightness away, and **Check Answer** shows your score.
  * **Clock dial (third trial):** an SVG dial that works with mouse, touch, and keyboard. The answer is a string such as `"4:30"`, so the correct answer is the same string.
  * **Points split (last trial):** one number input per factor, written as one custom form element so the points are saved together as one answer, such as `{ "Data source": 50, "Design": 30, "Author": 20 }`. One exported `validate` function checks that they add up to 100, which no built-in response can do. The factors and the total come from the response's `parameters` in the config. If you only need the same few questions in many places, with a separate answer each, a [base component](https://revisit.dev/docs/getting-started/how-does-it-work/#base-components-and-inheritance) is simpler and needs no code.
 

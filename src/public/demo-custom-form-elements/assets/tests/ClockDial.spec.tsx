@@ -59,10 +59,19 @@ describe('demo-custom-form-elements ClockDial', () => {
     expect(dial.querySelectorAll('line')).toHaveLength(0);
   });
 
-  test('describes the hand direction without reading out the selected time', () => {
+  test('describes the hand angle without reading out the selected time', () => {
     const { dial } = renderDial({ value: '3:00' });
-    expect(dial.getAttribute('aria-valuetext')).toBe('Hand pointing right');
+    expect(dial.getAttribute('aria-valuetext')).toBe('Hand at 90 degrees clockwise from the top');
     expect(dial.getAttribute('aria-valuetext')).not.toContain('3:00');
+  });
+
+  test('gives neighbouring steps distinct descriptions, including across 12', () => {
+    const descriptions = ['4:15', '4:30', '4:45', '11:45', '12:00', '12:15'].map((time) => {
+      const text = renderDial({ value: time }).dial.getAttribute('aria-valuetext');
+      cleanup();
+      return text;
+    });
+    expect(descriptions).toEqual([127.5, 135, 142.5, 352.5, 0, 7.5].map((angle) => `Hand at ${angle} degrees clockwise from the top`));
   });
 
   test('moves the hand by 15 minutes per arrow key and wraps around 12', () => {
@@ -95,7 +104,7 @@ describe('demo-custom-form-elements ClockDial', () => {
     fireEvent.keyDown(dial, { key: 'ArrowRight' });
     fireEvent.pointerDown(dial, { clientX: 200, clientY: 110, pointerId: 1 });
     expect(field.setValue).not.toHaveBeenCalled();
-    expect(dial.getAttribute('aria-valuetext')).toBe('Hand pointing down and right');
+    expect(dial.getAttribute('aria-valuetext')).toBe('Hand at 135 degrees clockwise from the top');
     expect(dial.style.opacity).toBe('1');
   });
 });

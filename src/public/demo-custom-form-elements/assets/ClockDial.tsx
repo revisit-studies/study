@@ -6,7 +6,6 @@ import { CustomResponseParams } from '../../../store/types';
 // A 12-hour dial with one hand that snaps to 15-minute steps. The stored answer is the time as a
 // string, such as "4:30", so the config's correct answer is a plain string too.
 const STEPS = 48;
-const DIRECTIONS = ['up', 'up and right', 'right', 'down and right', 'down', 'down and left', 'left', 'up and left'];
 const SIZE = 220;
 const CENTER = SIZE / 2;
 const RING = 90;
@@ -33,9 +32,9 @@ export default function ClockDial({
   const id = useId();
   const describedBy = `${id}-label ${id}-description${error ? ` ${id}-error` : ''}`;
   const step = stepFromTime(value);
-  // Describe the visible hand without converting its position into a time for the participant.
+  // Describe the visible hand by its angle, which tells every step apart without reading out the time.
   const position = step === null ? 'No hand position selected'
-    : `Hand pointing ${DIRECTIONS[Math.round((step / STEPS) * DIRECTIONS.length) % DIRECTIONS.length]}`;
+    : `Hand at ${(step / STEPS) * 360} degrees clockwise from the top`;
 
   // Store the answer through the field, so validation and provenance see it. Skip repeats so a drag
   // only records the steps it passes.

@@ -82,12 +82,12 @@ test('custom form elements store shape, rating, color, time and points answers',
   const box = await dial.boundingBox();
   if (!box) throw new Error('The clock dial has no bounding box');
   await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
-  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand pointing right');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand at 90 degrees clockwise from the top');
   await dial.focus();
   for (let step = 0; step < 6; step += 1) {
     await dial.press('ArrowRight');
   }
-  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand pointing down and right');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Hand at 135 degrees clockwise from the top');
 
   // A points split: several inputs, one answer, and one validate that checks they add up to 100.
   await advanceStudyStep(page);

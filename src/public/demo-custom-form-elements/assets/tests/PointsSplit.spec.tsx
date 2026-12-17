@@ -30,7 +30,7 @@ const response: CustomResponse = {
   parameters,
 };
 
-function renderSplit(value: Record<string, number> | null = null, { disabled = false, isAnalysis = false } = {}) {
+function renderSplit(value: Record<string, number> | null = null, { disabled = false, isAnalysis = false, error = undefined as string | undefined } = {}) {
   const field = { setValue: vi.fn(), onBlur: vi.fn(), getInputProps: vi.fn() as never };
   render(
     <MantineProvider env="test">
@@ -40,6 +40,7 @@ function renderSplit(value: Record<string, number> | null = null, { disabled = f
         value={value}
         disabled={disabled}
         isAnalysis={isAnalysis}
+        error={error}
         index={1}
         enumerateQuestions={false}
         field={field}
@@ -80,6 +81,18 @@ describe('demo-custom-form-elements PointsSplit', () => {
     expect(input('Data source').disabled).toBe(false);
     expect(input('Data source').readOnly).toBe(true);
     expect(screen.getByText('All 10 points assigned.')).toBeTruthy();
+  });
+
+  test('announces the error and links it to every input', () => {
+    renderSplit({ 'Data source': 6 }, { error: 'Assign all 10 points: 4 left.' });
+
+    expect(screen.getByRole('alert').textContent).toBe('Assign all 10 points: 4 left.');
+    parameters.options.forEach((option) => {
+      const description = input(option).getAttribute('aria-describedby')!.split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+      expect(description).toContain('Assign all 10 points: 4 left.');
+      expect(input(option).getAttribute('aria-invalid')).toBe('true');
+    });
   });
 
   test('validate requires the points to add up to the total', () => {

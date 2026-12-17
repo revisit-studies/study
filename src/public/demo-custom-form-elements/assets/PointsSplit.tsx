@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import {
   Group, Input, NumberInput, Progress, Stack, Text,
 } from '@mantine/core';
@@ -44,6 +45,8 @@ export const validate: CustomResponseValidate = (value, _values, response) => {
 export default function PointsSplit({
   response, parameters, value, error, disabled, isAnalysis, index, enumerateQuestions, field,
 }: CustomResponseParams<PointsSplitParameters>) {
+  const id = useId();
+  const describedBy = `${id}-label ${id}-description${error ? ` ${id}-error` : ''}`;
   const options = parameters?.options ?? [];
   const total = getTotal(parameters);
   const points = getPoints(value);
@@ -60,6 +63,9 @@ export default function PointsSplit({
 
   return (
     <Input.Wrapper
+      id={id}
+      labelElement="div"
+      errorProps={{ role: 'alert' }}
       label={<InputLabel prompt={response.prompt} required={response.required !== false} index={index} enumerateQuestions={enumerateQuestions} />}
       description={response.secondaryText}
       error={error}
@@ -70,6 +76,8 @@ export default function PointsSplit({
             <Text size="sm" w={120}>{option}</Text>
             <NumberInput
               aria-label={option}
+              // Each NumberInput has its own wrapper, which would replace a plain aria-describedby.
+              attributes={{ input: { 'aria-describedby': describedBy, 'aria-invalid': !!error } }}
               w={90}
               min={0}
               max={total}

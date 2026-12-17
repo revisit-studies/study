@@ -14,7 +14,7 @@ const FACES = [
 const MIDDLE = 3;
 
 export default function SmileySlider({
-  response, value, error, disabled, index, enumerateQuestions, field,
+  response, value, error, disabled, isAnalysis, index, enumerateQuestions, field,
 }: CustomResponseParams<Record<string, never>, number>) {
   // Before an answer, the thumb waits in the middle, like reVISit's built-in slider.
   const point = value ?? MIDDLE;
@@ -34,13 +34,16 @@ export default function SmileySlider({
         step={1}
         value={point}
         // Store the answer through the field, so validation and provenance see it.
-        onChange={(next) => field.setValue(next)}
+        onChange={(next) => { if (!disabled) field.setValue(next); }}
         // A click on the middle point changes nothing, so store it here when there is no answer yet.
         onChangeEnd={(next) => {
+          if (disabled) return;
           if (value === null) field.setValue(next);
           field.onBlur();
         }}
-        disabled={disabled}
+        // Replays render responses disabled. There, keep the slider enabled and ignore changes,
+        // so the recorded rating isn't shown greyed out.
+        disabled={disabled && !isAnalysis}
         thumbLabel="Fun"
         thumbSize={40}
         thumbChildren={<span aria-hidden style={{ fontSize: 30, lineHeight: 1 }}>{face.emoji}</span>}
@@ -55,8 +58,8 @@ export default function SmileySlider({
         // Screen readers hear the face's name instead of the number.
         thumbValueText={value === null ? 'Not rated yet' : face.name}
         styles={{
-          // Mantine hides a disabled slider's thumb, but replays render responses disabled and
-          // should still show the chosen face.
+          // Mantine hides a disabled slider's thumb, but a disabled response should still show the
+          // chosen face.
           thumb: { display: 'flex', backgroundColor: 'transparent', border: 'none' },
           // Mantine places the mark labels outside the slider's box. Pad the box so the 40px thumb
           // and the end labels fit inside it instead of overflowing the response block.
