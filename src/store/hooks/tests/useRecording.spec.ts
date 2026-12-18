@@ -530,6 +530,29 @@ describe('useRecording startScreenCapture', () => {
     expect(screenStream.getTracks()[0].stop).toHaveBeenCalled();
   });
 
+  test('releases capture when webcam permission arrives after the participant times out', async () => {
+    mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true, studyHasWebcamRecording: true };
+    const screenStream = new MockMediaStream();
+    const webcamStream = new MockMediaStream();
+    const webcamGrant = Promise.withResolvers<MediaStream>();
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(screenStream as unknown as MediaStream);
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockReturnValueOnce(webcamGrant.promise);
+    const { result, rerender } = renderHook(() => useRecording());
+
+    act(() => { result.current.startScreenCapture(); });
+    await waitFor(() => expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce());
+
+    mockCurrentComponent = '__timedOut';
+    mockIdentifier = '__timedOut___timedOut';
+    rerender();
+    expect(screenStream._tracks[0].stop).toHaveBeenCalledOnce();
+
+    await act(async () => { webcamGrant.resolve(webcamStream as unknown as MediaStream); });
+    expect(webcamStream._tracks[0].stop).toHaveBeenCalledOnce();
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(result.current.isRejected).toBe(false);
+  });
+
   test.each([
     ['screen', 0, 'screenRecordingError', 'Screen sharing stopped.'],
     ['webcam', 1, 'webcamRecordingError', 'Your webcam stopped.'],
@@ -1315,16 +1338,6 @@ describe('useRecording screen recording effect', () => {
     await act(async () => { /* let effects settle */ });
     expect(result.current.isScreenRecording).toBe(true);
   });
-
-  test('screen effect calls stopScreenCapture when currentComponent is end', async () => {
-    mockRecordingConfig = { ...mockRecordingConfig, studyHasScreenRecording: true };
-    mockStorageEngine = { saveAudioRecording: vi.fn(async () => {}) };
-    mockCurrentComponent = 'end';
-    const { result } = renderHook(() => useRecording());
-    act(() => { result.current.startScreenCapture(); });
-    // The stop effect fires because currentComponent is 'end', resetting capture state
-    await waitFor(() => { expect(result.current.isScreenCapturing).toBe(false); });
-  });
 });
 
 // ── isMuted effect test ────────────────────────────────────────────────────────
@@ -1344,7 +1357,7 @@ describe('useRecording isMuted effect', () => {
   });
 });
 
-describe('useRecording pause recording', () => {
+describe('useRecording pause and terminal routes', () => {
   beforeEach(() => {
     // Muting starts speech detection, which needs a Web Audio analyser.
     vi.stubGlobal('AudioContext', class {
@@ -1378,8 +1391,9 @@ describe('useRecording pause recording', () => {
     const hook = renderHook(() => useRecording());
     act(() => { hook.result.current.startScreenCapture(); });
     await waitFor(() => expect(hook.result.current.isMediaCapturing).toBe(true));
-    const trackStates = () => [screenStream, webcamStream, micStream].map((stream) => stream._tracks[0].enabled);
-    return { ...hook, trackStates };
+    const tracks = [screenStream, webcamStream, micStream].map((stream) => stream._tracks[0]);
+    const trackStates = () => tracks.map((track) => track.enabled);
+    return { ...hook, tracks, trackStates };
   }
 
   test('starts unpaused and exposes the pause setting', async () => {
@@ -1451,6 +1465,75 @@ describe('useRecording pause recording', () => {
 
     await waitFor(() => expect(result.current.isRecordingPaused).toBe(false));
     expect(trackStates()).toEqual([true, true, true]);
+  });
+
+  test.each([true, false])('keeps tracks disabled while entering a dynamic block and advancing to an iteration with allowPauseRecording=%s', async (allowsPause) => {
+    const { result, rerender, trackStates } = await startPausableCapture();
+    act(() => { result.current.setIsRecordingPaused(true); });
+    const navigate = (component: string, identifier: string, allowPause: boolean) => {
+      mockCurrentComponent = component;
+      mockIdentifier = identifier;
+      mockRecordingConfig.currentComponentAllowsPauseRecording = allowPause;
+      rerender();
+    };
+
+    // During loading, the unresolved component inherits the study setting (false).
+    navigate('__dynamicLoading', '__dynamicLoading_1', false);
+    expect(trackStates()).toEqual([false, false, false]);
+    navigate('dynamicTrial', 'block_1_dynamicTrial_0', true);
+    expect(result.current.isRecordingPaused).toBe(true);
+    expect(trackStates()).toEqual([false, false, false]);
+
+    navigate('__dynamicLoading', 'block_1___dynamicLoading_1', false);
+    expect(trackStates()).toEqual([false, false, false]);
+    const nextTrial = allowsPause ? 'dynamicTrial' : 'nextTrial';
+    navigate(nextTrial, `block_1_${nextTrial}_1`, allowsPause);
+    expect(result.current.isRecordingPaused).toBe(allowsPause);
+    expect(trackStates()).toEqual([!allowsPause, !allowsPause, !allowsPause]);
+  });
+
+  test.each(['end', '__timedOut', '__trainingFailed'])('saves the last visit and releases all persistent capture on %s', async (terminalComponent) => {
+    const saves = {
+      saveScreenRecording: vi.fn(async () => {}),
+      saveWebcamRecording: vi.fn(async () => {}),
+      saveAudioRecording: vi.fn(async () => {}),
+    };
+    mockStorageEngine = saves;
+    const { result, rerender, tracks } = await startPausableCapture();
+    const { key } = mockAssetOwner.trialAssetEntry!;
+    expect(mockRecorderInstances).toHaveLength(3);
+    const chunk = new Blob(['last recording chunk']);
+    mockRecorderInstances.forEach((recorder) => {
+      recorder.stop.mockImplementation(() => {
+        recorder.state = 'inactive';
+        queueMicrotask(() => {
+          recorder.triggerEvent('dataavailable', chunk);
+          recorder.triggerEvent('stop');
+        });
+      });
+    });
+    const { startScreenCapture } = result.current;
+
+    mockCurrentComponent = terminalComponent;
+    mockIdentifier = terminalComponent === 'end' ? 'end_1' : `${terminalComponent}_${terminalComponent}`;
+    rerender();
+
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(result.current.isRejected).toBe(false);
+    expect(result.current.isRecordingBlocked).toBe(false);
+    tracks.forEach((track) => expect(track.stop).toHaveBeenCalledOnce());
+    mockRecorderInstances.forEach((recorder) => expect(recorder.stop).toHaveBeenCalledOnce());
+    await waitFor(() => Object.values(saves).forEach((save) => {
+      expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: chunk.size }), key);
+    }));
+
+    await act(async () => {
+      startScreenCapture();
+      result.current.requestRecordingCapture();
+    });
+    expect(result.current.isMediaCapturing).toBe(false);
+    expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledOnce();
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
   });
 
   test('clears the paused state when capture stops', async () => {

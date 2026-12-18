@@ -1,4 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import {
   beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -178,6 +179,28 @@ describe('useCurrentComponent', () => {
     expect(result.current).toBe('__dynamicLoading');
     await act(async () => { await loadStudyModule(functionPath); });
     expect(result.current).toBe('$berlin-num.components.q1-choir-probability');
+  });
+
+  test('reports loading before resolving a new iteration of the same dynamic component', () => {
+    mockParams = { studyId: 'test-study', index: '0', funcIndex: '0' };
+    mockFlatSequence = ['myFunc', 'end'];
+    vi.mocked(findFuncBlock).mockReturnValue({
+      id: 'myFunc', order: 'dynamic', functionPath: 'demo-dynamic/assets/dynamic.tsx',
+    });
+    vi.mocked(getComponent).mockReturnValue(null);
+    const onComponent = vi.fn();
+    const { result, rerender } = renderHook(() => {
+      const component = useCurrentComponent();
+      useLayoutEffect(() => { onComponent(component); }, [component]);
+      return component;
+    });
+    expect(result.current).toBe('HSLColorCodes');
+    onComponent.mockClear();
+
+    mockParams = { ...mockParams, funcIndex: '1' };
+    rerender();
+
+    expect(onComponent.mock.calls).toEqual([['__dynamicLoading'], ['HSLColorCodes']]);
   });
 
   test('returns "end" when flatSequence[currentStep] is "end"', async () => {
