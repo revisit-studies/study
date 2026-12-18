@@ -1467,7 +1467,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     try {
       const directoryRef = ref(this.storage, directoryPath);
       const directorySnapshot = await listAll(directoryRef);
-      return directorySnapshot.items.length > 0;
+      return directorySnapshot.items.length > 0 || directorySnapshot.prefixes.length > 0;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       if (error.code === 'storage/object-not-found') {
@@ -1491,15 +1491,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _deleteDirectory(directoryPath: string) {
-    try {
-      const directoryRef = ref(this.storage, directoryPath);
-      const directorySnapshot = await listAll(directoryRef);
+    const directoryRef = ref(this.storage, directoryPath);
+    const directorySnapshot = await listAll(directoryRef);
 
-      const deletePromises = directorySnapshot.items.map((fileRef) => deleteObject(fileRef));
-      await Promise.all(deletePromises);
-    } catch (error) {
-      console.error('Error deleting files in directory:', error);
-    }
+    const deletions = await Promise.allSettled(directorySnapshot.items.map((fileRef) => deleteObject(fileRef)));
+    const failure = deletions.find((deletion) => deletion.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 
   protected async _copyRealtimeData(sourceCollectionName: string, targetCollectionName: string) {

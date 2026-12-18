@@ -480,6 +480,8 @@ export type SnapshotDocContent = Record<string, {
   participantCounts?: SnapshotParticipantCounts;
 }>;
 
+const SNAPSHOT_DIRECTORY_SUFFIXES = ['/configs', '/participants', '/audio', '/screenRecording', '/webcamRecording', '/provenance', ''];
+
 export type FinalizeParticipantResult = {
   status: 'complete' | 'retry' | 'error';
   message?: string;
@@ -3278,7 +3280,7 @@ export abstract class StorageEngine {
     deleteData: boolean,
   ): Promise<ActionResponse> {
     try {
-      return await this.captureSnapshot(studyId, deleteData);
+      return await this.captureSnapshot(studyId, deleteData ? 'archive' : 'create');
     } catch (error) {
       console.error('Error creating snapshot', error);
       return {
@@ -3293,12 +3295,15 @@ export abstract class StorageEngine {
 
   private async captureSnapshot(
     studyId: string,
-    deleteData: boolean,
+    action: 'create' | 'archive' | 'restore',
   ): Promise<ActionResponse> {
     const sourceName = `${this.collectionPrefix}${studyId}`;
+    const isFirebase = this.getEngine() === 'firebase';
+    // A failed Firebase restore can leave storage objects without sequence assignments.
     const hasLiveData = this.getEngine() === 'localStorage'
       ? await this._directoryExists(`${sourceName}/participants`)
-      : (await this.getAllSequenceAssignments(studyId)).length > 0;
+      : (await this.getAllSequenceAssignments(studyId)).length > 0
+        || (isFirebase && action !== 'create' && await this._directoryExists(sourceName));
 
     if (!hasLiveData) {
       console.warn(`Source directory ${sourceName} does not exist.`);
@@ -3313,35 +3318,30 @@ export abstract class StorageEngine {
       };
     }
 
-    const today = new Date();
-    const year = today.getUTCFullYear();
-    const month = (today.getUTCMonth() + 1).toString().padStart(2, '0');
-    const date = today.getUTCDate().toString().padStart(2, '0');
-    const hours = today.getUTCHours().toString().padStart(2, '0');
-    const minutes = today.getUTCMinutes().toString().padStart(2, '0');
-    const seconds = today.getUTCSeconds().toString().padStart(2, '0');
-
-    const formattedDate = `${year}-${month}-${date}T${hours}:${minutes}:${seconds}`;
-
-    const targetName = `${this.collectionPrefix}${studyId}-snapshot-${formattedDate}`;
+    const snapshotNameAt = (time: number) => `${sourceName}-snapshot-${new Date(time).toISOString().slice(0, 19)}`;
+    let snapshotTime = Date.now();
+    let targetName = snapshotNameAt(snapshotTime);
+    if (isFirebase) {
+      // Preserve both published snapshots and incomplete copies from an earlier attempt.
+      const snapshots = await this.getSnapshots(studyId);
+      // eslint-disable-next-line no-await-in-loop
+      while (Object.hasOwn(snapshots, targetName) || await this._directoryExists(targetName)) {
+        snapshotTime += 1000;
+        targetName = snapshotNameAt(snapshotTime);
+      }
+    }
     const participantCounts = calculateSnapshotParticipantCounts(await this.getAllParticipantsData(studyId));
 
     if (this.getEngine() === 'localStorage') {
       await this._copyDirectory(`${sourceName}/`, `${targetName}/`);
     } else {
-      await this._copyDirectory(`${sourceName}/configs`, `${targetName}/configs`);
-      await this._copyDirectory(`${sourceName}/participants`, `${targetName}/participants`);
-      await this._copyDirectory(`${sourceName}/audio`, `${targetName}/audio`);
-      await this._copyDirectory(`${sourceName}/screenRecording`, `${targetName}/screenRecording`);
-      await this._copyDirectory(`${sourceName}/webcamRecording`, `${targetName}/webcamRecording`);
-      await this._copyDirectory(`${sourceName}/provenance`, `${targetName}/provenance`);
-      await this._copyDirectory(sourceName, targetName);
+      await this.copySnapshotDirectories(sourceName, targetName);
       await this._copyRealtimeData(sourceName, targetName);
     }
     await this._addDirectoryNameToSnapshots(targetName, studyId, participantCounts);
 
     const createSnapshotSuccessNotifications: RevisitNotification[] = [];
-    if (deleteData) {
+    if (action === 'archive') {
       const removeSnapshotResponse = await this.removeSnapshotOrLive(sourceName, studyId);
       if (removeSnapshotResponse.status === 'FAILED') {
         createSnapshotSuccessNotifications.push({
@@ -3368,6 +3368,13 @@ export abstract class StorageEngine {
     };
   }
 
+  private async copySnapshotDirectories(source: string, target: string) {
+    for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
+      // eslint-disable-next-line no-await-in-loop
+      await this._copyDirectory(`${source}${suffix}`, `${target}${suffix}`);
+    }
+  }
+
   // Removes a snapshot or live data from the storage engine. This will delete the directory and all its contents, including the configs and participants directories.
   async removeSnapshotOrLive(
     targetName: string,
@@ -3378,13 +3385,10 @@ export abstract class StorageEngine {
       if (this.getEngine() === 'localStorage') {
         await this._deleteDirectory(`${deletionTarget}/`);
       } else {
-        await this._deleteDirectory(`${deletionTarget}/configs`);
-        await this._deleteDirectory(`${deletionTarget}/participants`);
-        await this._deleteDirectory(`${deletionTarget}/audio`);
-        await this._deleteDirectory(`${deletionTarget}/screenRecording`);
-        await this._deleteDirectory(`${deletionTarget}/webcamRecording`);
-        await this._deleteDirectory(`${deletionTarget}/provenance`);
-        await this._deleteDirectory(deletionTarget);
+        for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
+          // eslint-disable-next-line no-await-in-loop
+          await this._deleteDirectory(`${deletionTarget}${suffix}`);
+        }
         await this._deleteRealtimeData(deletionTarget);
       }
 
@@ -3400,7 +3404,8 @@ export abstract class StorageEngine {
           },
         ],
       };
-    } catch {
+    } catch (error) {
+      console.error('Error deleting live data or snapshot', error);
       return {
         status: 'FAILED',
         error: {
@@ -3418,10 +3423,9 @@ export abstract class StorageEngine {
     snapshotName: string,
   ): Promise<ActionResponse> {
     const originalName = `${this.collectionPrefix}${studyId}`;
-    // Snapshot current collection
     const successNotifications: RevisitNotification[] = [];
     try {
-      const createSnapshotResponse = await this.captureSnapshot(studyId, true);
+      const createSnapshotResponse = await this.captureSnapshot(studyId, 'restore');
       if (createSnapshotResponse.status === 'FAILED') {
         console.warn('No live data to capture.');
         successNotifications.push({
@@ -3430,6 +3434,16 @@ export abstract class StorageEngine {
           color: 'yellow',
         });
       } else {
+        const clearResponse = await this.removeSnapshotOrLive(originalName, studyId);
+        if (clearResponse.status === 'FAILED') {
+          return {
+            status: 'FAILED',
+            error: {
+              title: 'Failed to restore snapshot.',
+              message: 'A backup was created, but the existing live data could not be fully cleared.',
+            },
+          };
+        }
         successNotifications.push({
           title: 'Success!',
           message: 'Successfully created snapshot of live data.',
@@ -3437,31 +3451,7 @@ export abstract class StorageEngine {
         });
       }
 
-      await this._copyDirectory(
-        `${snapshotName}/configs`,
-        `${originalName}/configs`,
-      );
-      await this._copyDirectory(
-        `${snapshotName}/participants`,
-        `${originalName}/participants`,
-      );
-      await this._copyDirectory(
-        `${snapshotName}/audio`,
-        `${originalName}/audio`,
-      );
-      await this._copyDirectory(
-        `${snapshotName}/screenRecording`,
-        `${originalName}/screenRecording`,
-      );
-      await this._copyDirectory(
-        `${snapshotName}/webcamRecording`,
-        `${originalName}/webcamRecording`,
-      );
-      await this._copyDirectory(
-        `${snapshotName}/provenance`,
-        `${originalName}/provenance`,
-      );
-      await this._copyDirectory(snapshotName, originalName);
+      await this.copySnapshotDirectories(snapshotName, originalName);
       await this._copyRealtimeData(snapshotName, originalName);
       successNotifications.push({
         message: 'Successfully restored snapshot to live data.',
@@ -3473,7 +3463,7 @@ export abstract class StorageEngine {
         notifications: successNotifications,
       };
     } catch (error) {
-      console.error('Error trying to delete a snapshot', error);
+      console.error('Error restoring snapshot', error);
       return {
         status: 'FAILED',
         error: {

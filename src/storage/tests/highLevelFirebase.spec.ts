@@ -6,7 +6,7 @@ import {
   enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
 import {
-  getBlob, getMetadata, uploadBytes, type UploadMetadata,
+  deleteObject, getBlob, getMetadata, uploadBytes, type UploadMetadata,
 } from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
@@ -115,10 +115,13 @@ vi.mock('firebase/storage', () => {
     }),
     listAll: vi.fn((refObj: { path: string }) => {
       const prefix = refObj.path.endsWith('/') ? refObj.path : `${refObj.path}/`;
-      const items = Object.keys(storageObjects)
-        .filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/'))
-        .map((k) => ({ path: k, fullPath: k }));
-      return Promise.resolve({ items, prefixes: [] });
+      const paths = Object.keys(storageObjects).filter((path) => path.startsWith(prefix));
+      const directories = new Set(paths.flatMap((path) => {
+        const slash = path.indexOf('/', prefix.length);
+        return slash === -1 ? [] : [path.slice(0, slash)];
+      }));
+      const items = paths.filter((path) => !path.slice(prefix.length).includes('/')).map(makeRef);
+      return Promise.resolve({ items, prefixes: [...directories].map(makeRef) });
     }),
     updateMetadata: vi.fn(() => Promise.resolve({})),
   };
@@ -3662,6 +3665,81 @@ describe.each([
 
     expect(storageObjects[recording]).toBe('live bytes');
     expect(await storageEngine.getSnapshots(studyId)).toEqual({});
+  });
+
+  test.each([false, true])('a different restore clears partial media after a failed restore (cleanup fails first: %s)', async (failCleanup) => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const answersPath = '/participants/p1_participantData';
+    const recordingPath = '/screenRecording/p1_intro';
+    const unreadablePath = '/screenRecording/p2_intro';
+    const writeAnswer = (label: string) => {
+      storageObjects[`${live}${answersPath}`] = JSON.stringify({
+        ...participant,
+        answers: { intro: makeStoredAnswer({ assetIdentifier: 'intro', answer: { response: label } }) },
+      });
+    };
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      writeAnswer('new answers');
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+      const [second] = Object.keys(await storageEngine.getSnapshots(studyId));
+
+      vi.setSystemTime(new Date('2026-01-01T00:00:01Z'));
+      writeAnswer('old answers');
+      storageObjects[`${live}${recordingPath}`] = 'old video';
+      storageMetadata[`${live}${recordingPath}`] = { customMetadata: { conversionStatus: 'converted' } };
+      storageObjects[`${live}${unreadablePath}`] = 'another video';
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+      const first = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => snapshot !== second)!;
+
+      vi.setSystemTime(new Date('2026-01-01T00:00:02Z'));
+      writeAnswer('original live answers');
+      storageObjects[`${live}${recordingPath}`] = 'original live video';
+      const readMetadata = vi.mocked(getMetadata).getMockImplementation()!;
+      await vi.mocked(getMetadata).withImplementation((reference) => (
+        reference.fullPath === `${first}${unreadablePath}` ? Promise.reject(new Error('read failed')) : readMetadata(reference)
+      ), async () => {
+        expect((await storageEngine.restoreSnapshot(studyId, first)).status).toBe('FAILED');
+      });
+      expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual([]);
+      expect(storageObjects[`${live}${recordingPath}`]).toBe('old video');
+      const originalBackup = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => (
+        storageObjects[`${snapshot}${recordingPath}`] === 'original live video'
+      ))!;
+      expect(originalBackup).toBeDefined();
+
+      const retryEngine = new TestEngine(true);
+      await retryEngine.connect();
+      await retryEngine.initializeStudyDb(studyId);
+      if (failCleanup) {
+        const remove = vi.mocked(deleteObject).getMockImplementation()!;
+        await vi.mocked(deleteObject).withImplementation((reference) => (
+          reference.fullPath === `${live}${recordingPath}` ? Promise.reject(new Error('delete denied')) : remove(reference)
+        ), async () => {
+          expect(await retryEngine.restoreSnapshot(studyId, second)).toMatchObject({
+            status: 'FAILED',
+            error: { message: 'A backup was created, but the existing live data could not be fully cleared.' },
+          });
+        });
+        expect(await retryEngine.getAllSequenceAssignments(studyId)).toEqual([]);
+        expect(storageObjects[`${live}${recordingPath}`]).toBe('old video');
+        const recoveryBackup = Object.keys(await retryEngine.getSnapshots(studyId)).find((snapshot) => (
+          snapshot !== first && storageObjects[`${snapshot}${recordingPath}`] === 'old video'
+        ));
+        expect(recoveryBackup).toBeDefined();
+      }
+
+      expect((await retryEngine.restoreSnapshot(studyId, second)).status).toBe('SUCCESS');
+      expect((await retryEngine.getAllParticipantsData(studyId))[0]?.answers.intro.answer).toEqual({ response: 'new answers' });
+      expect(await retryEngine.getScreenRecordingUrl('intro', 'p1')).toBeNull();
+      expect(storageObjects[`${originalBackup}${recordingPath}`]).toBe('original live video');
+      expect(storageObjects[`${first}${recordingPath}`]).toBe('old video');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // ── initializeStudyDb ───────────────────────────────────────────────────────
