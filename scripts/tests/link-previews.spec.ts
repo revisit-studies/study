@@ -4,15 +4,18 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build as viteBuild } from 'vite';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { SITE_PREVIEW, writeLinkPreviews } from '../link-previews.mjs';
 
 const SITE_URL = 'https://example.org/study/';
+const VITE_CONFIG = fileURLToPath(new URL('../../vite.config.ts', import.meta.url));
 let outDir: string;
 
-const write = (file: string, content: string) => {
+const write = (file: string, content: string | Buffer) => {
   mkdirSync(path.dirname(path.join(outDir, file)), { recursive: true });
   writeFileSync(path.join(outDir, file), content);
 };
@@ -60,23 +63,6 @@ describe('writeLinkPreviews', () => {
     expect(meta(html, 'og:description')).toBeUndefined();
     expect(html.match(/og:title/g)).toHaveLength(1);
     expect(meta(read('yaml-study/index.html'), 'og:title')).toBe('From YAML');
-  });
-
-  it('preserves copied HTML stimuli while generating previews at available paths', () => {
-    const rootStimulus = '<!doctype html>\r\n<title>Root stimulus</title>\r\n';
-    const assetStimulus = '<!doctype html>\n<title>Nested stimulus</title>\n';
-    write('root-stimulus/index.html', rootStimulus);
-    write('nested-stimulus/assets/index.html', assetStimulus);
-
-    build({
-      'root-stimulus': ['root-stimulus/config.json', JSON.stringify({ studyMetadata: { title: 'Root study' } })],
-      'nested-stimulus': ['nested-stimulus/config.json', JSON.stringify({ studyMetadata: { title: 'Nested study' } })],
-    });
-
-    expect(meta(read('index.html'), 'og:title')).toBe(SITE_PREVIEW.title);
-    expect(meta(read('nested-stimulus/index.html'), 'og:title')).toBe('Nested study');
-    expect(read('nested-stimulus/assets/index.html')).toBe(assetStimulus);
-    expect(read('root-stimulus/index.html')).toBe(rootStimulus);
   });
 
   it('uses the site logo when the study logo is an SVG without a raster copy', () => {
@@ -128,5 +114,71 @@ describe('writeLinkPreviews', () => {
     expect(meta(read('broken/index.html'), 'og:title')).toBe(SITE_PREVIEW.title);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('broken'));
     warn.mockRestore();
+  });
+});
+
+describe('Vite link previews', () => {
+  const buildProject = (copyPublicDir = true) => viteBuild({
+    configFile: VITE_CONFIG,
+    root: outDir,
+    publicDir: 'study-files',
+    logLevel: 'silent',
+    build: { emptyOutDir: false, copyPublicDir },
+  });
+  const globalConfig = JSON.stringify({
+    configsList: ['stimulus', 'ordinary'],
+    configs: {
+      stimulus: { path: 'stimulus/config.json' },
+      ordinary: { path: 'ordinary/config.json' },
+    },
+  });
+  const studyConfig = (title: string) => JSON.stringify({ studyMetadata: { title } });
+  const rootStimulus = Buffer.from('<!doctype html>\r\n<title>Root stimulus</title>\r\n');
+  const entryScript = (html: string) => html.match(/<script[^>]+src="([^"]+)"/)?.[1];
+
+  beforeEach(() => {
+    write('index.html', '<html><head><title>ReVISit</title></head><body><script type="module" src="/entry.js"></script></body></html>');
+    write('entry.js', 'document.body.dataset.build = "first";');
+    write('study-files/stimulus/index.html', rootStimulus);
+  });
+
+  it('refreshes generated previews on a reused output while preserving copied stimuli', async () => {
+    const assetStimulus = Buffer.from('<!doctype html>\n<title>Nested stimulus</title>\n');
+    write('study-files/global.json', globalConfig);
+    write('study-files/stimulus/config.json', studyConfig('Stimulus study'));
+    write('study-files/ordinary/config.json', studyConfig('Before'));
+    write('study-files/ordinary/assets/index.html', assetStimulus);
+
+    await buildProject();
+
+    const firstPreview = read('dist/ordinary/index.html');
+    expect(meta(firstPreview, 'og:title')).toBe('Before');
+    const firstScript = entryScript(firstPreview);
+    expect(firstScript).toBeTruthy();
+    expect(readFileSync(path.join(outDir, 'dist/stimulus/index.html'))).toEqual(rootStimulus);
+
+    write('entry.js', 'document.body.dataset.build = "second";');
+    write('study-files/ordinary/config.json', studyConfig('After'));
+    await buildProject();
+
+    const rootPage = read('dist/index.html');
+    const secondPreview = read('dist/ordinary/index.html');
+    expect(meta(rootPage, 'og:title')).toBe(SITE_PREVIEW.title);
+    expect(meta(secondPreview, 'og:title')).toBe('After');
+    expect(entryScript(secondPreview)).toBe(entryScript(rootPage));
+    expect(entryScript(secondPreview)).not.toBe(firstScript);
+    expect(readFileSync(path.join(outDir, 'dist/stimulus/index.html'))).toEqual(rootStimulus);
+    expect(readFileSync(path.join(outDir, 'dist/ordinary/assets/index.html'))).toEqual(assetStimulus);
+  });
+
+  it('generates a preview when the configured public directory is not copied', async () => {
+    write('dist/global.json', globalConfig);
+    write('dist/stimulus/config.json', studyConfig('Stimulus study'));
+    write('dist/ordinary/config.json', studyConfig('Ordinary study'));
+
+    await buildProject(false);
+
+    expect(meta(read('dist/stimulus/index.html'), 'og:title')).toBe('Stimulus study');
+    expect(readFileSync(path.join(outDir, 'study-files/stimulus/index.html'))).toEqual(rootStimulus);
   });
 });

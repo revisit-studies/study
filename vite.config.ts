@@ -63,6 +63,7 @@ export default defineConfig(({ command, mode }) => {
   const base = command === 'build' ? (env.VITE_BASE_PATH || '/') : '/';
 
   let outDir = '';
+  let publicDir = '';
 
   return {
     base,
@@ -87,9 +88,13 @@ export default defineConfig(({ command, mode }) => {
         apply: 'build',
         configResolved(config) {
           outDir = resolvePath(config.root, config.build.outDir);
+          publicDir = config.build.copyPublicDir ? config.publicDir : '';
         },
         closeBundle() {
-          writeLinkPreviews(outDir, `${process.env.REVISIT_SITE_ORIGIN ?? ''}${base}`, { noindex: process.env.REVISIT_NOINDEX === 'true' });
+          writeLinkPreviews(outDir, `${process.env.REVISIT_SITE_ORIGIN ?? ''}${base}`, {
+            noindex: process.env.REVISIT_NOINDEX === 'true',
+            publicDir,
+          });
         },
       },
       {
