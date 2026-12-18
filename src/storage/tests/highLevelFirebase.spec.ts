@@ -15,7 +15,7 @@ import { gzipText, hash } from '../engines/utils/storageEngineHelpers';
 import { type Sequence } from '../../store/types';
 import { FirebaseStorageEngine } from '../engines/FirebaseStorageEngine';
 import {
-  type StorageEngine, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
+  type StorageEngine, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
 } from '../engines/types';
 import { filterSequenceByCondition } from '../../utils/handleConditionLogic';
 
@@ -990,6 +990,199 @@ describe.each([
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test.each([
+    // @ts-expect-error A field outside the allocation goes through the plain write path.
+    ['a field update', getParticipantLockKey('paused'), () => storageEngine._updateSequenceAssignmentFields('paused', { total: 99 })],
+    // @ts-expect-error A rejection updates the allocation in a transaction.
+    ['an allocation update', getParticipantLockKey('paused'), () => storageEngine._updateSequenceAssignmentFields('paused', { rejected: true })],
+    // @ts-expect-error Orphan cleanup rejects under the admission lock alone.
+    ['an orphan rejection', ADMISSION_POLICY_LOCK_KEY, () => storageEngine._rejectParticipantRealtime('paused')],
+  ])('a holder whose lock was taken over cannot make %s', async (_kind, lockKey, write) => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'paused');
+    await storageEngine.settleLockReleases();
+    const lockPath = `dev-${studyId}/locks/keys/${await hash(lockKey)}`;
+    const before = await storageEngine.getSequenceAssignment(studyId, 'paused');
+    // @ts-expect-error Exercise the distributed lock lease.
+    const locked = storageEngine._runWithLock(lockKey, async () => {
+      // The tab paused past its lease, and another browser took the lock over.
+      firestoreData[lockPath] = { token: 'other', acquiredAt: Date.now(), expiresAt: Number.MAX_SAFE_INTEGER };
+      // Write as the operation would after resuming.
+      await write();
+    });
+    await expect(locked).rejects.toThrow('Study update lock was lost');
+    expect(await storageEngine.getSequenceAssignment(studyId, 'paused')).toEqual(before);
+    expect(firestoreData[lockPath]?.token).toBe('other');
+  });
+
+  test('a failed initialization releases its slot although this browser lost an unrelated admission lock', async () => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.settleLockReleases();
+    const admissionLockPath = `dev-${studyId}/locks/keys/${await hash(ADMISSION_POLICY_LOCK_KEY)}`;
+    let admissionLost!: () => void;
+    let finishAdmission!: () => void;
+    const lost = new Promise<void>((resolve) => { admissionLost = resolve; });
+    // @ts-expect-error Exercise the distributed lock lease.
+    const admission = storageEngine._runWithLock(ADMISSION_POLICY_LOCK_KEY, async () => {
+      // Another browser took the admission lock over from an operation in this tab.
+      firestoreData[admissionLockPath] = { token: 'other', acquiredAt: Date.now(), expiresAt: Number.MAX_SAFE_INTEGER };
+      admissionLost();
+      await new Promise<void>((resolve) => { finishAdmission = resolve; });
+    });
+    await lost;
+    // @ts-expect-error Fail only the participant record upload.
+    const upload = storageEngine._pushToStorage.bind(storageEngine);
+    vi.spyOn(storageEngine as unknown as { _pushToStorage: typeof storageEngine['_pushToStorage'] }, '_pushToStorage').mockImplementation(async (path, type, data) => {
+      if (path === 'participants/rolled-back') throw new Error('upload failed');
+      return upload(path, type, data);
+    });
+    try {
+      await expect(storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'rolled-back')).rejects.toThrow('upload failed');
+    } finally {
+      finishAdmission();
+      await admission.catch(() => {});
+    }
+    expect((await storageEngine.getSequenceAssignment(studyId, 'rolled-back'))?.rejected).toBe(true);
+  });
+
+  test('a second operation in the same browser waits for a stalled holder instead of taking over its lease', async () => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'stalled');
+    await storageEngine.settleLockReleases();
+    const lockKey = getParticipantLockKey('stalled');
+    const lockPath = `dev-${studyId}/locks/keys/${await hash(lockKey)}`;
+    let stalled!: () => void;
+    let resume!: () => void;
+    const holding = new Promise<void>((resolve) => { stalled = resolve; });
+    const resumed = new Promise<void>((resolve) => { resume = resolve; });
+    // @ts-expect-error Exercise the distributed lock lease.
+    const first = storageEngine._runWithLock(lockKey, async () => {
+      stalled();
+      await resumed;
+    });
+    await holding;
+    // The first operation's lease looks expired, as it would after its renewals failed.
+    firestoreData[lockPath] = { ...firestoreData[lockPath] as object, acquiredAt: Date.now() - 61_000 };
+    let secondEntered = false;
+    // @ts-expect-error A second operation on the same key would take over an expired lease.
+    const second = storageEngine._runWithLock(lockKey, async () => {
+      secondEntered = true;
+      // Another browser takes the lock over; the second operation's write is still fenced.
+      firestoreData[lockPath] = { token: 'other', acquiredAt: Date.now(), expiresAt: Number.MAX_SAFE_INTEGER };
+      // @ts-expect-error Write as the operation would after the takeover.
+      await storageEngine._updateSequenceAssignmentFields('stalled', { total: 99 });
+    });
+    vi.useFakeTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(secondEntered).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    resume();
+    await first;
+    await expect(second).rejects.toThrow('Study update lock was lost');
+    expect(secondEntered).toBe(true);
+    expect((await storageEngine.getSequenceAssignment(studyId, 'stalled'))?.total).not.toBe(99);
+  });
+
+  test('losing the admission lock does not reject a participant write made outside it', async () => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'outside');
+    await storageEngine.settleLockReleases();
+    const admissionLockPath = `dev-${studyId}/locks/keys/${await hash(ADMISSION_POLICY_LOCK_KEY)}`;
+    // @ts-expect-error Exercise the distributed lock lease.
+    await storageEngine._runWithLock(ADMISSION_POLICY_LOCK_KEY, async () => {
+      // Another browser took the admission lock over from an operation in this tab.
+      firestoreData[admissionLockPath] = { token: 'other', acquiredAt: Date.now(), expiresAt: Number.MAX_SAFE_INTEGER };
+      // @ts-expect-error A participant write that the admission lock does not guard.
+      await storageEngine._updateSequenceAssignmentFields('outside', { total: 99 });
+    });
+    expect((await storageEngine.getSequenceAssignment(studyId, 'outside'))?.total).toBe(99);
+  });
+
+  test('a write is not fenced on a lock this browser released while the fence read was in flight', async () => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'released');
+    await storageEngine.settleLockReleases();
+    const otherLockKey = getInitializeParticipantLockKey('released');
+    const otherLockPath = `dev-${studyId}/locks/keys/${await hash(otherLockKey)}`;
+    let entered!: () => void;
+    let finishOther!: () => void;
+    const otherEntered = new Promise<void>((resolve) => { entered = resolve; });
+    const otherHeld = new Promise<void>((resolve) => { finishOther = resolve; });
+    // @ts-expect-error Hold a lock that guards the write while another operation writes.
+    const other = storageEngine._runWithLock(otherLockKey, async () => {
+      entered();
+      await otherHeld;
+    });
+    await otherEntered;
+    const transactionMock = vi.mocked(runTransaction);
+    const realTransaction = transactionMock.getMockImplementation()!;
+    // The backend serves the fence read only after this browser's release of the
+    // other lock committed, so the read finds the lock document gone.
+    transactionMock.mockImplementationOnce((firestore, update) => realTransaction(firestore, (transaction) => {
+      const read = transaction.get.bind(transaction);
+      transaction.get = (async (reference: Parameters<typeof read>[0]) => {
+        const snapshot = read(reference);
+        if ((reference as unknown as { _path: string })._path !== otherLockPath) return snapshot;
+        await snapshot;
+        finishOther();
+        await other;
+        await storageEngine.settleLockReleases();
+        expect(firestoreData[otherLockPath]).toBeUndefined();
+        return getDoc(reference);
+      }) as typeof transaction.get;
+      return update(transaction);
+    }));
+
+    // @ts-expect-error Write while the other operation holds the lock.
+    await storageEngine._updateSequenceAssignmentFields('released', { claimed: true });
+    expect((await storageEngine.getSequenceAssignment(studyId, 'released'))?.claimed).toBe(true);
+  });
+
+  test('a write reads only the held locks that guard its data', async () => {
+    await storageEngine.saveConfig(configSimple);
+    await storageEngine.setSequenceArray(generateSequenceArray(configSimple));
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'scoped');
+    await storageEngine.settleLockReleases();
+    const lockPaths = {
+      unrelated: `dev-${studyId}/locks/keys/${await hash('prepare-sequences-config')}`,
+      participant: `dev-${studyId}/locks/keys/${await hash(getParticipantLockKey('scoped'))}`,
+    };
+    const lockReads: string[] = [];
+    const transactionMock = vi.mocked(runTransaction);
+    const realTransaction = transactionMock.getMockImplementation()!;
+    transactionMock.mockImplementation((firestore, update) => realTransaction(firestore, (transaction) => {
+      const read = transaction.get.bind(transaction);
+      transaction.get = ((reference: Parameters<typeof read>[0]) => {
+        lockReads.push((reference as unknown as { _path: string })._path);
+        return read(reference);
+      }) as typeof transaction.get;
+      return update(transaction);
+    }));
+    try {
+      // @ts-expect-error Hold a lock that guards only the stored sequences.
+      await storageEngine._runWithLock('prepare-sequences-config', () => (
+        // @ts-expect-error Hold the participant's lock inside it.
+        storageEngine._runWithLock(getParticipantLockKey('scoped'), async () => {
+          lockReads.length = 0;
+          // @ts-expect-error Write the participant's assignment under both locks.
+          await storageEngine._updateSequenceAssignmentFields('scoped', { claimed: true });
+        })));
+    } finally {
+      transactionMock.mockImplementation(realTransaction);
+    }
+    expect(lockReads).toContain(lockPaths.participant);
+    expect(lockReads).not.toContain(lockPaths.unrelated);
+    expect((await storageEngine.getSequenceAssignment(studyId, 'scoped'))?.claimed).toBe(true);
   });
 
   test('backend clock reads from different browsers write different documents', async () => {
@@ -2596,6 +2789,7 @@ describe.each([
     transactionMock.mockClear();
 
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'post-seed');
+    await storageEngine.settleLockReleases();
 
     expect(scanSpy).not.toHaveBeenCalled();
     expect(countMock).not.toHaveBeenCalled();

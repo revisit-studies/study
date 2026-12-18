@@ -219,11 +219,16 @@ export function consumesCapacity(assignment: SequenceAssignment) {
 
 // Admission and stage policy changes share one lock so a participant cannot be
 // committed against a stage configuration that changed mid-assignment.
-const ADMISSION_POLICY_LOCK_KEY = 'participant-assignment';
+export const ADMISSION_POLICY_LOCK_KEY = 'participant-assignment';
 
 // Participant IDs must not collide with shared policy or settings lock keys.
 export function getParticipantLockKey(participantId: string) {
   return `participant:${participantId}`;
+}
+
+// Serializes starts of the same participant on engines with atomic reservation.
+export function getInitializeParticipantLockKey(participantId: string) {
+  return `initialize-participant-${participantId}`;
 }
 
 export function getStageParticipantCounts(sequenceAssignments: SequenceAssignment[]) {
@@ -2056,7 +2061,7 @@ export abstract class StorageEngine {
     // Serialize starts for the same participant without blocking other participants
     // on a slow upload. Admission itself remains transactional.
     const admit = () => (this.hasAtomicSequenceReservation
-      ? this._runWithLock(`initialize-participant-${this.currentParticipantId}`, initializeParticipant)
+      ? this._runWithLock(getInitializeParticipantLockKey(this.currentParticipantId!), initializeParticipant)
       : this._runWithLock(ADMISSION_POLICY_LOCK_KEY, initializeParticipant));
     // Engines without atomic reservation admit under the study-wide lock, so
     // wait for a sequence array still loading before taking it, rather than

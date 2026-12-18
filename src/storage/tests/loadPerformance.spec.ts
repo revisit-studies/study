@@ -67,11 +67,13 @@ const USER_AGENTS: Record<Transport, string> = {
 // Set to the measured values, so any added cost fails. A measurement ends when
 // the participant can continue, so lock releases that finish in the background
 // afterward are not counted; 'finishing the study leaves no lock...' checks that
-// they still complete.
+// they still complete. Writes made under a lock also read the lock document to
+// confirm it is still held; those reads run alongside the transaction's own
+// reads, so they add requests but no time.
 const BUDGETS: Record<string, Record<Transport, Budget>> = {
   'new participant': {
-    longPolling: { ms: 1806, requests: 33, downloadedKb: 30 },
-    streaming: { ms: 1406, requests: 32, downloadedKb: 30 },
+    longPolling: { ms: 1806, requests: 35, downloadedKb: 30 },
+    streaming: { ms: 1406, requests: 34, downloadedKb: 30 },
   },
   'returning participant in the same browser': {
     longPolling: { ms: 603, requests: 6, downloadedKb: 29 },
@@ -82,14 +84,14 @@ const BUDGETS: Record<string, Record<Transport, Budget>> = {
     streaming: { ms: 504, requests: 8, downloadedKb: 29 },
   },
   'first participant after the config changes': {
-    longPolling: { ms: 3719, requests: 58, downloadedKb: 7 },
-    streaming: { ms: 2819, requests: 57, downloadedKb: 7 },
+    longPolling: { ms: 3719, requests: 61, downloadedKb: 7 },
+    streaming: { ms: 2819, requests: 60, downloadedKb: 7 },
   },
   // Contended transactions back off with seeded jitter, as the SDK does, so
   // this budget depends on which retries collide and moves more than the others.
   'ten participants arriving at once': {
-    longPolling: { ms: 4621, requests: 414, downloadedKb: 313 },
-    streaming: { ms: 4221, requests: 413, downloadedKb: 313 },
+    longPolling: { ms: 4621, requests: 448, downloadedKb: 317 },
+    streaming: { ms: 4221, requests: 447, downloadedKb: 317 },
   },
 };
 
@@ -332,6 +334,18 @@ describe.each(['longPolling', 'streaming'] as const)('study load budgets (%s)', 
     expect(other.elapsedMs).toBe(alone.elapsedMs);
     expect(same.elapsedMs).toBeGreaterThan(alone.elapsedMs);
     expect(transactionStats.retries).toBe(0);
+  });
+
+  test('a write right after taking a lock waits for its expiry write instead of conflicting with it', async () => {
+    const engine = await connectedEngine('designer');
+    await engine.initializeStudyDb(studyId);
+    await runOnSimulatedNetwork(() => engine.getModes(studyId));
+    await drainBackgroundWork();
+    const run = await runOnSimulatedNetwork(() => engine.setMode(studyId, 'developmentModeEnabled', false));
+    // Acquire, expiry write, then the fenced write, each a read and a commit.
+    // A conflict with the expiry write would add a retry and about a second of backoff.
+    expect(transactionStats.retries).toBe(0);
+    expect(run.elapsedMs).toBeLessThan(7 * ROUND_TRIP_MS);
   });
 
   test('finishing the study leaves no lock for a redirect to strand', async () => {
