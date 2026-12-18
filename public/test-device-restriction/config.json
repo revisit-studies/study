@@ -18,8 +18,7 @@
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
-    "withSidebar": true,
-    "windowEventDebounceTime": 200
+    "withSidebar": false
   },
   "studyRules": {
     "display": {
@@ -61,41 +60,12 @@
       "type": "markdown",
       "path": "test-device-restriction/assets/introduction.md",
       "response": []
-    },
-    "barChart": {
-      "type": "website",
-      "nextButtonLocation": "sidebar",
-      "meta": {
-        "difficulty": "hard"
-      },
-      "description": "Question that asks users to count the number of bars that have a value greater than 1.",
-      "instruction": "How many bars have a value greater than 1?",
-      "path": "test-device-restriction/assets/bar-chart.html",
-      "response": [
-        {
-          "id": "html-response",
-          "prompt": "Answer:",
-          "location": "sidebar",
-          "type": "numerical",
-          "placeholder": "0-7",
-          "min": 0,
-          "max": 7
-        }
-      ]
-    },
-    "external_website": {
-      "type": "website",
-      "path": "https://www.revisit.dev",
-      "response": [],
-      "previousButton": true
     }
   },
   "sequence": {
     "order": "fixed",
     "components": [
-      "introduction",
-      "barChart",
-      "external_website"
+      "introduction"
     ]
   }
 }

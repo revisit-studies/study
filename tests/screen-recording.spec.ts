@@ -14,6 +14,22 @@ type CaptureWindow = Window & {
 };
 type FocusFixtureWindow = Window & { focusFixture: { focused: boolean; readFocus: boolean; relayed: boolean[] } };
 
+// The recorded task shows demo-html's bar chart, and the clicked bar is the answer.
+const LARGEST_BAR = { index: 4, value: 1.3 };
+const OTHER_BAR = { index: 3, value: 1.2 };
+
+function chartBars(page: Page) {
+  return page.locator('main iframe').contentFrame().locator('rect.bar');
+}
+
+// Clicks a bar in the chart and waits until reVISit shows the value the chart posted back.
+async function selectBar(page: Page, bar: { index: number; value: number }) {
+  const target = chartBars(page).nth(bar.index - 1);
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(page.getByText(String(bar.value), { exact: true })).toBeVisible();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     navigator.mediaDevices.getDisplayMedia = async () => {
@@ -74,7 +90,7 @@ async function openRecordingTrial(page: Page, configure: (config: StudyConfig) =
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   await advanceStudyStep(page, undefined, share);
   await share.click();
-  await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+  await expect(chartBars(page).first()).toBeVisible();
 }
 
 for (const surface of ['monitor', 'browser'] as const) {
@@ -93,9 +109,8 @@ for (const surface of ['monitor', 'browser'] as const) {
     await page.evaluate((displaySurface) => sessionStorage.setItem('test-display-surface', displaySurface), surface);
     await share.click();
     const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    const answer = page.getByRole('textbox', { name: 'Answer:' });
-    await advanceStudyStep(page, () => continueButton.click(), answer);
-    await answer.fill('4');
+    await advanceStudyStep(page, () => continueButton.click(), chartBars(page).first());
+    await selectBar(page, LARGEST_BAR);
     const next = page.getByRole('button', { name: 'Next', exact: true });
     await expect(next).toBeEnabled();
 
@@ -163,7 +178,16 @@ for (const mode of ['same-origin', 'bridged', 'sampled'] as const) {
     await page.route(`**/${studyId}/config.json`, async (route) => {
       const config: StudyConfig = await (await route.fetch()).json();
       config.uiConfig.requireEntireScreen = false;
-      config.components.recorded_task = { ...config.components.recorded_task, type: 'website', path };
+      // The fixture page replaces the chart, so the task takes a typed answer instead of a clicked bar.
+      config.components.recorded_task = {
+        ...config.components.recorded_task,
+        type: 'website',
+        path,
+        response: [{
+          id: 'answer', prompt: 'Answer:', location: 'sidebar', type: 'numerical',
+        }],
+        correctAnswer: undefined,
+      };
       await route.fulfill({ json: config });
     });
     await disableDevelopmentMode(page, studyId);
@@ -255,7 +279,7 @@ test('keeps Resume available when the next recorded trial hides the title bar', 
   await panel.getByRole('button', { name: 'Pause all recordings' }).click();
   await expect.poll(trackEnabled).toBe(false);
   await panel.getByRole('button', { name: 'Hide recording controls' }).click();
-  await page.getByRole('textbox', { name: 'Answer:' }).fill('4');
+  await selectBar(page, LARGEST_BAR);
   await advanceStudyStep(page);
   await expect(page.getByRole('banner')).toHaveCount(0);
   await expect.poll(trackEnabled).toBe(false);
@@ -298,8 +322,7 @@ test('keeps recording events from an abandoned trial out of the previous trial',
     config.sequence = { order: 'fixed', components: ['introduction', 'recorded_task', 'second_task'] };
   });
   const previous = page.getByRole('button', { name: 'Previous', exact: true });
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await answer.fill('4');
+  await selectBar(page, LARGEST_BAR);
   await advanceStudyStep(page, undefined, previous);
 
   const panel = await openRecordingControls(page);
@@ -307,13 +330,12 @@ test('keeps recording events from an abandoned trial out of the previous trial',
   await panel.getByRole('button', { name: 'Resume all recordings' }).click();
   await panel.getByRole('button', { name: 'Hide recording controls' }).click();
   await advanceStudyStep(page, () => previous.click());
-  await expect(answer).toBeVisible();
-  await answer.fill('5');
+  await selectBar(page, OTHER_BAR);
   await advanceStudyStep(page, undefined, previous);
 
   const firstTrialId = 'recorded_task_1';
   const readFirstTrial = () => readParticipantRecording(page, studyId, firstTrialId);
-  await expect.poll(async () => (await readFirstTrial())?.answer).toEqual({ answer: 5 });
+  await expect.poll(async () => (await readFirstTrial())?.answer).toEqual({ 'selected-bar': OTHER_BAR.value });
   const participantId = (await readFirstTrial())?.participantId;
   const saved = await readStoredValue<{ answers: Record<string, { windowEvents: [number, string, unknown][] }> }>(
     page,
@@ -338,9 +360,8 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
   await share.click();
   await expect(continueButton).toBeEnabled();
   await advanceStudyStep(page, () => continueButton.click());
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await expect(answer).toBeVisible();
-  await answer.fill('4');
+  const chart = chartBars(page).first();
+  await selectBar(page, LARGEST_BAR);
   await page.evaluate(() => (window as CaptureWindow).stopTestShare?.());
   await expect(page.getByRole('main').getByRole('heading', { name: 'Recording Stopped' })).toBeVisible();
   // The header stays visible beside the stopped task and explains what happened.
@@ -374,14 +395,13 @@ test('rejects a window share, blocks on reload, and preserves an interrupted rec
 
   await page.reload();
   await expect(share).toBeVisible();
-  await expect(answer).toHaveCount(0);
+  await expect(chart).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
   await share.click();
-  await expect(answer).toBeVisible();
-  await answer.fill('5');
+  await selectBar(page, OTHER_BAR);
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
-  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 5 });
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ 'selected-bar': OTHER_BAR.value });
   await expect.poll(readRecordings).toHaveLength(2);
   expect(await readRecordings()).toContainEqual(interruptedRecording);
   const participantId = (await readParticipantRecording(page, studyId, taskId))?.participantId;
@@ -407,8 +427,7 @@ test('pauses and resumes the screen recording from the header without ending cap
   await expect(continueButton).toBeEnabled();
   await advanceStudyStep(page, () => continueButton.click());
 
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await expect(answer).toBeVisible();
+  await expect(chartBars(page).first()).toBeVisible();
   const header = page.getByRole('banner');
   const trackEnabled = () => page.evaluate(() => (window as CaptureWindow).testShareTrack?.enabled);
   // The indicator's name changes with the recording state and whether the panel is open.
@@ -458,10 +477,10 @@ test('pauses and resumes the screen recording from the header without ending cap
   await panel.getByRole('button', { name: 'Hide recording controls' }).click();
   await expect(panel).toHaveCount(0);
 
-  await answer.fill('4');
+  await selectBar(page, LARGEST_BAR);
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
-  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 4 });
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ 'selected-bar': LARGEST_BAR.value });
 
   // The pause and resume are saved with the trial for the replay timeline.
   const participantId = (await readParticipantRecording(page, studyId, taskId))?.participantId;
@@ -493,8 +512,7 @@ test('shows paused, browsed-away and out-of-focus stretches on the replay timeli
   await advanceStudyStep(page, undefined, share);
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
   await share.click();
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Continue', exact: true }).click(), answer);
+  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Continue', exact: true }).click(), chartBars(page).first());
   const replayPath = new URL(page.url()).pathname;
 
   const setVisibility = (state: DocumentVisibilityState) => page.evaluate((visibility) => {
@@ -514,12 +532,12 @@ test('shows paused, browsed-away and out-of-focus stretches on the replay timeli
   await expect(panel.getByRole('button', { name: 'Pause all recordings' })).toBeVisible();
   await setVisibility('visible');
   await setWindowFocus(false);
-  await answer.fill('4');
+  await selectBar(page, LARGEST_BAR);
   await setWindowFocus(true);
 
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
-  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ answer: 4 });
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, taskId))?.answer).toEqual({ 'selected-bar': LARGEST_BAR.value });
   const { participantId } = (await readParticipantRecording(page, studyId, taskId))!;
   await expect.poll(async () => {
     const saved = await readStoredValue<{ answers: Record<string, StoredAnswer> }>(
@@ -609,14 +627,14 @@ test('prompts on the first recorded task when the assigned sequence has no permi
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   await advanceStudyStep(page, undefined, share);
 
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await expect(answer).toHaveCount(0);
+  const chart = chartBars(page).first();
+  await expect(chart).toHaveCount(0);
 
   await page.reload();
   await expect(share).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
   await share.click();
-  await expect(answer).toBeVisible();
+  await expect(chart).toBeVisible();
 });
 
 test('requires confirmation for each unverified share and saves the confirmation with the recording', async ({ page }) => {
@@ -630,7 +648,7 @@ test('requires confirmation for each unverified share and saves the confirmation
   const share = page.getByRole('button', { name: 'Share entire monitor' });
   const confirm = page.getByRole('button', { name: 'I shared my entire monitor' });
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  const chart = chartBars(page).first();
   await advanceStudyStep(page, undefined, share);
   await expect(page.getByText(/cannot verify that you are sharing an entire monitor\. Make sure you choose an entire monitor/i)).toBeVisible();
 
@@ -641,20 +659,19 @@ test('requires confirmation for each unverified share and saves the confirmation
   await expect(continueButton).toBeDisabled();
   await confirm.click();
   await expect(continueButton).toBeEnabled();
-  await advanceStudyStep(page, () => continueButton.click(), answer);
+  await advanceStudyStep(page, () => continueButton.click(), chart);
 
   await page.reload();
   await expect(share).toBeVisible();
   await share.click();
   await expect(confirm).toBeEnabled();
-  await expect(answer).toHaveCount(0);
+  await expect(chart).toHaveCount(0);
   await page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
   await expect(share).toBeVisible();
   await share.click();
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(answer).toBeVisible();
-  await answer.fill('5');
+  await selectBar(page, OTHER_BAR);
   await advanceStudyStep(page);
   await waitForStudyEndMessage(page);
   await expect.poll(async () => {
@@ -686,14 +703,14 @@ test('records intentional edits and resumes past a saved question after reload w
   await advanceStudyStep(page, undefined, share);
   await share.click();
 
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
+  const chart = chartBars(page).first();
   const followUp = page.getByText('Follow-up task', { exact: true });
   const id = 'recorded_task_1';
-  await expect(answer).toBeVisible();
+  await expect(chart).toBeVisible();
   const recordedTaskUrl = page.url();
-  await answer.fill('4');
+  await selectBar(page, LARGEST_BAR);
   await advanceStudyStep(page, undefined, followUp);
-  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ answer: 4 });
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ 'selected-bar': LARGEST_BAR.value });
 
   const participantId = (await readParticipantRecording(page, studyId, id))?.participantId;
   const assetKey = async () => {
@@ -708,11 +725,11 @@ test('records intentional edits and resumes past a saved question after reload w
   await page.reload();
   await expect(followUp).toBeVisible();
   await advanceStudyStep(page, () => page.getByRole('button', { name: 'Previous', exact: true }).click(), share);
-  await expect(answer).toHaveCount(0);
+  await expect(chart).toHaveCount(0);
   await share.click();
-  await answer.fill('5');
+  await selectBar(page, OTHER_BAR);
   await advanceStudyStep(page, undefined, followUp);
-  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ answer: 5 });
+  await expect.poll(async () => (await readParticipantRecording(page, studyId, id))?.answer).toEqual({ 'selected-bar': OTHER_BAR.value });
   const editedAsset = await assetKey();
   if (!editedAsset) throw new Error('The edited answer is missing its recording');
   expect(editedAsset).not.toBe(firstAsset);
@@ -725,7 +742,7 @@ test('records intentional edits and resumes past a saved question after reload w
   await expect(followUp).toBeVisible();
   await expect(page).toHaveURL(followUpUrl);
   await expect(share).toHaveCount(0);
-  await expect(answer).toHaveCount(0);
+  await expect(chart).toHaveCount(0);
   expect(await assetKey()).toBe(editedAsset);
 });
 
@@ -737,15 +754,21 @@ test('Development Mode can skip sharing through the Study Browser', async ({ pag
   const task = page.getByText('recorded_task', { exact: true });
   await expect(task).toBeVisible();
   await advanceStudyStep(page, () => task.click());
-  await expect(page.getByRole('textbox', { name: 'Answer:' })).toBeVisible();
+  await expect(chartBars(page).first()).toBeVisible();
   await expect(recordingWarning).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share entire monitor' })).toHaveCount(0);
 });
 
 test('requires tab sharing again after reload and keeps the initial permission step', async ({ page }) => {
-  await disableDevelopmentMode(page, 'demo-gamepad');
-  await page.goto('/demo-gamepad');
-  await expect(page.getByRole('main').getByRole('heading', { name: 'Gamepad Input with Provenance' })).toBeVisible();
+  // Allow any surface, so that sharing a tab is accepted.
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    config.uiConfig.requireEntireScreen = false;
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   await advanceStudyStep(page);
 
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
@@ -754,7 +777,7 @@ test('requires tab sharing again after reload and keeps the initial permission s
   await expect(continueButton).toBeEnabled();
   await advanceStudyStep(page, () => continueButton.click());
 
-  const task = page.getByText('Press any button on your controller');
+  const task = chartBars(page).first();
   await expect(task).toBeVisible();
   await page.reload();
   const share = page.getByRole('button', { name: 'Share screen', exact: true });
@@ -775,10 +798,10 @@ test('Development Mode opens a recorded task after reload without prompting to s
   await expect(continueButton).toBeEnabled();
   await advanceStudyStep(page, () => continueButton.click());
 
-  const answer = page.getByRole('textbox', { name: 'Answer:' });
-  await expect(answer).toBeVisible();
+  const chart = chartBars(page).first();
+  await expect(chart).toBeVisible();
   await page.reload();
-  await expect(answer).toBeVisible();
+  await expect(chart).toBeVisible();
   await expect(share).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Recording Stopped' })).toHaveCount(0);
 });

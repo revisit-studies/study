@@ -19,7 +19,7 @@ test.describe('Test device restriction: display, browsers, devices, input', () =
     await page.goto('/test-device-restriction');
 
     await expect(page.getByRole('heading', { name: 'Test device restriction' })).toBeVisible();
-    await expect(page.getByText(/example study.*embed html elements/i)).toBeVisible();
+    await expect(page.getByText(/example study to test device restrictions/i)).toBeVisible();
     await expect(page.getByText('Device Requirement Not Met')).toHaveCount(0);
   });
 

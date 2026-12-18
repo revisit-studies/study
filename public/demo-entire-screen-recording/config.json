@@ -35,17 +35,36 @@
     },
     "recorded_task": {
       "type": "website",
-      "path": "demo-screen-recording/assets/bar-chart.html",
-      "instruction": "How many bars have a value greater than 1?",
+      "path": "demo-html/assets/bar-chart-interaction.html",
+      "instruction": "**Click on the largest bar.**",
+      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "sidebar",
+      "style": {
+        "height": "480px"
+      },
+      "parameters": {
+        "barData": [
+          0.32,
+          0.01,
+          1.2,
+          1.3,
+          0.82,
+          0.4,
+          0.3
+        ]
+      },
       "response": [
         {
-          "id": "answer",
-          "prompt": "Answer:",
+          "id": "selected-bar",
+          "prompt": "Your selected answer:",
           "location": "sidebar",
-          "type": "numerical",
-          "min": 0,
-          "max": 7
+          "type": "reactive"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "selected-bar",
+          "answer": 1.3
         }
       ]
     }
