@@ -3090,15 +3090,16 @@ export abstract class StorageEngine {
     blob: Blob,
     taskName: string,
   ) {
+    const { studyId } = this;
     const assetKey = `${prefix}/${taskName}`;
     const participantKey = `${prefix}/${this.currentParticipantId}`;
     const uploadPromise = (async () => {
       try {
-        await this._pushToStorage(participantKey, taskName, blob);
+        await this._pushToStorage(participantKey, taskName, blob, studyId);
         this.clearAssetUploadError(assetKey);
 
         try {
-          await this._cacheStorageObject(participantKey, taskName);
+          if (this.studyId === studyId) await this._cacheStorageObject(participantKey, taskName);
         } catch (error) {
           console.warn(`Failed to update cache headers for asset ${assetKey}:`, error);
         }
@@ -3158,7 +3159,7 @@ export abstract class StorageEngine {
       await this.saveAsset('audio', blob, taskName);
 
       // New audio makes any cached waveform peaks for this task stale.
-      if (currentParticipantId) {
+      if (currentParticipantId && this.studyId === studyId) {
         try {
           await this._deleteFromStorage(getWaveformPeaksPrefix(taskName, currentParticipantId), WAVEFORM_PEAKS_TYPE);
         } catch (error) {

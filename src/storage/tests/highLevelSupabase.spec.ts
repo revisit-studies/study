@@ -3365,6 +3365,29 @@ describe.each([
     expect(await storageEngine.getAudioUrl('missing', participantId)).toBeNull();
   });
 
+  test.each(['upload', 'download'])('an audio save stays in its original study when the study changes during %s', async (phase) => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const writer = storageEngine.createAudioRecordingWriter();
+    const path = `dev-${studyId}/audio/${participantId}_trial`;
+    const otherPath = `dev-other-study/audio/${participantId}_trial`;
+    revisitRows.push({ studyId: 'dev-other-study', docId: 'connect', data: {} });
+    storageFiles[otherPath] = 'other study recording';
+    const switchStudy = vi.fn(() => { Object.assign(storageEngine, { studyId: 'other-study' }); });
+    const storageAccess = vi.fn<NonNullable<typeof snapshotFault>>((kind, requestedPath) => {
+      if (kind === phase && requestedPath === path && !switchStudy.mock.calls.length) switchStudy();
+      return false;
+    });
+    snapshotFault = storageAccess;
+
+    await writer.save(new Blob(['audio']), 'trial');
+
+    expect(switchStudy).toHaveBeenCalledOnce();
+    expect(storageFiles[path]).toBeDefined();
+    expect(storageFiles[otherPath]).toBe('other study recording');
+    expect(storageAccess).not.toHaveBeenCalledWith('download', otherPath);
+    expect(storageAccess).not.toHaveBeenCalledWith('upload', otherPath);
+  });
+
   // ── _testingReset ────────────────────────────────────────────────────────────
   test('_testingReset clears data for the study', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
