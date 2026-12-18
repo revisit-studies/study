@@ -43,18 +43,34 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `demo-ranking-widget`
 - [ ] `demo-upset`
 - [ ] `demo-choropleth-map`
+- [ ] `demo-answer-feedback`
+- [ ] `demo-dark-mode`
+- [ ] `demo-entire-screen-recording`
+- [ ] `demo-factors-html-stroop`
+- [ ] `demo-factors-markdown`
+- [ ] `demo-factors-markdown-stroop`
+- [ ] `demo-templating`
 
 #### Example Studies
 
 - [ ] `example-VLAT-adaptive`
 - [ ] `example-brush-interactions`
 - [ ] `example-cleveland`
+- [ ] `demo-dsf-study`
+- [ ] `demo-ffl-study`
+- [ ] `incentives-corr`
+
+#### Playground
+
 - [ ] `example-llm-chatbot`
+- [ ] `demo-codemirror`
+- [ ] `demo-gamepad`
 
 #### Tutorials
 
 - [ ] `tutorial`
 - [ ] `tutorial-replication`
+- [ ] `tutorial-start-config`
 
 #### Tests
 
@@ -67,6 +83,15 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `test-randomization`
 - [ ] `test-skip-logic`
 - [ ] `test-step-logic`
+- [ ] `test-factors`
+- [ ] `test-global-store`
+- [ ] `test-global-store-failures`
+- [ ] `test-global-store-operations`
+- [ ] `test-keymapping`
+- [ ] `test-load-performance`
+- [ ] `test-max-study2`
+- [ ] `test-pdf-export`
+- [ ] `test-response-functions`
 
 #### Libraries
 
@@ -92,6 +117,8 @@ Run each study in the release PR preview. Confirm it completes without unexpecte
 - [ ] `library-umux-lite`
 - [ ] `library-virtual-chinrest`
 - [ ] `library-vlat`
+- [ ] `library-drawing`
+- [ ] `library-webcam-recording`
 
 ### Analysis Pages
 
