@@ -18,6 +18,10 @@ import {
 import { useStartupInteractionBlocked } from '../../components/StartupContext';
 import { useStoreSelector } from '../store';
 import type { EntireScreenVerification } from '../types';
+import {
+  audioSegmentIndexKey, audioSegmentKey, type AudioSegment, type AudioSegmentIndex,
+} from '../audioSegments';
+import type { StorageEngine } from '../../storage/engines/types';
 
 const SCREEN_PERMISSION_COMPONENT = '$screen-recording.components.screenRecordingPermission';
 const WEBCAM_PERMISSION_COMPONENT = '$webcam-recording.components.webcamRecordingPermission';
@@ -32,6 +36,15 @@ const WEBCAM_STOPPED = 'Your webcam stopped.';
 const MICROPHONE_STOPPED = 'Your microphone stopped.';
 
 type CaptureMedium = 'screen' | 'webcam' | 'microphone';
+
+type AudioVisit = {
+  key: string;
+  trialName: string;
+  writer: ReturnType<StorageEngine['createAudioRecordingWriter']>;
+  interrupted: boolean;
+  savedSegments: number;
+  segments: Promise<AudioSegment | null>[];
+};
 
 /** Explains a failed audio-only microphone start so the participant knows how to fix it. */
 function getMicrophoneErrorMessage(error: unknown, previous: string | null) {
@@ -74,6 +87,7 @@ function stopRecorder(recorder: MediaRecorder | null) {
  */
 export function useRecording(onTabCapture?: () => void) {
   const studyConfig = useStudyConfig();
+  const usesGlobalStore = studyConfig.globalVariables !== undefined;
 
   const {
     recordScreenFPS, requireEntireScreen,
@@ -113,7 +127,8 @@ export function useRecording(onTabCapture?: () => void) {
   const webcamMediaRecorder = useRef<MediaRecorder | null>(null);
   const captureAttempt = useRef(0);
   const audioCaptureAttempt = useRef(0);
-  const audioRecordingVisit = useRef<{ trialName: string; savedSegments: number } | null>(null);
+  const audioRecordingVisit = useRef<AudioVisit | null>(null);
+  const markAudioTakeEnding = useRef<(() => void) | null>(null);
   const isStartingCapture = useRef(false);
   const isMounted = useRef(true);
 
@@ -159,7 +174,7 @@ export function useRecording(onTabCapture?: () => void) {
   const assetIdentifier = useTrialAssetIdentifier(studyHasScreenRecording);
   const isScreenPermission = isScreenRecordingPermission || currentComponent === SCREEN_PERMISSION_COMPONENT;
   const isPermissionComponent = isScreenPermission || isWebcamRecordingPermission || currentComponent === WEBCAM_PERMISSION_COMPONENT;
-  const canRecordScreenVisit = !status || status.endTime <= 0 || studyConfig.globalVariables !== undefined
+  const canRecordScreenVisit = !status || status.endTime <= 0 || usesGlobalStore
     || (studyHasScreenRecording && clickedPrevious);
   const isPersistentCaptureStudy = studyHasScreenRecording || studyHasWebcamRecording;
   // Wait for the actual task before evaluating inherited recording options.
@@ -271,6 +286,7 @@ export function useRecording(onTabCapture?: () => void) {
 
     stopRecorder(screenMediaRecorder.current);
     stopRecorder(webcamMediaRecorder.current);
+    markAudioTakeEnding.current?.();
     stopRecorder(audioMediaRecorder.current);
 
     stopMediaTracks(audioMediaStream.current);
@@ -422,6 +438,8 @@ export function useRecording(onTabCapture?: () => void) {
     audioCaptureAttempt.current += 1;
     setIsAudioRequestPending(false);
     setIsAudioRecording(false);
+    markAudioTakeEnding.current?.();
+    markAudioTakeEnding.current = null;
     stopRecorder(audioMediaRecorder.current);
     audioMediaRecorder.current = null;
     stopMediaTracks(audioMediaStream.current);
@@ -431,7 +449,7 @@ export function useRecording(onTabCapture?: () => void) {
     setAnalysisStreamReady(false);
   }, []);
 
-  const startAudioRecording = useCallback((trialName: string) => {
+  const startAudioRecording = useCallback((visit: AudioVisit) => {
     if (captureEndedRef.current || !dataCollectionEnabled) {
       return;
     }
@@ -459,14 +477,33 @@ export function useRecording(onTabCapture?: () => void) {
       });
 
       const recorder = new MediaRecorder(s);
-      const activeVisit = audioRecordingVisit.current;
-      const visit = activeVisit?.trialName === trialName ? activeVisit : { trialName, savedSegments: 0 };
-
-      let chunks: Blob[] = [];
-
-      recorder.addEventListener('start', () => {
-        chunks = [];
+      const chunks: Blob[] = [];
+      const startTime = Date.now();
+      let endTime: number | undefined;
+      let finishTake!: (blob: Blob) => void;
+      const finalBlob = new Promise<Blob>((resolve) => { finishTake = resolve; });
+      const previousTake = visit.segments.at(-1);
+      // Serialize final events by recorder start order. A retry can stop before
+      // the previous recorder has delivered its last dataavailable event.
+      const segment = Promise.all([previousTake, finalBlob]).then(([, blob]) => {
+        if (blob.size === 0) return null;
+        visit.savedSegments += 1;
+        const recordingKey = audioSegmentKey(visit.key, visit.savedSegments);
+        visit.writer.save(blob, recordingKey).catch((error) => {
+          console.error('Error saving audio recording:', error);
+        });
+        return {
+          assetIdentifier: recordingKey, startTime, endTime: endTime!, mimeType: recorder.mimeType,
+        };
       });
+      const markEnding = () => {
+        if (endTime !== undefined) return;
+        endTime = Date.now();
+        // Register pending work before MediaRecorder queues its final events.
+        visit.writer.track(segment).catch((error) => {
+          console.error('Error finalizing audio recording:', error);
+        });
+      };
 
       recorder.addEventListener('dataavailable', (event: BlobEvent) => {
         if (event.data && event.data.size > 0) {
@@ -475,20 +512,14 @@ export function useRecording(onTabCapture?: () => void) {
       });
 
       recorder.addEventListener('stop', () => {
-        if (chunks.length === 0) return;
-        const { mimeType } = recorder;
-        const blob = new Blob(chunks, { type: mimeType });
-        visit.savedSegments += 1;
-        // Give the first nonempty segment the existing playback key.
-        const recordingKey = visit.savedSegments === 1 ? trialName : `${trialName}__audio_segment_${visit.savedSegments}_${uuidv4()}`;
-        storageEngine?.saveAudioRecording(blob, recordingKey).catch((error) => {
-          console.error('Error saving audio recording:', error);
-        });
+        markEnding();
+        finishTake(new Blob(chunks, { type: recorder.mimeType }));
       });
 
       // Unplugging or revoking the microphone ends its track. Stopping a visit does not, because track.stop() fires no event.
       const handleLostMicrophone = () => {
         if (attempt !== audioCaptureAttempt.current) return;
+        visit.interrupted = true;
         stopAudioRecording();
         setAudioRecordingError(MICROPHONE_DISCONNECTED);
       };
@@ -496,7 +527,8 @@ export function useRecording(onTabCapture?: () => void) {
       recorder.addEventListener('error', handleLostMicrophone);
 
       recorder.start();
-      audioRecordingVisit.current = visit;
+      visit.segments.push(segment);
+      markAudioTakeEnding.current = markEnding;
       audioMediaStream.current = s;
       analysisAudioStream.current = analysisStream;
       setAnalysisStreamReady(!!analysisStream);
@@ -515,7 +547,7 @@ export function useRecording(onTabCapture?: () => void) {
     }).finally(() => {
       if (attempt === audioCaptureAttempt.current) setIsAudioRequestPending(false);
     });
-  }, [currentComponentHasClickToRecord, dataCollectionEnabled, stopAudioRecording, storageEngine]);
+  }, [currentComponentHasClickToRecord, dataCollectionEnabled, stopAudioRecording]);
 
   const isMicrophoneBlocked = requiresAudioRecording && !!audioRecordingError;
   // Development Mode does not block on the microphone, but can still retry it while collecting data.
@@ -543,10 +575,17 @@ export function useRecording(onTabCapture?: () => void) {
   }, [identifier]);
 
   const retryAudioRecording = useCallback(() => {
-    if (canRetryAudioRecording && !isAudioRequestPending && assetIdentifier) {
-      startAudioRecording(assetIdentifier);
+    const visit = audioRecordingVisit.current;
+    if (canRetryAudioRecording && !isAudioRequestPending && visit && visit.trialName === assetIdentifier) {
+      startAudioRecording(visit);
     }
   }, [assetIdentifier, canRetryAudioRecording, isAudioRequestPending, startAudioRecording]);
+
+  const getAudioVisit = useCallback(() => {
+    const visit = audioRecordingVisit.current;
+    if (!visit || visit.trialName !== assetIdentifier || visit.segments.length === 0) return undefined;
+    return { assetIdentifier: visit.key, hasAudioSegmentIndex: true as const };
+  }, [assetIdentifier]);
 
   // A microphone error belongs to the visit that hit it.
   useEffect(() => {
@@ -554,11 +593,34 @@ export function useRecording(onTabCapture?: () => void) {
   }, [identifier, isPersistentCaptureStudy]);
 
   useEffect(() => {
-    if (!canRecordAudioVisit || !assetIdentifier) return undefined;
+    if (!canRecordAudioVisit || !assetIdentifier || !storageEngine) return undefined;
 
-    startAudioRecording(assetIdentifier);
-    return stopAudioRecording;
-  }, [assetIdentifier, canRecordAudioVisit, startAudioRecording, stopAudioRecording]);
+    const visit: AudioVisit = {
+      key: usesGlobalStore ? assetIdentifier : `${assetIdentifier}__audio_${uuidv4()}`,
+      trialName: assetIdentifier,
+      writer: storageEngine.createAudioRecordingWriter(),
+      interrupted: false,
+      savedSegments: 0,
+      segments: [],
+    };
+    audioRecordingVisit.current = visit;
+    startAudioRecording(visit);
+    return () => {
+      stopAudioRecording();
+      audioRecordingVisit.current = null;
+      if (visit.segments.length === 0) return;
+      const publishIndex = Promise.all(visit.segments).then((segments) => {
+        const index: AudioSegmentIndex = {
+          interrupted: visit.interrupted,
+          segments: segments.filter((segment) => segment !== null),
+        };
+        return visit.writer.save(new Blob([JSON.stringify(index)], { type: 'application/json' }), audioSegmentIndexKey(visit.key));
+      });
+      visit.writer.track(publishIndex).catch((error) => {
+        console.error('Error saving audio segment index:', error);
+      });
+    };
+  }, [assetIdentifier, canRecordAudioVisit, startAudioRecording, stopAudioRecording, storageEngine, usesGlobalStore]);
 
   // Close a visit's recorders when leaving it, or when required capture stops.
   const canRecordPersistentVisit = isPersistentCaptureStudy && isRecordingVisit && !!assetIdentifier
@@ -962,6 +1024,7 @@ export function useRecording(onTabCapture?: () => void) {
     missingCapture,
     requestRecordingCapture,
     hasVisitRecording,
+    getAudioVisit,
     getVisitEntireScreenVerification,
     entireScreenConfirmationPending,
     entireScreenCompatibilityMessage,

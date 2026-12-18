@@ -146,6 +146,8 @@ export interface StoredAnswer {
   globalStoreEntry?: GlobalStoreValues;
   /** Recording/transcription key for this accepted entry. Legacy records use identifier. */
   assetIdentifier?: string;
+  /** This audio-only visit has an ordered clip index under its recording key. */
+  hasAudioSegmentIndex?: true;
   /** How the entire-monitor share for this trial's recording was verified. */
   entireScreenVerification?: EntireScreenVerification;
   /** Object whose keys are the "id"s in the Response list of the component in the StudyConfig and whose value is the inputted value from the participant. */

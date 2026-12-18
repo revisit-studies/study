@@ -3090,15 +3090,16 @@ export abstract class StorageEngine {
     blob: Blob,
     taskName: string,
   ) {
+    const { studyId } = this;
     const assetKey = `${prefix}/${taskName}`;
     const participantKey = `${prefix}/${this.currentParticipantId}`;
     const uploadPromise = (async () => {
       try {
-        await this._pushToStorage(participantKey, taskName, blob);
+        await this._pushToStorage(participantKey, taskName, blob, studyId);
         this.clearAssetUploadError(assetKey);
 
         try {
-          await this._cacheStorageObject(participantKey, taskName);
+          if (this.studyId === studyId) await this._cacheStorageObject(participantKey, taskName);
         } catch (error) {
           console.warn(`Failed to update cache headers for asset ${assetKey}:`, error);
         }
@@ -3114,6 +3115,28 @@ export abstract class StorageEngine {
     this.pendingAssetUploads.set(assetKey, uploadPromise);
 
     await uploadPromise;
+  }
+
+  // A final recorder event can arrive after navigation or participant teardown.
+  createAudioRecordingWriter() {
+    const { studyId, currentParticipantId } = this;
+    return {
+      save: (blob: Blob, taskName: string) => {
+        if (!currentParticipantId || this.studyId !== studyId || this.currentParticipantId !== currentParticipantId) {
+          return Promise.reject(new Error('The participant session changed before audio could be uploaded.'));
+        }
+        return this.saveAudioRecording(blob, taskName);
+      },
+      track: (stop: Promise<unknown>) => {
+        const pending = stop.finally(() => {
+          this.pendingAssetOperations.delete(pending);
+          this.noteAssetUploadActivity();
+        });
+        this.pendingAssetOperations.add(pending);
+        this.noteAssetUploadActivity();
+        return pending;
+      },
+    };
   }
 
   // Saves the audio stream to the storage engine. This method is used to save the audio recorded data from a MediaRecorder stream.
@@ -3136,7 +3159,7 @@ export abstract class StorageEngine {
       await this.saveAsset('audio', blob, taskName);
 
       // New audio makes any cached waveform peaks for this task stale.
-      if (currentParticipantId) {
+      if (currentParticipantId && this.studyId === studyId) {
         try {
           await this._deleteFromStorage(getWaveformPeaksPrefix(taskName, currentParticipantId), WAVEFORM_PEAKS_TYPE);
         } catch (error) {

@@ -9,6 +9,7 @@ import { MantineProvider } from '@mantine/core';
 import * as recordingHooks from '../useRecording';
 import { useRecording, useRecordingContext } from '../useRecording';
 import type { StoreState } from '../../types';
+import { audioSegmentIndexKey, audioSegmentKey, type AudioSegmentIndex } from '../../audioSegments';
 import ScreenRecordingPermission from '../../../public/libraries/screen-recording/assets/ScreenRecording';
 import WebcamRecordingPermission from '../../../public/libraries/webcam-recording/assets/WebcamRecording';
 
@@ -145,7 +146,16 @@ vi.mock('../../../routes/utils', () => ({
 }));
 
 vi.mock('../../../storage/storageEngineHooks', () => ({
-  useStorageEngine: () => ({ storageEngine: mockStorageEngine }),
+  useStorageEngine: () => {
+    if (mockStorageEngine) {
+      const { saveAudioRecording } = mockStorageEngine;
+      mockStorageEngine.createAudioRecordingWriter ??= vi.fn(() => ({
+        save: saveAudioRecording,
+        track: (pending: Promise<unknown>) => pending,
+      }));
+    }
+    return { storageEngine: mockStorageEngine };
+  },
 }));
 
 vi.mock('../useRecordingConfig', () => ({
@@ -1221,32 +1231,47 @@ describe('useRecording audio recording effect', () => {
       const { result, unmount } = renderHook(() => useRecording());
       const saveAudio = mockStorageEngine!.saveAudioRecording;
       await act(async () => { /* let recording start */ });
+      const { assetIdentifier: visitKey } = result.current.getAudioVisit()!;
+      expect(visitKey).toMatch(/^trial_1__audio_/);
       const disconnect = (stream: MockMediaStream) => {
         const ended = vi.mocked(stream.getAudioTracks()[0].addEventListener).mock.calls.find(([event]) => event === 'ended')![1] as () => void;
         ended();
       };
 
-      mockRecorderInstances[0].triggerEvent('dataavailable', new Blob(emptyFirstTake ? [] : ['before disconnect']));
+      // The browser can queue the first stop until after a retry has already stopped.
+      mockRecorderInstances[0].stop.mockImplementationOnce(() => {});
       await act(async () => { disconnect(streams[0]); });
-      if (emptyFirstTake) {
-        expect(saveAudio).not.toHaveBeenCalled();
-      } else {
-        expect(saveAudio).toHaveBeenNthCalledWith(1, expect.objectContaining({ size: 17 }), 'trial_1');
-      }
 
       await act(async () => { result.current.retryAudioRecording(); });
       mockRecorderInstances[1].triggerEvent('dataavailable', new Blob(['first continuation']));
       await act(async () => { disconnect(streams[1]); });
-      const segmentsSoFar = emptyFirstTake ? 1 : 2;
-      const firstContinuationKey = emptyFirstTake ? 'trial_1' : expect.stringMatching(/^trial_1__audio_segment_2_/);
-      expect(saveAudio).toHaveBeenNthCalledWith(segmentsSoFar, expect.objectContaining({ size: 18 }), firstContinuationKey);
+      expect(saveAudio).not.toHaveBeenCalled();
+      mockRecorderInstances[0].triggerEvent('dataavailable', new Blob(emptyFirstTake ? [] : ['before disconnect']));
+      mockRecorderInstances[0].triggerEvent('stop');
 
       await act(async () => { result.current.retryAudioRecording(); });
-      mockRecorderInstances[2].triggerEvent('dataavailable', new Blob(['second continuation']));
+      const finalRecorder = mockRecorderInstances[2];
+      finalRecorder.stop.mockImplementationOnce(() => {});
       unmount();
-      const segmentCount = segmentsSoFar + 1;
-      expect(saveAudio).toHaveBeenNthCalledWith(segmentCount, expect.objectContaining({ size: 19 }), expect.stringContaining(`trial_1__audio_segment_${segmentCount}_`));
-      expect(saveAudio).toHaveBeenCalledTimes(segmentCount);
+      const sampleSizes = emptyFirstTake ? [18] : [17, 18];
+      expect(saveAudio).toHaveBeenCalledTimes(sampleSizes.length);
+      finalRecorder.triggerEvent('dataavailable', new Blob(['second continuation']));
+      finalRecorder.triggerEvent('stop');
+      await waitFor(() => expect(saveAudio).toHaveBeenCalledTimes(sampleSizes.length + 2));
+      [...sampleSizes, 19].forEach((size, index) => {
+        expect(saveAudio).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({ size }), audioSegmentKey(visitKey, index + 1));
+      });
+      const [indexBlob, indexKey] = saveAudio.mock.lastCall!;
+      expect(indexKey).toBe(audioSegmentIndexKey(visitKey));
+      const index = await new Promise<AudioSegmentIndex>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(JSON.parse(String(reader.result)));
+        reader.onerror = reject;
+        reader.readAsText(indexBlob);
+      });
+      expect(index.interrupted).toBe(true);
+      expect(index.segments.map((segment) => segment.assetIdentifier)).toEqual([...sampleSizes, 19].map((_, i) => audioSegmentKey(visitKey, i + 1)));
+      expect(index.segments.every((segment) => segment.startTime <= segment.endTime)).toBe(true);
     });
 
     test('excludes microphone recovery from the task clock and starts a fresh clock for the next visit', async () => {
@@ -1498,7 +1523,7 @@ describe('useRecording pause and terminal routes', () => {
       saveWebcamRecording: vi.fn(async () => {}),
       saveAudioRecording: vi.fn(async () => {}),
     };
-    mockStorageEngine = saves;
+    mockStorageEngine = { ...saves };
     const { result, rerender, tracks } = await startPausableCapture();
     const { key } = mockAssetOwner.trialAssetEntry!;
     expect(mockRecorderInstances).toHaveLength(3);
@@ -1982,5 +2007,5 @@ test('destination audio waits for acceptance and saves under the shared visit ke
     mockRecordingConfig.currentComponentHasAudioRecording = false;
     hook.rerender();
   });
-  expect(mockStorageEngine.saveAudioRecording).toHaveBeenLastCalledWith(expect.any(Blob), key);
+  await waitFor(() => expect(mockStorageEngine!.saveAudioRecording).toHaveBeenCalledWith(expect.any(Blob), key));
 });

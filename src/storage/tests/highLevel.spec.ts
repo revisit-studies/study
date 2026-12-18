@@ -2032,6 +2032,33 @@ describe.each([
     expect(await storageEngine.getWaveformPeaks('intro_1', participantId)).toEqual(waveformPeaks);
   });
 
+  test('a delayed audio writer cannot upload into another participant session', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'original-audio');
+    const writer = storageEngine.createAudioRecordingWriter();
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'replacement-audio');
+
+    await expect(writer.save(new Blob(['old participant']), 'intro_0')).rejects.toThrow('participant session changed');
+    await expect(storageEngine.getAudioUrl('intro_0', participantId)).rejects.toThrow('not found');
+  });
+
+  test('finalization waits for the browser to deliver final recorder data', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const writer = storageEngine.createAudioRecordingWriter();
+    let deliverFinalBlob!: (blob: Blob) => void;
+    const lastBlob = new Promise<Blob>((resolve) => { deliverFinalBlob = resolve; });
+    const upload = writer.track(lastBlob.then((blob) => writer.save(blob, 'intro_0')));
+    const finalize = storageEngine.finalizeParticipant();
+    const { finished } = await Promise.race([
+      finalize.then(() => ({ finished: true })),
+      new Promise<{ finished: boolean }>((resolve) => { setTimeout(() => resolve({ finished: false }), 30); }),
+    ]);
+    deliverFinalBlob(new Blob(['last audio']));
+    expect(finished).toBe(false);
+    await upload;
+    await expect(finalize).resolves.toMatchObject({ status: 'complete' });
+    expect(await storageEngine.getAudioUrl('intro_0', participantId)).toEqual(expect.any(String));
+  });
+
   test.each([
     ['a non-object', 'peaks'],
     ['missing peaks', { duration: 10 }],
