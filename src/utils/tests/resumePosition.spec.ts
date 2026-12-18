@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { Sequence, StoredAnswer } from '../../store/types';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
-import { compareTrialPositions, getResumePosition } from '../resumePosition';
+import { compareTrialPositions } from '../parseTrialOrder';
+import { getResumePosition } from '../resumePosition';
 
 const studyConfig = makeStudyConfig({
   components: {
@@ -82,6 +83,27 @@ describe('getResumePosition', () => {
     };
     expect(resume(answers)).toEqual({ step: 3 });
     expect(resume({ ...answers, ...submitted('target', '3') })).toEqual({ step: 4, funcIndex: 0 });
+  });
+
+  test('does not count a graded placeholder skipped by an inner block when resuming', () => {
+    const graded = { type: 'questionnaire' as const, response: [{ id: 'q', type: 'numerical' as const, prompt: 'Score' }], correctAnswer: [{ id: 'q', answer: 10 }] };
+    const config = { ...studyConfig, components: { ...studyConfig.components, middle: graded } };
+    const nestedSequence: Sequence = {
+      ...sequence,
+      skip: [{
+        check: 'block', condition: 'numIncorrect', value: 1, to: 'end',
+      }],
+    };
+    const answers = {
+      ...submitted('intro', '0'),
+      ...submitted('gate', '1', { q: 'no' }),
+      middle_2: makeStoredAnswer({
+        identifier: 'middle_2', trialOrder: '2', componentName: 'middle', correctAnswer: graded.correctAnswer,
+      }),
+      ...submitted('target', '3'),
+    };
+
+    expect(getResumePosition(answers, nestedSequence, flatSequence, config)).toEqual({ step: 4, funcIndex: 0 });
   });
 
   test('returns a trial that became reachable after an earlier answer changed', () => {

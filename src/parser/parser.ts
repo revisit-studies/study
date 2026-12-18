@@ -1,5 +1,7 @@
 import Ajv from 'ajv';
 import Handlebars from 'handlebars';
+import { hasUnresolvedNumericalAnswer } from './answerTemplates';
+import { validateFactorCorrectAnswers } from './factorCorrectAnswers';
 import { verifyGlobalStoreConfig } from './globalStore';
 import configSchema from './StudyConfigSchema.json';
 import globalSchema from './GlobalConfigSchema.json';
@@ -908,6 +910,7 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     category: 'invalid-config',
   }));
   let warnings: ParserErrorWarning[] = [];
+  const gradingWarnings: ParserErrorWarning[] = [];
 
   // We can only run our custom validator if the schema validation passes
   if (validatedData && data) {
@@ -937,17 +940,33 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
 
     // Expand the imported sequences to use the correct component names
     data.sequence = expandLibrarySequences(data.sequence, importedLibrariesData, errors);
-    validateBetweenSubjects(data, warnings, errors);
-    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings);
+    const participantParameterNames = validateBetweenSubjects(data, warnings, errors);
+    const factorGradingChecks: { component: IndividualComponent; base: string; block: string }[] = [];
+    const factorScorerPaths = new Set<string>();
+    const compiledFactors = compileFactorBlocks(data.sequence, data, errors, warnings, (component, base, block) => {
+      const rulesWithTokens = component.correctAnswer?.filter(hasUnresolvedNumericalAnswer);
+      if (!rulesWithTokens?.length) return;
+      factorGradingChecks.push({ component, base, block });
+      component.response?.forEach((response) => {
+        if (response.type === 'numerical' && response.path && rulesWithTokens.some(({ id }) => id === response.id)) {
+          factorScorerPaths.add(response.path);
+        }
+      });
+    });
     data.sequence = compiledFactors.sequence;
     data.components = { ...data.components, ...compiledFactors.components };
 
     // `visibleIf: isCorrect` checks need to know whether a response's module
     // exports a scorer. Study code loads on demand, so load response modules,
     // usually small scorers, for the few configs that use the comparison.
-    if (JSON.stringify(data).includes('"isCorrect"')) {
-      await preloadStudyModules(collectResponseModulePaths(data));
+    const responseModulePaths = JSON.stringify(data).includes('"isCorrect"') ? collectResponseModulePaths(data) : new Set<string>();
+    if (responseModulePaths.size || factorScorerPaths.size) {
+      await preloadStudyModules([...responseModulePaths, ...factorScorerPaths]);
     }
+    // Keep historical sessions loadable. The route guard blocks affected live trials.
+    factorGradingChecks.forEach(({ component, base, block }) => {
+      validateFactorCorrectAnswers(component, base, block, participantParameterNames, gradingWarnings);
+    });
 
     const { errors: parserErrors, warnings: parserWarnings } = verifyStudyConfig(data, importedLibrariesData);
     errors = [...errors, ...parserErrors];
@@ -961,5 +980,8 @@ export async function parseStudyConfig(fileData: string): Promise<ParsedConfig<S
     }];
   }
 
-  return { ...data as StudyConfig, errors, warnings };
+  const config: ParsedConfig<StudyConfig> = { ...data as StudyConfig, errors, warnings };
+  // Diagnostics from this check must not change the stored config or its hash.
+  if (gradingWarnings.length) Object.defineProperty(config, 'gradingWarnings', { value: gradingWarnings });
+  return config;
 }

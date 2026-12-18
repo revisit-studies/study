@@ -4,15 +4,16 @@ import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { AppNavBar } from '../AppNavBar';
+import type { Answer } from '../../../parser/types';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockCurrentComponent = 'trial1';
 let mockStudyConfig = {
-  components: {} as Record<string, { response: unknown[]; instruction?: string; instructionLocation?: string; parameters?: Record<string, unknown> }>,
+  components: {} as Record<string, { response: unknown[]; correctAnswer?: Answer[]; instruction?: string; instructionLocation?: string; parameters?: Record<string, unknown> }>,
   uiConfig: { instructionLocation: 'sidebar' as string },
 };
-let mockStoredAnswer: { parameters?: Record<string, unknown> } | null = null;
+let mockStoredAnswer: { correctAnswer?: Answer[]; parameters?: Record<string, unknown> } | null = null;
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
@@ -45,8 +46,9 @@ vi.mock('../../ReactMarkdownWrapper', () => ({
 }));
 
 vi.mock('../../response/ResponseBlock', () => ({
-  ResponseBlock: ({ config }: { config?: { parameters?: Record<string, unknown>; response?: Array<{ prompt?: string }> } }) => (
+  ResponseBlock: ({ config }: { config?: { correctAnswer?: Answer[]; parameters?: Record<string, unknown>; response?: Array<{ prompt?: string }> } }) => (
     <div data-testid="response-block">
+      <span>{config?.correctAnswer?.[0]?.answer}</span>
       {config?.response?.[0]?.prompt?.replace('{{value}}', String(config.parameters?.value ?? ''))}
     </div>
   ),
@@ -183,6 +185,24 @@ describe('AppNavBar', () => {
 
     expect(html).toContain('Response: dynamic');
     expect(html).not.toContain('Response: static');
+  });
+
+  test.each([
+    [[{ id: 'q1', answer: 20 }], '<span>20</span>'],
+    [[], '<span></span>'],
+  ])('passes the generated grading rule to sidebar responses (%j)', (correctAnswer, expected) => {
+    mockStudyConfig.components = {
+      trial1: {
+        response: [{ id: 'q1', type: 'numerical', location: 'sidebar' }],
+        correctAnswer: [{ id: 'q1', answer: '{{missing}}' }],
+      },
+    };
+    mockStoredAnswer = { correctAnswer };
+
+    const html = renderToStaticMarkup(<AppNavBar width={300} top={70} bottom={0} sidebarOpen />);
+
+    expect(html).toContain(expected);
+    expect(html).not.toContain('{{missing}}');
   });
 
   test('keeps participant sidebar and content under one page scrollbar', () => {

@@ -325,7 +325,8 @@ function ValidStudyCard({
     },
   ];
 
-  const showWarnings = canViewAnalytics && config.warnings.length > 0;
+  const warnings = [...config.warnings, ...(config.gradingWarnings ?? [])];
+  const showWarnings = canViewAnalytics && warnings.length > 0;
   const isFull = currentMode === STUDY_FULL_STATUS;
   // Card-level alerts shown in the top-right corner.
   const alertBadges = (isFull || showWarnings) && (
@@ -337,7 +338,7 @@ function ValidStudyCard({
           </Badge>
         </Tooltip>
       )}
-      {showWarnings && <CardIssueBadge issues={config.warnings} type="warning" />}
+      {showWarnings && <CardIssueBadge issues={warnings} type="warning" />}
     </Flex>
   );
   const { thumbnail } = config.studyMetadata;
@@ -586,6 +587,7 @@ function StudyCard({
   const canViewAnalytics = !!modes?.dataSharingEnabled;
 
   if (config.errors.length > 0) {
+    const warnings = [...config.warnings, ...(config.gradingWarnings ?? [])];
     return (
       <Card key={configName} shadow="sm" radius="md" padding="sm" h="100%" withBorder>
         <Flex justify="space-between" align="flex-start" gap="xs">
@@ -593,7 +595,7 @@ function StudyCard({
           {canViewAnalytics && (
             <Flex gap={6} wrap="wrap" justify="flex-end">
               <CardIssueBadge issues={config.errors} type="error" />
-              {config.warnings.length > 0 && <CardIssueBadge issues={config.warnings} type="warning" />}
+              {warnings.length > 0 && <CardIssueBadge issues={warnings} type="warning" />}
             </Flex>
           )}
         </Flex>

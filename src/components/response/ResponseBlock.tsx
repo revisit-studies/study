@@ -45,7 +45,7 @@ import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
 import { useNextStep } from '../../store/hooks/useNextStep';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import {
-  getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, responseAnswerIsAlmostCorrect, scoreResponseAnswer, scoreResponseAnswerWithStatus,
+  canRestoreCheckAnswer, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, responseAnswerIsAlmostCorrect, scoreResponseAnswerWithStatus,
   AnswerStatus, evaluateSelectionAnswer, getMatrixCheckboxRowStatuses, isResponseDontKnowSelected,
 } from '../../utils/correctAnswer';
 import { getHelpTextPath } from '../../utils/handleComponentInheritance';
@@ -992,22 +992,30 @@ export function ResponseBlock({
       });
     const scores: Record<string, number> = {};
     const scoringErrors: string[] = [];
-    applicableCorrectAnswers.forEach((answer) => {
+    for (const answer of applicableCorrectAnswers) {
       const response = allResponsesWithDefaults.find((r) => r.id === answer.id);
       if (response?.path && isResponseAnsweredForScoring(response, allAnswers[answer.id], allAnswers)) {
-        const score = scoreResponseAnswer(
+        const { score, unresolvedNumericalFallback } = scoreResponseAnswerWithStatus(
           allAnswers[answer.id],
           answer,
           response,
           allAnswers,
         );
+        if (unresolvedNumericalFallback) {
+          showNotification({
+            title: 'Unable to Check Answer',
+            message: 'The grading rule for this trial has an unresolved parameter. Please contact the study administrator.',
+            color: 'red',
+          });
+          return false;
+        }
         if (score === null) {
           scoringErrors.push(response.id);
         } else if (hasResponseScorer(response)) {
           scores[answer.id] = score;
         }
       }
-    });
+    }
     if (scoringErrors.length > 0) {
       showNotification({
         title: 'Unable to Check Answer',
@@ -1092,7 +1100,9 @@ export function ResponseBlock({
       attemptsUsed: newAttemptsUsed,
       correct: allCorrect,
       responses: responseCorrectness,
-      ...(Object.keys(scores).length > 0 ? { scores, answerSnapshot: structuredClone(allAnswers) } : {}),
+      ...(Object.keys(scores).length > 0 ? {
+        scores, answerSnapshot: structuredClone(allAnswers), numericalFallbackChecked: true,
+      } : {}),
       checkedAnswers: structuredClone(allAnswers),
     }));
     return true;
@@ -1127,19 +1137,21 @@ export function ResponseBlock({
   }, [currentSubmitAttempt, identifier, isAnalysis, savedSubmitAttempt, setResponseSubmitAttempt, storeDispatch]);
 
   useEffect(() => {
-    // If in analysis or does not have a saved check answer, do not set the check answer result
-    if (isAnalysis || currentCheckAnswer !== undefined || savedCheckAnswer === undefined) {
-      return;
-    }
+    if (isAnalysis || currentCheckAnswer !== undefined || savedCheckAnswer === undefined) return;
+    const rules = config.correctAnswer ?? [];
+    // Only the Check Answer block should re-run scorers for an ambiguous saved attempt.
+    if (!canRestoreCheckAnswer(savedCheckAnswer, allResponsesWithDefaults, rules, showBtnsInLocation)) return;
 
     storeDispatch(setCheckAnswerResult({ identifier, ...savedCheckAnswer }));
-  }, [currentCheckAnswer, identifier, isAnalysis, savedCheckAnswer, setCheckAnswerResult, storeDispatch]);
+  }, [allResponsesWithDefaults, config.correctAnswer, currentCheckAnswer, identifier, isAnalysis, savedCheckAnswer, setCheckAnswerResult, showBtnsInLocation, storeDispatch]);
 
   useEffect(() => {
     const storedAnswerForIdentifier = storeAnswers[identifier];
+    const saved = storedAnswerForIdentifier?.checkAnswer;
     // Dynamic block navigation briefly uses a loading identifier. Never persist
     // against it, even if a malformed loading record was restored from storage.
-    if (isAnalysis || !showBtnsInLocation || identifier.includes('__dynamicLoading') || currentCheckAnswer === undefined || storedAnswerForIdentifier === undefined || currentCheckAnswer.attemptsUsed === storedAnswerForIdentifier.checkAnswer?.attemptsUsed) {
+    if (isAnalysis || !showBtnsInLocation || identifier.includes('__dynamicLoading') || currentCheckAnswer === undefined || storedAnswerForIdentifier === undefined
+      || (currentCheckAnswer.attemptsUsed === saved?.attemptsUsed && isEqual(currentCheckAnswer, saved))) {
       return;
     }
 

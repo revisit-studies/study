@@ -38,6 +38,7 @@ let flatSequence = ['intro', 'adaptive', 'end'];
 let sequence = baseSequence;
 let config = studyConfig;
 let developmentModeEnabled = false;
+let completed = false;
 
 vi.mock('../../store/hooks/useStudyConfig', () => ({
   useStudyConfig: () => config,
@@ -45,9 +46,10 @@ vi.mock('../../store/hooks/useStudyConfig', () => ({
 
 vi.mock('../../store/store', () => ({
   useFlatSequence: () => flatSequence,
-  useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'sequence' | 'modes'>) => unknown) => selector({
+  useStoreSelector: (selector: (state: Pick<StoreState, 'answers' | 'sequence' | 'modes' | 'completed'>) => unknown) => selector({
     answers,
     sequence,
+    completed,
     modes: { developmentModeEnabled, dataCollectionEnabled: true, dataSharingEnabled: false },
   }),
 }));
@@ -98,7 +100,7 @@ function LiveStudy({ path }: { path: string }) {
 }
 
 function renderLivePath(path: string) {
-  return render(<LiveStudy path={path} />);
+  return render(<LiveStudy path={path} />, { wrapper: MantineProvider });
 }
 
 function submit(identifier: string, componentName: string, trialOrder: string, endTime = 1) {
@@ -109,15 +111,20 @@ function submit(identifier: string, componentName: string, trialOrder: string, e
 
 describe('StudyRouteGuard', () => {
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     renderStudy.mockClear();
     answers = {};
     flatSequence = ['intro', 'adaptive', 'end'];
     sequence = baseSequence;
     config = studyConfig;
     developmentModeEnabled = false;
+    completed = false;
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   test.each([
     '', encryptIndex(0), encryptIndex(2),
@@ -269,6 +276,61 @@ describe('StudyRouteGuard', () => {
 
     expect(screen.getByText(`/study/${encryptIndex(0)}?participantId=participant`)).toBeTruthy();
     expect(screen.getByText('Study content')).toBeTruthy();
+  });
+
+  test('checks the effective rule when the dynamic trial is generated', () => {
+    config = {
+      ...studyConfig,
+      components: {
+        intro: {
+          type: 'questionnaire',
+          response: [{ id: 'estimate-private-assignment', type: 'numerical', prompt: 'Estimate' }],
+          correctAnswer: [{ id: 'estimate-private-assignment', answer: 20 }],
+        },
+      },
+    };
+    const path = `${encryptIndex(1)}/${encryptIndex(0)}`;
+    const { rerender } = renderLivePath(path);
+    expect(screen.getByText('Study content')).toBeTruthy();
+
+    const identifier = 'adaptive_1_intro_0';
+    answers[identifier] = makeStoredAnswer({
+      identifier,
+      componentName: 'intro',
+      trialOrder: '1_0',
+      correctAnswer: [{ id: 'estimate-private-assignment', acceptableAnswers: ['{{private-value}}'] }],
+    });
+    rerender(<LiveStudy path={path} />);
+
+    expect(screen.getByRole('heading', { name: 'This study can’t continue' })).toBeTruthy();
+    expect(screen.getByText(/Grading rule field: \/correctAnswer\/0\/acceptableAnswers\/0/)).toBeTruthy();
+    expect(screen.queryByText(/private-assignment|private-value/)).toBeNull();
+    expect(screen.queryByText('Study content')).toBeNull();
+
+    expect(renderPath(`${path}?participantId=historical`)).toContain('Study content');
+    completed = true;
+    expect(renderPath(path)).toContain('Study content');
+  });
+
+  test('resumes past a submitted unresolved rule but blocks reopening it for editing', async () => {
+    config = {
+      ...studyConfig,
+      components: {
+        intro: { type: 'questionnaire', response: [{ id: 'amount', type: 'numerical', prompt: 'Estimate' }] },
+      },
+    };
+    submit('intro_0', 'intro', '0');
+    answers.intro_0.correctAnswer = [{ id: 'amount', answer: '{{oldRule}}' }];
+    answers.adaptive_1_intro_0 = makeStoredAnswer({
+      identifier: 'adaptive_1_intro_0', componentName: 'intro', trialOrder: '1_0', correctAnswer: [],
+    });
+
+    renderLivePath(encryptIndex(0));
+    expect(await screen.findByText('Study content')).toBeTruthy();
+    expect(screen.getByText(`/study/${encryptIndex(1)}/${encryptIndex(0)}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open first step' }));
+    expect(screen.getByRole('heading', { name: 'This study can’t continue' })).toBeTruthy();
   });
 
   test('does not redirect in-app navigation back to a submitted trial', () => {
