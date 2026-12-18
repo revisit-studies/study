@@ -101,7 +101,7 @@
     "uuid": "^14.0.3",
     "vega": "^6.2.0",
     "vega-lite": "^6.4.3",
-    "vite": "^8.2.4",
+    "vite": "^8.2.6",
     "wavesurfer-react": "^3.0.4",
     "wavesurfer.js": "^7.10.1",
     "yaml": "^2.9.0"
