@@ -17,7 +17,7 @@ import {
   gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
 } from './utils/storageEngineHelpers';
 import {
-  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, STUDY_SETTINGS_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey,
+  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey,
 } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
@@ -35,15 +35,20 @@ type HeldLock = {
   document: ReturnType<typeof doc>;
   token: string;
   markLost: () => void;
+  // The expiry write for older clients that started when the lock was taken.
+  expiryWrite: Promise<void>;
 };
 
 // The locks that guard a participant's assignment and the allocation it updates.
+// Admission operations that write an assignment also hold the participant's lock,
+// except orphan cleanup, which fences on the admission lock itself.
 function participantLockKeys(participantId: string) {
-  return [getParticipantLockKey(participantId), getInitializeParticipantLockKey(participantId), ADMISSION_POLICY_LOCK_KEY];
+  return [getParticipantLockKey(participantId), getInitializeParticipantLockKey(participantId)];
 }
 
-// The locks that guard study settings, stages and the active config.
-const STUDY_LOCK_KEYS = [ADMISSION_POLICY_LOCK_KEY, STUDY_SETTINGS_LOCK_KEY];
+// The lock that guards study settings, stages and the active config. This
+// engine merges settings writes in transactions, so it never takes 'study-settings'.
+const STUDY_LOCK_KEYS = [ADMISSION_POLICY_LOCK_KEY];
 
 type AllocationState = {
   revision: number;
@@ -708,7 +713,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
    * locks that guard the written data are read, so releasing an unrelated lock
    * does not make the transaction retry.
    */
-  private transact<T>(lockKeys: readonly string[], update: (transaction: Transaction) => Promise<T>): Promise<T> {
+  private async transact<T>(lockKeys: readonly string[], update: (transaction: Transaction) => Promise<T>): Promise<T> {
+    // A lock read before this browser's expiry write for it commits would make
+    // this transaction conflict and back off for about a second.
+    const expiryWrites = lockKeys.flatMap((key) => this.heldLocks.get(key)?.expiryWrite ?? []);
+    if (expiryWrites.length > 0) await settledWithin(Promise.all(expiryWrites), LOCK_EXPIRY_WRITE_WAIT_MS);
     return runTransaction(this.firestore, async (transaction) => {
       const locks = lockKeys.flatMap((key) => {
         const lock = this.heldLocks.get(key);
@@ -764,7 +773,26 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     });
   }
 
+  // The last queued operation on each lock key in this browser, settled or not.
+  private lockQueues = new Map<string, Promise<unknown>>();
+
+  /**
+   * Runs operations on one key in this browser one at a time. Writes are fenced
+   * by key, so a second operation taking over a stalled first one's lease would
+   * let the first commit stale writes under the second one's token.
+   */
   protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
+    const run = (this.lockQueues.get(lockKey) ?? Promise.resolve()).then(() => this.runWithStudyLock(lockKey, operation));
+    const settled = run.catch(() => {});
+    this.lockQueues.set(lockKey, settled);
+    try {
+      return await run;
+    } finally {
+      if (this.lockQueues.get(lockKey) === settled) this.lockQueues.delete(lockKey);
+    }
+  }
+
+  private async runWithStudyLock<T>(lockKey: string, operation: () => Promise<T>) {
     if (this.studyId === undefined) {
       throw new Error('Study ID is not set');
     }
@@ -831,6 +859,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       document: lockDocument,
       token,
       markLost: () => { lockLost = true; },
+      expiryWrite,
     };
     this.heldLocks.set(lockKey, heldLock);
     const refreshLock = async () => {
@@ -915,7 +944,11 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
   private async rejectAssignment(participantId: string, onlyIncomplete: boolean, failedInitialization?: { creationIndex: number; reservationToken: string }) {
     if (!this.studyId) throw new Error('Study ID is not set');
-    return this.transact(participantLockKeys(participantId), async (transaction) => {
+    // Orphan cleanup rejects under the admission lock alone. A failed
+    // initialization's rollback runs under its own lock, so the admission lock
+    // must not block it from releasing the slot.
+    const lockKeys = failedInitialization ? participantLockKeys(participantId) : [...participantLockKeys(participantId), ADMISSION_POLICY_LOCK_KEY];
+    return this.transact(lockKeys, async (transaction) => {
       const state = await this.readAllocation(transaction);
       const assignment = state.assignments.find((item) => item.participantId === participantId);
       if (!assignment) throw new Error('Failed to retrieve sequence assignment for current participant');
@@ -1206,7 +1239,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
 
     // Create the defaults in a transaction, so a document another session
     // created meanwhile is kept rather than replaced.
-    return await this.transact(STUDY_LOCK_KEYS, async (transaction) => {
+    return await runTransaction(this.firestore, async (transaction) => {
       const current = await transaction.get(revisitModesDoc);
       if (current.exists()) return cleanupModes(current.data() as RuntimeStudySettings) as RuntimeStudySettings;
       const defaultModes = {
@@ -1959,7 +1992,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     const initial = {
       count: counts[0].data().count, combinationCounts: Object.fromEntries(conditionKeys.map((key, index) => [key, counts[index + 1].data().count])), rowCounts: {}, conditionKeys,
     };
-    return this.transact(STUDY_LOCK_KEYS, async (transaction) => {
+    return runTransaction(this.firestore, async (transaction) => {
       const current = await transaction.get(reference);
       if (current.exists()) return { rowCounts: {}, ...current.data() } as StageAllocation;
       transaction.set(reference, initial);

@@ -221,8 +221,6 @@ export function consumesCapacity(assignment: SequenceAssignment) {
 // committed against a stage configuration that changed mid-assignment.
 export const ADMISSION_POLICY_LOCK_KEY = 'participant-assignment';
 
-export const STUDY_SETTINGS_LOCK_KEY = 'study-settings';
-
 // Participant IDs must not collide with shared policy or settings lock keys.
 export function getParticipantLockKey(participantId: string) {
   return `participant:${participantId}`;
@@ -800,7 +798,7 @@ export abstract class StorageEngine {
     studyId: string,
     update: (modes: RuntimeStudySettings) => RuntimeStudySettings | Promise<RuntimeStudySettings>,
   ): Promise<RuntimeStudySettings> {
-    return this._runWithLock(STUDY_SETTINGS_LOCK_KEY, async () => {
+    return this._runWithLock('study-settings', async () => {
       const modes = await this._readModesForUpdate(studyId);
       const settings = await update(modes);
       if (settings === modes) return modes;

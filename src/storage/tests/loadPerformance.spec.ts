@@ -336,6 +336,18 @@ describe.each(['longPolling', 'streaming'] as const)('study load budgets (%s)', 
     expect(transactionStats.retries).toBe(0);
   });
 
+  test('a write right after taking a lock waits for its expiry write instead of conflicting with it', async () => {
+    const engine = await connectedEngine('designer');
+    await engine.initializeStudyDb(studyId);
+    await runOnSimulatedNetwork(() => engine.getModes(studyId));
+    await drainBackgroundWork();
+    const run = await runOnSimulatedNetwork(() => engine.setMode(studyId, 'developmentModeEnabled', false));
+    // Acquire, expiry write, then the fenced write, each a read and a commit.
+    // A conflict with the expiry write would add a retry and about a second of backoff.
+    expect(transactionStats.retries).toBe(0);
+    expect(run.elapsedMs).toBeLessThan(7 * ROUND_TRIP_MS);
+  });
+
   test('finishing the study leaves no lock for a redirect to strand', async () => {
     await prepareLiveStudy(3);
     const engine = await connectedEngine('finishing');
