@@ -3116,6 +3116,28 @@ export abstract class StorageEngine {
     await uploadPromise;
   }
 
+  // A final recorder event can arrive after navigation or participant teardown.
+  createAudioRecordingWriter() {
+    const { studyId, currentParticipantId } = this;
+    return {
+      save: (blob: Blob, taskName: string) => {
+        if (!currentParticipantId || this.studyId !== studyId || this.currentParticipantId !== currentParticipantId) {
+          return Promise.reject(new Error('The participant session changed before audio could be uploaded.'));
+        }
+        return this.saveAudioRecording(blob, taskName);
+      },
+      track: (stop: Promise<unknown>) => {
+        const pending = stop.finally(() => {
+          this.pendingAssetOperations.delete(pending);
+          this.noteAssetUploadActivity();
+        });
+        this.pendingAssetOperations.add(pending);
+        this.noteAssetUploadActivity();
+        return pending;
+      },
+    };
+  }
+
   // Saves the audio stream to the storage engine. This method is used to save the audio recorded data from a MediaRecorder stream.
   async saveAudioRecording(
     blob: Blob,
