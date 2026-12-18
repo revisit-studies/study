@@ -146,7 +146,9 @@ export function addPathToComponentBlock(order: StudyConfig['sequence'] | Sequenc
     ...order,
     orderPath,
     order: order.order,
-    components: order.components.map((o, i) => addPathToComponentBlock(o, `${orderPath}-${i}`)),
+    // A sampled block lists every trial it can generate, so unselected trials show as excluded.
+    components: getFactorRuntimePlanComponents(order)
+      ?? order.components.map((o, i) => addPathToComponentBlock(o, `${orderPath}-${i}`)),
     skip: order.skip || [],
     interruptions: order.interruptions || [],
   };
