@@ -9,7 +9,7 @@ import { compareResponseValues, hasResponseScorer, isResponseScorerUnavailable }
 import { componentAnswersAreCorrect } from './componentCorrectness';
 import { findBlockForStep, findIndexOfBlock } from './getSequenceFlatMap';
 import { studyComponentToIndividualComponent } from './handleComponentInheritance';
-import { parseTrialOrder } from './parseTrialOrder';
+import { compareTrialPositions, parseTrialOrder, type TrialPosition } from './parseTrialOrder';
 
 export type SkipEvaluationAnswer = Pick<StoredAnswer, 'answer' | 'timedOut' | 'trialOrder' | 'componentName'> & { checkAnswer?: CheckAnswerState; correctAnswer?: StoredAnswer['correctAnswer']; store?: GlobalStoreValues };
 
@@ -20,12 +20,13 @@ export type SkipConditionWithExtents = SkipConditions[number] & {
 
 export function areComponentAnswersCorrect(
   answers: StoredAnswer['answer'],
-  componentConfig: IndividualComponent | InheritedComponent,
+  componentConfig: IndividualComponent | InheritedComponent | undefined,
   studyConfig: StudyConfig,
   checkAnswer?: CheckAnswerState,
   correctAnswers?: StoredAnswer['correctAnswer'],
   store: GlobalStoreValues = {},
 ) {
+  if (!componentConfig) return null;
   const resolvedComponentConfig = studyComponentToIndividualComponent(componentConfig, studyConfig);
 
   const answerRules = correctAnswers ?? resolvedComponentConfig.correctAnswer;
@@ -62,9 +63,11 @@ export function getSkipConditionCorrectAnswers(
   ));
 }
 
-export function getStoredAnswersForSkipEvaluation(answers: Record<string, StoredAnswer>) {
+export function getStoredAnswersForSkipEvaluation(answers: Record<string, StoredAnswer>, through?: TrialPosition) {
   return Object.entries(answers).reduce<Record<string, SkipEvaluationAnswer>>((acc, [key, responseObj]) => {
-    if (!responseObj.timedOut) {
+    const { step, funcIndex } = parseTrialOrder(responseObj.trialOrder);
+    if (responseObj.endTime > 0 && !responseObj.timedOut && step !== null
+      && (!through || compareTrialPositions({ step, funcIndex: funcIndex ?? undefined }, through) <= 0)) {
       acc[key] = {
         answer: responseObj.answer,
         timedOut: false,
@@ -112,7 +115,7 @@ export function conditionIsTriggered(
   }
   const componentsToCheck = Object.values(answersForSkipEvaluation).filter((answer) => {
     const { step } = parseTrialOrder(answer.trialOrder);
-    return step !== null && step >= condition.firstIndex && step <= condition.lastIndex
+    return !answer.timedOut && step !== null && step >= condition.firstIndex && step <= condition.lastIndex
       && (condition.check === 'block' || answer.componentName === condition.name);
   });
 

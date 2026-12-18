@@ -31,7 +31,7 @@ import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { useIsAnalysis } from './useIsAnalysis';
 import { showNotification } from '../../utils/notifications';
 import {
-  answerSnapshotMatches, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
+  answerSnapshotMatches, getCheckAnswerForLiveGrading, getSavedScoresForAnswer, hasResponseScorer, isRequiredResponseUngraded, isResponseAnsweredForScoring, isResponseScoreCorrect, scoreResponseAnswerWithStatus,
 } from '../../utils/correctAnswer';
 import { getApplicableCorrectAnswers, resolveResponseVisibility } from '../../utils/responseVisibility';
 import { studyComponentToIndividualComponent } from '../../utils/handleComponentInheritance';
@@ -62,7 +62,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const { funcIndex } = useParams();
   const identifier = useCurrentIdentifier();
   const responseSubmitAttempted = useStoreSelector((state) => state.responseSubmitAttempted[identifier] ?? false);
-  const checkAnswerState = useStoreSelector((state) => state.checkAnswer[identifier]);
+  const storedCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
 
   const storeDispatch = useStoreDispatch();
   const {
@@ -94,6 +94,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     ?? resolvedComponentConfig?.correctAnswer
     ?? [], [correctAnswers, storedAnswer?.correctAnswer, resolvedComponentConfig]);
 
+  const checkAnswerState = useMemo(
+    () => getCheckAnswerForLiveGrading(storedCheckAnswer, responseConfig, correctAnswerConfig),
+    [storedCheckAnswer, responseConfig, correctAnswerConfig],
+  );
   const navigate = useNavigate();
 
   // A first step shown as the startup preview was visible from then, so its first visit
@@ -183,28 +187,38 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const currentScores: Record<string, number> = {};
       let hasScoringError = false;
       let hasRequiredExpectedUnanswered = false;
-      applicableAnswers.forEach((correctAnswer) => {
+      const invalidFallback = applicableAnswers.some((correctAnswer) => {
         const response = responseConfig.find((candidate) => candidate.id === correctAnswer.id);
-        if (response?.required === false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) return;
+        if (response?.required === false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) return false;
         if (response?.required !== false && !isResponseAnsweredForScoring(response, answer[correctAnswer.id], answer)) {
           hasRequiredExpectedUnanswered = true;
           responseScores[correctAnswer.id] = false;
-          return;
+          return false;
         }
         const savedScore = savedScores?.[correctAnswer.id];
-        const { score, error } = savedScore === undefined
+        const { score, error, unresolvedNumericalFallback } = savedScore === undefined
           ? scoreResponseAnswerWithStatus(answer[correctAnswer.id], correctAnswer, response, answer)
           : { score: savedScore, error: false };
+        if (unresolvedNumericalFallback) return true;
         if (error) {
           hasScoringError = true;
-          return;
+          return false;
         }
         if (score !== null) {
           currentScores[correctAnswer.id] = score;
           responseScores[correctAnswer.id] = isResponseScoreCorrect(score, correctAnswer.correctnessThreshold) ?? false;
           if (hasResponseScorer(response) || savedScores?.[correctAnswer.id] !== undefined) scores[correctAnswer.id] = score;
         }
+        return false;
       });
+      if (invalidFallback) {
+        showNotification({
+          title: 'Unable to Grade Answer',
+          message: 'The grading rule for this trial has an unresolved parameter. Please contact the study administrator.',
+          color: 'red',
+        });
+        return;
+      }
       responseConfig.forEach((response) => {
         if (!visibleResponseIds.has(response.id)
           || expectedAnswerIds.has(response.id)
@@ -272,7 +286,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
               correctAnswerConfig.find((candidate) => candidate.id === responseId)?.correctnessThreshold,
             ) === true),
           responses: checkAnswerState ? responseScores : {},
-          ...(hasSavedScores ? { scores, answerSnapshot: structuredClone(answer) } : {}),
+          ...(hasSavedScores ? {
+            scores, answerSnapshot: structuredClone(answer), numericalFallbackChecked: true,
+          } : {}),
         };
       }
       const provenanceGraph = validation?.provenanceGraph ? structuredClone(validation.provenanceGraph) : undefined;
@@ -406,9 +422,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
       windowEvents.current.splice(0, currentWindowEvents.length);
 
-      // Get the answers with the new answer added, since above is dispatching and async, but we need it synchronously
-      const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers);
+      const iteration = funcIndex ? decryptIndex(funcIndex) : undefined;
+      const answersForSkipEvaluation = getStoredAnswersForSkipEvaluation(activeAnswers, { step: currentStep, funcIndex: iteration });
 
+      // Evaluate the current visit even if the asynchronous save hasn't reached the store yet.
       if (collectData) {
         answersForSkipEvaluation[identifier] = {
           answer: answerToPersist,
@@ -419,6 +436,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
           correctAnswer: correctAnswerConfig,
           store: entryStore,
         };
+      } else {
+        delete answersForSkipEvaluation[identifier];
       }
 
       const skipTarget = getSkipTargetStep(currentStep, sequence, participantSequence, answersForSkipEvaluation, studyConfig, committedValues);
@@ -426,8 +445,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const nextStep = skipTarget ?? currentStep + 1;
 
       navigated = true;
-      if (funcIndex && !skipped) {
-        navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(decryptIndex(funcIndex) + 1)}${window.location.search}`);
+      if (iteration !== undefined && !skipped) {
+        navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(iteration + 1)}${window.location.search}`);
       } else {
         navigate(`/${studyId}/${encryptIndex(nextStep)}${window.location.search}`);
       }

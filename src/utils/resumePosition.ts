@@ -1,15 +1,8 @@
 import type { GlobalStoreValues, StudyConfig } from '../parser/types';
 import type { Sequence, StoredAnswer } from '../store/types';
 import { findFuncBlock } from './getSequenceFlatMap';
-import { parseTrialOrder } from './parseTrialOrder';
+import { compareTrialPositions, parseTrialOrder, type TrialPosition } from './parseTrialOrder';
 import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from './skipConditions';
-
-export type TrialPosition = { step: number; funcIndex?: number };
-
-/** Orders positions along the participant's path; a dynamic block's bare step precedes its first iteration. */
-export function compareTrialPositions(a: TrialPosition, b: TrialPosition) {
-  return a.step - b.step || (a.funcIndex ?? -1) - (b.funcIndex ?? -1);
-}
 
 function getTrialPosition(answer: StoredAnswer): TrialPosition | null {
   const { step, funcIndex } = parseTrialOrder(answer.trialOrder);
@@ -32,13 +25,14 @@ export function getResumePosition(
 ): TrialPosition {
   const submitted = Object.values(answers).filter((answer) => answer.endTime > 0 && getTrialPosition(answer));
   const findSubmitted = (position: TrialPosition) => submitted.find((answer) => compareTrialPositions(getTrialPosition(answer)!, position) === 0);
-  const getSkipTarget = (position: TrialPosition, answer: StoredAnswer) => {
-    const answersUpToTrial = Object.fromEntries(Object.entries(answers).filter(([, other]) => {
-      const otherPosition = getTrialPosition(other);
-      return otherPosition && compareTrialPositions(otherPosition, position) <= 0;
-    }));
-    return getSkipTargetStep(position.step, sequence, flatSequence, getStoredAnswersForSkipEvaluation(answersUpToTrial), studyConfig, storesAfterSubmission[answer.identifier]);
-  };
+  const getSkipTarget = (position: TrialPosition, answer: StoredAnswer) => getSkipTargetStep(
+    position.step,
+    sequence,
+    flatSequence,
+    getStoredAnswersForSkipEvaluation(answers, position),
+    studyConfig,
+    storesAfterSubmission[answer.identifier],
+  );
 
   const endedAfter = (blockStep: number, endTime: number) => submitted.some((other) => getTrialPosition(other)!.step > blockStep && other.endTime > endTime);
 

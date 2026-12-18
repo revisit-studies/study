@@ -41,6 +41,28 @@ function responseValueKeysForHidden(responses: Response[], visibleIds: Set<strin
     .flatMap(responseValueKeys);
 }
 
+function matchesGlobalVisibility(
+  key: string,
+  condition: Extract<NonNullable<Response['visibleIf']>, { globalVariable: string }>,
+  store: GlobalStoreValues,
+) {
+  return Object.hasOwn(store, key) && compareResponseValues(store[key], condition.value, condition.comparison);
+}
+
+/** Participant input can change visibility, but the trial's entry store cannot. */
+export function canResponseBecomeVisible(id: string, responses: Response[], store: GlobalStoreValues): boolean {
+  const visited = new Set<string>();
+  let current = responses.find((response) => response.id === id);
+  while (current && !visited.has(current.id)) {
+    const condition = current.visibleIf;
+    if (!condition) return true;
+    if (condition.globalVariable !== undefined) return matchesGlobalVisibility(condition.globalVariable, condition, store);
+    visited.add(current.id);
+    current = responses.find((response) => response.id === condition.responseId);
+  }
+  return false;
+}
+
 /** Resolve dependencies before dependents, so hidden values cannot reveal another field.
  * Defaults are optional: persistence and replay must never invent answers.
  */
@@ -73,7 +95,7 @@ export function resolveResponseVisibility(
       let visible = true;
       if (condition) {
         if (condition.globalVariable !== undefined) {
-          visible = Object.hasOwn(store, condition.globalVariable) && compareResponseValues(store[condition.globalVariable], condition.value, condition.comparison);
+          visible = matchesGlobalVisibility(condition.globalVariable, condition, store);
         } else {
           const controller = byId.get(condition.responseId);
           visible = !!controller && visit(controller);
