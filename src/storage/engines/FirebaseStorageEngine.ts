@@ -24,7 +24,7 @@ import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
 import { StudyConfig } from '../../parser/types';
 import { ParticipantData } from '../types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
-import { isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
+import { CONVERSION_STATUS_KEY, isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
 import {
   LOCK_LEASE_MS, LockHolder, isSameLockHolder, parseLockHolder, startLeaseClock,
@@ -1479,19 +1479,15 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _copyDirectory(sourceDir: string, targetDir: string) {
-    try {
-      const sourceDirRef = ref(this.storage, sourceDir);
-      const sourceDirSnapshot = await listAll(sourceDirRef);
+    const sourceDirRef = ref(this.storage, sourceDir);
+    const sourceDirSnapshot = await listAll(sourceDirRef);
 
-      const copyPromises = sourceDirSnapshot.items.map((fileRef) => {
-        const sourceFilePath = fileRef.fullPath;
-        const targetFilePath = sourceFilePath.replace(sourceDir, targetDir);
-        return this._copyFile(sourceFilePath, targetFilePath);
-      });
-      await Promise.all(copyPromises);
-    } catch (error) {
-      console.error('Error copying file:', error);
-    }
+    const copies = await Promise.allSettled(sourceDirSnapshot.items.map((fileRef) => {
+      const targetFilePath = fileRef.fullPath.replace(sourceDir, targetDir);
+      return this._copyFile(fileRef.fullPath, targetFilePath);
+    }));
+    const failure = copies.find((copy) => copy.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 
   protected async _deleteDirectory(directoryPath: string) {
@@ -1634,18 +1630,40 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   private async _copyFile(sourceFilePath: string, targetFilePath: string) {
-    try {
-      const sourceFileRef = ref(this.storage, sourceFilePath);
-      const targetFileRef = ref(this.storage, targetFilePath);
-
+    const sourceFileRef = ref(this.storage, sourceFilePath);
+    const targetFileRef = ref(this.storage, targetFilePath);
+    const isRecording = isScreenRecordingPath(sourceFilePath.slice(sourceFilePath.indexOf('/') + 1));
+    const download = async () => {
       const sourceFileURL = await getDownloadURL(sourceFileRef);
-      const response = await fetch(sourceFileURL);
-      const blob = await response.blob();
+      const response = await (isRecording ? fetchFreshStorageObject(sourceFileURL) : fetch(sourceFileURL));
+      if (!response.ok) throw new Error(`Could not download ${sourceFilePath}: HTTP ${response.status}`);
+      return response.blob();
+    };
 
-      await uploadBytes(targetFileRef, blob);
-    } catch (error) {
-      console.error('Error copying file:', error);
+    if (!isRecording) {
+      await uploadBytes(targetFileRef, await download());
+      return;
     }
+
+    const readRecording = async () => {
+      const { generation: originalGeneration } = await getMetadata(sourceFileRef);
+      const blob = await download();
+      const { generation, customMetadata } = await getMetadata(sourceFileRef);
+      return generation === originalGeneration ? { blob, customMetadata } : undefined;
+    };
+    // Conversion replaces the bytes and status together. Retry if it finished during the download.
+    const recording = await readRecording() ?? await readRecording();
+    if (!recording) throw new Error(`Screen recording changed while copying ${sourceFilePath}`);
+
+    // Only copy the conversion marker. An unmarked recording can be converted after restore.
+    const status = recording.customMetadata?.[CONVERSION_STATUS_KEY];
+    let customMetadata: Record<string, string> | undefined;
+    if (status === 'converted' || status === 'failed') {
+      customMetadata = { [CONVERSION_STATUS_KEY]: status };
+    } else if (recording.customMetadata?.converted === 'true') {
+      customMetadata = { converted: 'true' };
+    }
+    await uploadBytes(targetFileRef, recording.blob, { customMetadata });
   }
 
   // Gets data from the user-management collection based on the inputted string

@@ -5,7 +5,9 @@ import { signInAnonymously, signOut } from '@firebase/auth';
 import {
   enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
-import { getBlob, getMetadata, uploadBytes } from 'firebase/storage';
+import {
+  getBlob, getMetadata, uploadBytes, type UploadMetadata,
+} from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
 import testConfigSimple2 from './testConfigSimple2.json';
@@ -24,11 +26,12 @@ type DocData = Record<string, string | number | boolean | null | object>;
 const firestoreData: Record<string, DocData> = {};
 const SERVER_TS_SENTINEL = { __sentinel: 'serverTimestamp' };
 const DELETE_FIELD_SENTINEL = { __sentinel: 'deleteField' };
+const MOCK_STORAGE_URL = 'https://storage.example.test/';
 const storageObjects: Record<string, string> = {};
 let failConfigActivation = false;
 let failSequenceReads = false;
 let failParticipantReads = false;
-const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string }> = {};
+const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string; generation?: string }> = {};
 const localStore: Record<string, string | number | object | null> = {};
 const authState: { currentUser: { email: string | null; uid: string } | null } = {
   currentUser: null,
@@ -67,7 +70,7 @@ vi.mock('firebase/storage', () => {
   return {
     getStorage: vi.fn(() => ({})),
     ref: vi.fn((_storage: object, path: string) => makeRef(path)),
-    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: { contentEncoding?: string }) => {
+    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: UploadMetadata) => {
       let text: string;
       if (blob instanceof Uint8Array) {
         // Store what a browser would read back: it decompresses gzip objects itself.
@@ -78,6 +81,7 @@ vi.mock('firebase/storage', () => {
         text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
       }
       storageObjects[refObj.path] = text;
+      storageMetadata[refObj.path] = { customMetadata: metadata?.customMetadata };
       return { ref: refObj };
     }),
     getMetadata: vi.fn((refObj: { path: string }) => {
@@ -98,7 +102,7 @@ vi.mock('firebase/storage', () => {
     }),
     getDownloadURL: vi.fn((refObj: { path: string }) => {
       if (refObj.path in storageObjects) {
-        return Promise.resolve(`mock-storage://${refObj.path}`);
+        return Promise.resolve(`${MOCK_STORAGE_URL}${refObj.path}`);
       }
       return Promise.reject(
         Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }),
@@ -106,12 +110,13 @@ vi.mock('firebase/storage', () => {
     }),
     deleteObject: vi.fn((refObj: { path: string }) => {
       delete storageObjects[refObj.path];
+      delete storageMetadata[refObj.path];
       return Promise.resolve();
     }),
     listAll: vi.fn((refObj: { path: string }) => {
       const prefix = refObj.path.endsWith('/') ? refObj.path : `${refObj.path}/`;
       const items = Object.keys(storageObjects)
-        .filter((k) => k.startsWith(prefix))
+        .filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/'))
         .map((k) => ({ path: k, fullPath: k }));
       return Promise.resolve({ items, prefixes: [] });
     }),
@@ -479,9 +484,9 @@ beforeAll(() => {
   const realFetch = globalThis.fetch.bind(globalThis);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const urlStr = url instanceof Request ? url.url : url.toString();
-    if (urlStr.startsWith('mock-storage://')) {
+    if (urlStr.startsWith(MOCK_STORAGE_URL)) {
       // Fresh reads add a cache-busting query parameter.
-      const path = urlStr.slice('mock-storage://'.length).split('?')[0];
+      const path = urlStr.slice(MOCK_STORAGE_URL.length).split('?')[0];
       const data = storageObjects[path] ?? '';
       return new Response(data, { status: 200 });
     }
@@ -3560,6 +3565,103 @@ describe.each([
     expect(restoreResponse.notifications![1].title).toBe('Success!');
     expect(restoreResponse.notifications![1].message).toBe('Successfully restored snapshot to live data.');
     expect(restoreResponse.notifications![1].color).toBe('green');
+  });
+
+  test.each([false, true])('preserves screen recording status through snapshot and restore (archive: %s)', async (archive) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recordings: Record<string, Record<string, string> | undefined> = {
+      converted: { conversionStatus: 'converted' },
+      failed: { conversionStatus: 'failed' },
+      legacy: { converted: 'true' },
+      pending: undefined,
+    };
+    const token = { firebaseStorageDownloadTokens: 'source-token', unrelated: 'source-only' };
+
+    for (const [name, customMetadata] of Object.entries(recordings)) {
+      const path = `${live}/screenRecording/${name}`;
+      storageObjects[path] = name;
+      storageMetadata[path] = { customMetadata: { ...token, ...customMetadata } };
+    }
+    const audioPath = 'audio/control';
+    storageObjects[`${live}/${audioPath}`] = 'audio';
+    storageMetadata[`${live}/${audioPath}`] = { customMetadata: token };
+
+    const now = new Date();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      expect((await storageEngine.createSnapshot(studyId, archive)).status).toBe('SUCCESS');
+      const [snapshot] = Object.keys(await storageEngine.getSnapshots(studyId));
+      for (const [name, customMetadata] of Object.entries(recordings)) {
+        const relativePath = `screenRecording/${name}`;
+        expect(storageObjects[`${snapshot}/${relativePath}`]).toBe(name);
+        expect(storageMetadata[`${snapshot}/${relativePath}`]?.customMetadata).toEqual(customMetadata);
+        expect(storageObjects[`${live}/${relativePath}`]).toBe(archive ? undefined : name);
+      }
+      expect(storageObjects[`${snapshot}/${audioPath}`]).toBe('audio');
+      expect(storageMetadata[`${snapshot}/${audioPath}`]?.customMetadata).toBeUndefined();
+
+      // Restoring over live data first archives it under a new timestamp.
+      vi.setSystemTime(now.getTime() + 1000);
+      expect((await storageEngine.restoreSnapshot(studyId, snapshot)).status).toBe('SUCCESS');
+      for (const [name, customMetadata] of Object.entries(recordings)) {
+        const restored = `${live}/screenRecording/${name}`;
+        expect(storageObjects[restored]).toBe(name);
+        expect(storageMetadata[restored]?.customMetadata).toEqual(customMetadata);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('copies matching bytes and status if the recording is converted during the download', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recording = `${live}/screenRecording/p1_task1`;
+    storageObjects[recording] = 'raw bytes';
+    storageMetadata[recording] = { generation: '1' };
+
+    const download = vi.mocked(fetch).getMockImplementation()!;
+    await vi.mocked(fetch).withImplementation(async (input, init) => {
+      const response = await download(input, init);
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.startsWith(`${MOCK_STORAGE_URL}${recording}`) && storageMetadata[recording].generation === '1') {
+        storageObjects[recording] = 'converted bytes';
+        storageMetadata[recording] = { generation: '2', customMetadata: { conversionStatus: 'converted' } };
+      }
+      return response;
+    }, async () => {
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+    });
+
+    const [snapshot] = Object.keys(await storageEngine.getSnapshots(studyId));
+    const copied = `${snapshot}/screenRecording/p1_task1`;
+    expect(storageObjects[copied]).toBe('converted bytes');
+    expect(storageMetadata[copied]?.customMetadata).toEqual({ conversionStatus: 'converted' });
+  });
+
+  test.each(['archive', 'restore'])('keeps live data if the recording cannot be copied before %s', async (action) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recording = `${live}/screenRecording/p1_task1`;
+    const snapshot = `${live}-snapshot-2026-01-01T00:00:00`;
+    const savedRecording = `${snapshot}/screenRecording/p1_task1`;
+    storageObjects[recording] = 'live bytes';
+    storageObjects[savedRecording] = 'snapshot bytes';
+
+    const readMetadata = vi.mocked(getMetadata).getMockImplementation()!;
+    await vi.mocked(getMetadata).withImplementation((reference) => (
+      reference.fullPath === recording ? Promise.reject(new Error('read failed')) : readMetadata(reference)
+    ), async () => {
+      const response = action === 'archive'
+        ? await storageEngine.createSnapshot(studyId, true)
+        : await storageEngine.restoreSnapshot(studyId, snapshot);
+      expect(response.status).toBe('FAILED');
+    });
+
+    expect(storageObjects[recording]).toBe('live bytes');
+    expect(await storageEngine.getSnapshots(studyId)).toEqual({});
   });
 
   // ── initializeStudyDb ───────────────────────────────────────────────────────

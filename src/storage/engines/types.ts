@@ -3277,6 +3277,24 @@ export abstract class StorageEngine {
     studyId: string,
     deleteData: boolean,
   ): Promise<ActionResponse> {
+    try {
+      return await this.captureSnapshot(studyId, deleteData);
+    } catch (error) {
+      console.error('Error creating snapshot', error);
+      return {
+        status: 'FAILED',
+        error: {
+          title: 'Failed to Create Snapshot.',
+          message: 'The study data could not be copied to a snapshot.',
+        },
+      };
+    }
+  }
+
+  private async captureSnapshot(
+    studyId: string,
+    deleteData: boolean,
+  ): Promise<ActionResponse> {
     const sourceName = `${this.collectionPrefix}${studyId}`;
     const hasLiveData = this.getEngine() === 'localStorage'
       ? await this._directoryExists(`${sourceName}/participants`)
@@ -3403,7 +3421,7 @@ export abstract class StorageEngine {
     // Snapshot current collection
     const successNotifications: RevisitNotification[] = [];
     try {
-      const createSnapshotResponse = await this.createSnapshot(studyId, true);
+      const createSnapshotResponse = await this.captureSnapshot(studyId, true);
       if (createSnapshotResponse.status === 'FAILED') {
         console.warn('No live data to capture.');
         successNotifications.push({
