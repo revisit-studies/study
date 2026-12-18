@@ -3324,6 +3324,29 @@ describe('sampled factors resolve to one list per participant', () => {
     });
   });
 
+  test('omits a nested sampled block with no eligible components before adding its interruptions', async () => {
+    const config = sampleConfig([{
+      type: 'factor',
+      id: 'armed',
+      factor: 'sampled',
+      components: 'arm_{{color}}',
+      interruptions: [{ spacing: 'random', numInterruptions: 1, components: ['confidence'] }],
+    }], { arm: ['control', 'treatment'] });
+    config.components = { confidence: { type: 'questionnaire', response: [] } };
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: 'control' } },
+      ])),
+    };
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      expect(getSequenceFlatMap(sequence).filter((id) => id !== 'end')).toHaveLength(sequence.parameters?.arm === 'control' ? 3 : 0);
+    });
+  });
+
   test.each(['partial', 'empty'] as const)('keeps sampling conditions with any eligible component (%s)', async (kind) => {
     const config = sampleConfig([{
       type: 'factor', id: 'armed', factor: 'sampled', components: kind === 'partial' ? ['arm_{{color}}', 'trial'] : 'arm_{{color}}',

@@ -230,10 +230,12 @@ function filterCompiledSequenceByBetweenSubjectsAssignment(
       config,
       assignment,
     );
+    // A sampled block keeps no components until it is resolved, so check its conditions.
     return isDynamicBlock(filteredComponent)
       || isFactorBlock(filteredComponent)
-      || isFactorRuntimePlanBlock(filteredComponent)
-      || filteredComponent.components.length > 0
+      || (isFactorRuntimePlanBlock(filteredComponent)
+        ? Object.values(filteredComponent.conditionComponents).some((componentIds) => componentIds.length > 0)
+        : filteredComponent.components.length > 0)
       ? [filteredComponent]
       : [];
   });
