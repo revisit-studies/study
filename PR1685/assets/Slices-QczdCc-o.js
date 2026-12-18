@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";var n=e(t(),1);function r({arcs:e}){return(0,n.jsx)(`g`,{children:e.map((e,t)=>(0,n.jsx)(`path`,{d:e(),fill:`transparent`,stroke:`currentColor`},t))})}export{r as Slices};

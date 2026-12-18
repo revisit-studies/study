@@ -1,0 +1,1 @@
+function e(e){return typeof e==`string`&&e.toLowerCase().includes(`chart`)?null:`Include the word "chart".`}export{e as validate};

@@ -1,0 +1,1 @@
+import{p as e}from"./useIsAnalysis-Ce6T_PRw.js";import{C as t,E as n,g as r,r as i,t as a}from"./utils-DU7OmmrA.js";function o(){let{funcIndex:o}=e(),s=t(),c=i(),l=a(),u=o&&typeof c==`number`?`${s[c]}_${c}_${l}_${r(o)}`:`${l}_${c}`;return n(e=>e.answers[u])}export{o as t};

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Test Device Restriction",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-02-23",
+    "description": "A demo for validating display/browser/device/input study rules. Learn more about [device restrictions](https://revisit.dev/docs/designing-studies/device-restrictions/) in the docs.",
+    "organizations": [
+      "University of Utah",
+      "WPI"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false
+  },
+  "studyRules": {
+    "display": {
+      "minHeight": 400,
+      "minWidth": 800
+    },
+    "browsers": {
+      "allowed": [
+        {
+          "name": "chrome",
+          "minVersion": 100
+        },
+        {
+          "name": "firefox",
+          "minVersion": 100
+        },
+        {
+          "name": "safari",
+          "minVersion": 10
+        }
+      ],
+      "blockedMessage": "You must be on a relatively modern browser, Chrome 100 or later, Firefox 100 or later, Safari 10 or later."
+    },
+    "devices": {
+      "allowed": [
+        "desktop"
+      ],
+      "blockedMessage": "This study only works on desktop devices."
+    },
+    "inputs": {
+      "allowed": [
+        "mouse"
+      ],
+      "blockedMessage": "This study only works with mouse input."
+    }
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "test-device-restriction/assets/introduction.md",
+      "response": []
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction"
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-BCiCTKAo.js";import{t}from"./jsx-runtime-BB9-612F.js";var n=e(t(),1);function r({data:e,barWidth:t,yScale:r}){return(0,n.jsx)(`g`,{children:e.map((e,i)=>(0,n.jsx)(`rect`,{x:t/2,y:r(e[0][1]),width:t,height:r(e[0][0])-r(e[0][1]),fill:`transparent`,stroke:`currentColor`},i))})}export{r as StackedBars};

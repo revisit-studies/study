@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html data-revisit-app-shell lang="en">
+  <head>
+    <link rel="preconnect" href="https://supabase.revisit.dev" crossorigin="anonymous">
+    <link rel="preload" href="/study/dev-supabase/global.json" as="fetch" crossorigin="anonymous">
+
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/study/dev-supabase/revisitAssets/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/study/dev-supabase/revisitAssets/favicon.svg" />
+    <link rel="apple-touch-icon" href="/study/dev-supabase/revisitAssets/apple-touch-icon.png" />
+    <link rel="manifest" href="/study/dev-supabase/revisitAssets/site.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The landing route sets the same title. Link preview, canonical, and robots tags are added at build time by scripts/link-previews.mjs. -->
+    <title>Interactive Visualization User Studies | ReVISit</title>
+    <meta name="description" content="Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ReVISit Studies",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web browser",
+        "browserRequirements": "Requires JavaScript.",
+        "isAccessibleForFree": true,
+        "isBasedOn": "https://github.com/revisit-studies/study",
+        "softwareHelp": { "@type": "WebSite", "name": "reVISit documentation", "url": "https://revisit.dev/" }
+      }
+    </script>
+
+    <!-- Required for react browser router on GitHub pages -->
+    <script type="text/javascript">
+      // Single Page Apps for GitHub Pages
+      // MIT License
+      // https://github.com/rafgraph/spa-github-pages
+      // This script checks to see if a redirect is present in the query string,
+      // converts it back into the correct url and adds it to the // browser's history using window.history.replaceState(...),
+      // which won't cause the browser to attempt to load the new url.
+      // When the single page app is loaded further down in this file,
+      // the correct url will be waiting in the browser's history for
+      // the single page app to route accordingly.
+      (function(l) {
+        if (l.search[1] === '/' ) {
+          var decoded = l.search.slice(1).split('&').map(function(s) { 
+            return s.replace(/~and~/g, '&')
+          }).join('?');
+          window.history.replaceState(null, null,
+              l.pathname.slice(0, -1) + decoded + l.hash
+          );
+        }
+      }(window.location))
+    </script>
+
+    <script type="module" crossorigin src="/study/dev-supabase/assets/index-C-f7_gIu.js"></script>
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/rolldown-runtime-BCiCTKAo.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/react-D2YmWxFb.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/react-dom-DfRvcsU6.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/use-id-DV1r9CUt.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/clsx-DB0hHKMi.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/jsx-runtime-BB9-612F.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Box-Ddx8LLCZ.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/windowFocus-CQO913J6.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/use-merged-ref-OPpEynK-.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-size-DgEgv4ew.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Loader-Be1W6mjb.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/UnstyledButton-BYEbTIba.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/CloseButton-D6KSPBwe.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-default-z-index-yYa8620z.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/DirectionProvider-C1c16Ldu.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Transition-KYFda0M2.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/floating-ui.react-dom-bzWYRf1_.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/floating-ui.react-obdCL8lG.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Tooltip-PUF39MWi.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/tslib.es6-DteQjo3r.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Combination-BTHzPA0k.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/storageEngineHooks-B5OcFIWp.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/useIsAnalysis-gsJ1DDaC.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Button-Tji68ASi.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/use-uncontrolled-CSE0gzxw.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-contrast-color-BONBEy-9.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-auto-contrast-value-BTPwFOS2.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Input-DqEXbWeU.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/InlineInput-Dh3fgrf3.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/core-CAhpTBfQ.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/parseTrialOrder-Bmedsfgh.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/provenance-CU8VrUYE.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/StartupContext-CKuv4arV.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/preload-helper-BI6p4H5G.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/utils-CGjSOQdr.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/responseVisibility-2X5VISLg.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/skipConditions-DPg7Xroi.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/create-safe-context-iT9E600d.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/to-int-WF7pdibm.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/ScrollArea-8SZD1qs7.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-sorted-breakpoints-CMbEoqT3.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/noop-mXPS5vjY.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Paper-DJW6kYga.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/LoadingOverlay-Nj7oD0Xl.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/InputBase-DbYmKiWP.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/createReactComponent-7KSIIO8I.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/v4-DDdyfk2q.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/deferredModules-DiQHRPZ-.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Text-BwH7lp6Q.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Anchor-D8AxCyuW.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Container-CQCJ95TZ.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Flex-CSXhsYye.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Image-BCVwuBzU.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Title-l_4doJm0.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Prefix-xJELgy4X.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Code-yVrlPgSc.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/List-DpNN8hzn.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/lib-BoPt0C3a.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/ReactMarkdownWrapper-CvMhFBqN.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/useStudyRecordings-5rIvgghM.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/globalStoreHistory-aE0ZBjv9.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/useGlobalStore-Dg-DdJWg.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Alert-CSDGTOiy.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/IconInfoCircle-D_ujNK5r.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/useStoredAnswer-qZxtqYpc.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/useRecording-B_kl8YJB.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/clamp-BVhf2JRQ.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/Slider.module-ZWHSgsQo.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/use-move-Bd9Ri1ma.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/get-env-MimdSsZv.js">
+    <link rel="modulepreload" crossorigin href="/study/dev-supabase/assets/gamepadButtons-CKKBB8W1.js">
+    <link rel="stylesheet" crossorigin href="/study/dev-supabase/assets/index-CoPUJHhS.css">
+      <meta name="robots" content="noindex" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Berlin Numeracy Test" />
+    <meta property="og:image" content="https://revisit.dev/study/dev-supabase/revisitAssets/social-card.png" />
+    <meta name="twitter:card" content="summary" />
+  </head>
+  <body style="margin: 0;">
+    <style>
+      /* Global style overrides */
+      .no-last-child-bottom-padding > *:last-child {
+        padding-bottom: 0 !important;
+      }
+
+      .no-last-child-bottom-padding {
+        font-weight: 500;
+      }
+
+      .required-asterisk {
+        color: var(--mantine-color-red-text);
+        margin-left: 4px;
+      }
+    </style>
+
+    <!-- Fallback for crawlers and visitors without JavaScript; React replaces it on mount. -->
+    <div id="root">
+      <main style="max-width: 640px; margin: 48px auto; padding: 0 16px; font-family: system-ui, sans-serif; line-height: 1.5;">
+        <h1>ReVISit Studies</h1>
+        <p>
+          Studies built with reVISit, an open-source framework for designing, running, and analyzing user studies of interactive data visualizations.
+          Study designers write a JSON study configuration, and reVISit handles the participant flow, data collection, and analysis.
+        </p>
+        <p>
+          Learn more on the <a href="https://revisit.dev/">reVISit website</a>, follow the <a href="https://revisit.dev/docs/getting-started/">getting started guide</a>,
+          or view the source on <a href="https://github.com/revisit-studies/study">GitHub</a>.
+        </p>
+        <noscript><p>These studies run in your browser and need JavaScript.</p></noscript>
+      </main>
+    </div>
+  </body>
+</html>

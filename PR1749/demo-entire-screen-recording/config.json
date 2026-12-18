@@ -1,0 +1,80 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Entire Screen Recording",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-11-17",
+    "description": "A demo requiring participants to share an entire monitor during a recorded task. Learn more about [recording the entire screen](https://revisit.dev/docs/designing-studies/record-screen/) in the docs.",
+    "organizations": [
+      "University of Utah",
+      "WPI"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-entire-screen-recording/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "withSidebar": true,
+    "recordScreen": true,
+    "requireEntireScreen": true,
+    "allowPauseRecording": true
+  },
+  "importedLibraries": [
+    "screen-recording"
+  ],
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "recordScreen": false,
+      "path": "demo-entire-screen-recording/assets/introduction.md",
+      "response": []
+    },
+    "recorded_task": {
+      "type": "website",
+      "path": "demo-html/assets/bar-chart-interaction.html",
+      "instruction": "**Click on the largest bar.**",
+      "instructionLocation": "aboveStimulus",
+      "nextButtonLocation": "sidebar",
+      "style": {
+        "height": "480px"
+      },
+      "parameters": {
+        "barData": [
+          0.32,
+          0.01,
+          1.2,
+          1.3,
+          0.82,
+          0.4,
+          0.3
+        ]
+      },
+      "response": [
+        {
+          "id": "selected-bar",
+          "prompt": "Your selected answer:",
+          "location": "sidebar",
+          "type": "reactive"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "selected-bar",
+          "answer": 1.3
+        }
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      "$screen-recording.components.screenRecordingPermission",
+      "recorded_task"
+    ]
+  }
+}
