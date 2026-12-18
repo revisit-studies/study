@@ -1,6 +1,7 @@
 import { Alert, Anchor, Text } from '@mantine/core';
 import { Answer, Response, ResponseFeedback } from '../../parser/types';
 import { useStoreDispatch, useStoreActions } from '../../store/store';
+import { getFiniteNumericAnswer } from '../../utils/correctAnswer';
 
 export function getTrainingFeedbackText(text: ResponseFeedback['correctText'], attemptsUsed: number): string | undefined {
   return Array.isArray(text) ? text[Math.min(Math.max(0, attemptsUsed - 1), text.length - 1)] : text;
@@ -15,10 +16,12 @@ export function formatTrainingFeedback(text: string, attemptsUsed: number, train
 }
 
 /** Describe all accepted answers when training attempts are exhausted. */
-export function formatCorrectAnswer(answer: Answer): string {
+export function formatCorrectAnswer(answer: Answer, responseType: Response['type']): string {
   const format = (value: unknown) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
-  let primary = answer.answer === undefined ? undefined : format(answer.answer);
-  // With an answer, the bounds only mark almost-correct values, so reveal the answer itself.
+  const hasNumericBounds = (responseType === 'numerical' || responseType === 'slider')
+    && (answer.acceptableLow !== undefined || answer.acceptableHigh !== undefined);
+  const preferred = hasNumericBounds && getFiniteNumericAnswer(answer.answer) === undefined ? undefined : answer.answer;
+  let primary = preferred === undefined ? undefined : format(preferred);
   if (primary === undefined) {
     if (answer.acceptableLow !== undefined && answer.acceptableHigh !== undefined) {
       primary = `${answer.acceptableLow} to ${answer.acceptableHigh} (inclusive)`;

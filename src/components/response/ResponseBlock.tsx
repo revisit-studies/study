@@ -1395,7 +1395,7 @@ export function ResponseBlock({
       <Box className={`responseBlock responseBlock-${location}`} style={style}>
         {applicableResponses.map((response) => {
           const configCorrectAnswer = config.correctAnswer?.find((answer) => answer.id === response.id);
-          const correctAnswer = configCorrectAnswer ? formatCorrectAnswer(configCorrectAnswer) : undefined;
+          const correctAnswer = configCorrectAnswer ? formatCorrectAnswer(configCorrectAnswer, response.type) : undefined;
           // Check if this response is in the current location
           const isInCurrentLocation = responses.some((r) => r.id === response.id);
 

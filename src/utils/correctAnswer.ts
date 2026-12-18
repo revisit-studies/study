@@ -21,6 +21,11 @@ type ResponseFunctionModule = {
 
 export const RESPONSE_CORRECTNESS_THRESHOLD = 1;
 
+export function getFiniteNumericAnswer(value: unknown): number | undefined {
+  const numericValue = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof numericValue === 'number' && Number.isFinite(numericValue) ? numericValue : undefined;
+}
+
 function getCorrectAnswerBoundsError(answer: Answer): string | undefined {
   const { acceptableLow, acceptableHigh } = answer;
   if (acceptableLow === undefined && acceptableHigh === undefined) return undefined;
@@ -33,11 +38,7 @@ function getCorrectAnswerBoundsError(answer: Answer): string | undefined {
   if (answer.answer === undefined) return undefined;
   // A templated answer is only known once participant parameters resolve.
   if (typeof answer.answer === 'string' && /\{\{\s*[A-Za-z_][\w-]*\s*\}\}/.test(answer.answer)) return undefined;
-  const numericAnswer = typeof answer.answer === 'number'
-    ? Number.isFinite(answer.answer) ? answer.answer : undefined
-    : typeof answer.answer === 'string' && answer.answer.trim() !== '' && Number.isFinite(Number(answer.answer))
-      ? Number(answer.answer)
-      : undefined;
+  const numericAnswer = getFiniteNumericAnswer(answer.answer);
   if (numericAnswer === undefined) return 'answer must be a finite number when numeric bounds are set';
   if (acceptableLow !== undefined && numericAnswer < acceptableLow) return `answer must be greater than or equal to acceptableLow (${acceptableLow})`;
   if (acceptableHigh !== undefined && numericAnswer > acceptableHigh) return `answer must be less than or equal to acceptableHigh (${acceptableHigh})`;
@@ -357,12 +358,12 @@ export function responseAnswerIsCorrect(
   return compareResponseValues(responseUserAnswer, responseCorrectAnswer, 'equals');
 }
 
-/** A value within acceptableLow/acceptableHigh that does not match the configured answer is almost correct. */
+/** A value within the bounds that differs from a finite preferred answer can be almost correct. */
 export function responseAnswerIsAlmostCorrect(
   responseUserAnswer: StoredAnswer['answer'][string] | undefined,
   correctAnswer: Answer | undefined,
 ): boolean {
-  if (correctAnswer?.answer === undefined
+  if (!correctAnswer || getFiniteNumericAnswer(correctAnswer.answer) === undefined
     || (correctAnswer.acceptableLow === undefined && correctAnswer.acceptableHigh === undefined)) return false;
   return responseAnswerIsCorrect(responseUserAnswer, undefined, correctAnswer.acceptableLow, correctAnswer.acceptableHigh)
     && !responseAnswerIsCorrect(responseUserAnswer, correctAnswer.answer, undefined, undefined, {

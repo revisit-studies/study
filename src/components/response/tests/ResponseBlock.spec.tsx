@@ -34,6 +34,7 @@ import type * as ResponseUtilsModule from '../utils';
 import { preloadStudyModules } from '../../../utils/studyModules';
 import { createEmptyProvenance } from '../../../store/provenance';
 import { resolveGlobalStoreResponses } from '../../../utils/globalStore';
+import { scoreResponseAnswer } from '../../../utils/correctAnswer';
 
 // Study code under src/public loads on demand; these tests read it synchronously.
 beforeAll(async () => {
@@ -273,17 +274,22 @@ vi.mock('../ResponseSwitcher', async (importOriginal) => {
   return { ResponseSwitcher };
 });
 
-vi.mock('../FeedbackAlert', async (importOriginal) => ({
-  ...await importOriginal<typeof FeedbackAlertModule>(),
-  FeedbackAlert: ({ response, alertConfig }: { response: { id: string }; alertConfig: Record<string, { visible: boolean; title: string; message: string; color?: string; hint?: string; showHelpTextLink?: boolean; fitHeight?: boolean }> }) => (
-    alertConfig[response.id]?.visible ? (
-      <div data-testid={`feedback-alert-${response.id}`} data-title={alertConfig[response.id].title} data-color={alertConfig[response.id].color} data-show-help-text-link={alertConfig[response.id].showHelpTextLink} data-fit-height={alertConfig[response.id].fitHeight}>
-        {alertConfig[response.id].message}
-        {alertConfig[response.id].hint && <p>{alertConfig[response.id].hint}</p>}
-      </div>
-    ) : null
-  ),
-}));
+vi.mock('../FeedbackAlert', async (importOriginal) => {
+  const actual = await importOriginal<typeof FeedbackAlertModule>();
+  return {
+    ...actual,
+    FeedbackAlert: (props: Parameters<typeof actual.FeedbackAlert>[0]) => {
+      if (realResponseControls.enabled) return <actual.FeedbackAlert {...props} />;
+      const alert = props.alertConfig[props.response.id];
+      return alert?.visible ? (
+        <div data-testid={`feedback-alert-${props.response.id}`} data-title={alert.title} data-color={alert.color} data-show-help-text-link={alert.showHelpTextLink} data-fit-height={alert.fitHeight}>
+          {alert.message}
+          {alert.hint && <p>{alert.hint}</p>}
+        </div>
+      ) : null;
+    },
+  };
+});
 
 vi.mock('../../NextButton', () => ({
   NextButton: ({
@@ -3052,6 +3058,52 @@ describe('ResponseBlock with saved answers and real controls', () => {
       </MantineProvider>
     );
   }
+
+  test.each([
+    {
+      type: 'numerical', preferred: '{{missing}}', title: 'Correct Answer', text: 'The correct answer was: 10 to 20 (inclusive).',
+    },
+    {
+      type: 'slider', preferred: Infinity, title: 'Correct Answer', text: 'The correct answer was: 10 to 20 (inclusive).',
+    },
+    {
+      type: 'slider', preferred: '17', title: 'Almost Correct', text: /The correct answer is 17, but your response is within an acceptable margin of error/,
+    },
+  ] as const)('shows $title for an in-range $type answer with preferred value $preferred', async ({
+    type, preferred, title, text,
+  }) => {
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      provideFeedback: true,
+      trainingAttempts: 1,
+      response: [type === 'numerical'
+        ? {
+          id: 'q1', type, prompt: 'Estimate', default: 15,
+        }
+        : {
+          id: 'q1', type, prompt: 'Estimate', default: 15, options: [{ label: '0', value: 0 }, { label: '30', value: 30 }],
+        }],
+      correctAnswer: [{
+        id: 'q1', answer: preferred, acceptableLow: 10, acceptableHigh: 20,
+      }],
+    };
+    const status = makeStoredAnswer({
+      identifier: 'trial1_0', componentName: 'trial1', correctAnswer: config.correctAnswer,
+    });
+    const studyStore = await makeStudyStore({}, { trial1_0: status });
+    render(withStore(studyStore, <ResponseBlocks config={config} />));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check Answer' })); });
+
+    expect(studyStore.store.getState().checkAnswer.trial1_0).toMatchObject({
+      attemptsUsed: 1, correct: true, responses: { q1: true }, checkedAnswers: { q1: 15 },
+    });
+    expect(scoreResponseAnswer(15, config.correctAnswer?.[0], config.response[0])).toBe(1);
+    const alert = within(screen.getByRole('alert'));
+    expect(alert.getByText(title)).toBeTruthy();
+    if (title === 'Correct Answer') expect(alert.getByText('You have answered the question correctly.')).toBeTruthy();
+    expect(alert.getByText(text)).toBeTruthy();
+    expect(alert.queryByText(/\{\{missing\}\}|Infinity/)).toBeNull();
+  });
 
   test('publishes restored answers and validity for both locations without an edit', async () => {
     const config: IndividualComponent = {
