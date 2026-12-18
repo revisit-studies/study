@@ -5,7 +5,7 @@ export const PARAMETER_TOKENS = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
 export function getNumericalAnswerFields({
   answer, acceptableAnswers, acceptableLow, acceptableHigh,
 }: Answer) {
-  // Built-in grading uses bounds instead of the preferred answer when either bound is present.
+  // Bounds can grade independently of a templated preferred answer.
   return [
     ...(acceptableLow === undefined && acceptableHigh === undefined ? [{ field: 'answer', value: answer }] : []),
     ...(acceptableAnswers ?? []).map((value, alternative) => ({ field: `acceptableAnswers/${alternative}`, value })),

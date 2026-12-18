@@ -19,6 +19,8 @@ import { syncChannel, syncEmitter } from '../../../utils/syncReplay';
 
 let mockColorScheme = 'light';
 let mockSearchParams = new URLSearchParams('participantId=p1');
+let mockIsAnalysis = false;
+let mockStorageEngine: Record<string, ReturnType<typeof vi.fn>> | null = null;
 
 vi.mock('wavesurfer-react', () => ({
   WaveSurfer: vi.fn(({ children }: { children?: ReactNode }) => <div data-testid="wavesurfer">{children}</div>),
@@ -60,7 +62,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('../../../storage/storageEngineHooks', () => ({
-  useStorageEngine: () => ({ storageEngine: null }),
+  useStorageEngine: () => ({ storageEngine: mockStorageEngine }),
 }));
 
 vi.mock('../TaskProvenanceTimeline', () => ({
@@ -68,15 +70,11 @@ vi.mock('../TaskProvenanceTimeline', () => ({
 }));
 
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({
-  useIsAnalysis: () => false,
+  useIsAnalysis: () => mockIsAnalysis,
 }));
 
 vi.mock('../Timer', () => ({
-  Timer: () => <div data-testid="timer" />,
-}));
-
-vi.mock('../../../utils/humanReadableDuration', () => ({
-  youtubeReadableDuration: (ms: number) => String(ms),
+  Timer: ({ children }: { children?: ReactNode }) => <svg data-testid="timer">{children}</svg>,
 }));
 
 vi.mock('../../../store/hooks/useEvent', () => ({
@@ -168,7 +166,13 @@ function makeNode(
 
 const rootNode = makeNode('root');
 
-beforeEach(() => { vi.clearAllMocks(); mockColorScheme = 'light'; });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockColorScheme = 'light';
+  mockReplayContext.duration = 0;
+  mockIsAnalysis = false;
+  mockStorageEngine = null;
+});
 afterEach(() => { cleanup(); });
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -220,6 +224,13 @@ describe('TaskProvenanceTimeline', () => {
       <RealTaskProvenanceTimeline xScale={xScale} provenanceGraph={provenanceGraph} width={500} height={50} currentNode={null} trialName="trial_0" startTime={0} margin={margin} />,
     );
     expect(html).toContain('<svg');
+  });
+
+  test('draws only the baseline when the trial has no provenance', () => {
+    const html = renderToStaticMarkup(
+      <RealTaskProvenanceTimeline xScale={xScale} provenanceGraph={null} width={500} height={50} currentNode={null} trialName="trial_0" startTime={0} margin={margin} />,
+    );
+    expect(html).toContain('data-testid="task-provenance-baseline"');
   });
 
   test('applies left margin as marginLeft style', () => {
@@ -415,6 +426,126 @@ describe('AudioProvenanceVis', () => {
     expect(waveform.destroy).not.toHaveBeenCalled();
   });
 
+  test('shades pause and mute intervals at their trial-relative positions', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [999, 'recording', 'paused'],
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'paused'],
+          [2500, 'recording', 'paused'],
+          [3000, 'recording', 'unmuted'],
+          [4000, 'recording', 'resumed'],
+          [6001, 'recording', 'paused'],
+        ],
+      }),
+    };
+    const {
+      getByRole, getByText, queryAllByRole, rerender,
+    } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const pause = getByRole('img', { name: 'Recordings paused from 00:01 to 00:03' });
+    expect(pause.getAttribute('x')).toBe('112');
+    expect(pause.getAttribute('width')).toBe('184');
+    // A pause stops every recording, so it covers the audio and provenance rows.
+    expect(pause.getAttribute('height')).toBe('74');
+    expect(getByText('Paused').getAttribute('x')).toBe('132');
+    const mute = getByRole('img', { name: 'Microphone muted from 0s to 00:02' });
+    expect(mute.getAttribute('x')).toBe('20');
+    expect(mute.getAttribute('width')).toBe('184');
+    expect(queryAllByRole('img')).toHaveLength(2);
+
+    rerender(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    expect(queryAllByRole('img')).toHaveLength(0);
+  });
+
+  test('shades an open pause through trial end and ignores an unmatched resume', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1100, 'recording', 'resumed'],
+          [3000, 'recording', 'paused'],
+        ],
+      }),
+    };
+    const { getByRole, queryAllByRole } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const pause = getByRole('img', { name: 'Recordings paused from 00:02 to 00:05' });
+    expect(pause.getAttribute('x')).toBe('204');
+    expect(pause.getAttribute('width')).toBe('276');
+    expect(queryAllByRole('img')).toHaveLength(1);
+  });
+
+  test('shows browsed-away stretches on a provenance row even without provenance', () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [2000, 'visibility', 'hidden'],
+          [3000, 'visibility', 'visible'],
+        ],
+      }),
+    };
+    const { getByRole, queryByTestId, rerender } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+
+    expect(queryByTestId('provenance-timeline')).not.toBeNull();
+    const away = getByRole('img', { name: 'Browsed away from 00:01 to 00:02' });
+    expect(away.getAttribute('x')).toBe('112');
+    expect(away.getAttribute('y')).toBe('49');
+    expect(away.getAttribute('height')).toBe('25');
+
+    rerender(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    expect(queryByTestId('provenance-timeline')).toBeNull();
+  });
+
+  test('does not add an empty provenance row for a mute when the trial has no audio or provenance', async () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'unmuted'],
+        ],
+      }),
+    };
+    const { queryByTestId } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { onMount?.({ setOptions: vi.fn() } as unknown as WaveSurferType); });
+
+    expect(queryByTestId('provenance-timeline')).toBeNull();
+  });
+
+  test('covers only the provenance row with a pause and hides mutes when the trial has no audio', async () => {
+    mockReplayContext.duration = 5;
+    const answers = {
+      trial_0: makeStoredAnswer({
+        startTime: 1000,
+        endTime: 6000,
+        windowEvents: [
+          [1000, 'recording', 'muted'],
+          [2000, 'recording', 'paused'],
+          [4000, 'recording', 'resumed'],
+        ],
+      }),
+    };
+    const { getByRole, queryByRole } = render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { onMount?.({ setOptions: vi.fn() } as unknown as WaveSurferType); });
+
+    const pause = getByRole('img', { name: 'Recordings paused from 00:01 to 00:03' });
+    expect(pause.getAttribute('y')).toBe('0');
+    expect(pause.getAttribute('height')).toBe('25');
+    expect(queryByRole('img', { name: /Microphone muted/ })).toBeNull();
+  });
+
   test('does not load a stale task that is absent from the participant answers', async () => {
     const { queryByTestId } = await act(async () => render(
       <AudioProvenanceVis {...defaultProps} />,
@@ -497,5 +628,162 @@ describe('AudioProvenanceVis — syncEmitter listeners', () => {
     unmount();
     expect(vi.mocked(syncEmitter.off)).toHaveBeenCalledWith('participantId', expect.any(Function));
     expect(vi.mocked(syncEmitter.off)).toHaveBeenCalledWith('trialOrder', expect.any(Function));
+  });
+});
+
+describe('AudioProvenanceVis — waveform loading', () => {
+  const cachedPeaks = { peaks: [[0.1, -0.2]], duration: 5 };
+  const decodedPeaks = [[0.3, -0.4]];
+
+  function makeWaveSurfer() {
+    return {
+      load: vi.fn(async (_url: string, _peaks?: number[][], _duration?: number) => { }),
+      exportPeaks: vi.fn(() => decodedPeaks),
+      getDuration: vi.fn(() => 4.5),
+      getMediaElement: vi.fn(() => document.createElement('audio')),
+      getWidth: vi.fn(() => 100),
+      seekTo: vi.fn(),
+      on: vi.fn(),
+      empty: vi.fn(),
+      setOptions: vi.fn(),
+    };
+  }
+
+  function makeStorageEngine(overrides: Record<string, ReturnType<typeof vi.fn>> = {}) {
+    return {
+      getAudioUrl: vi.fn().mockResolvedValue('https://example.com/audio.webm'),
+      getScreenRecordingUrl: vi.fn().mockResolvedValue(null),
+      getWaveformPeaks: vi.fn().mockResolvedValue(null),
+      saveWaveformPeaks: vi.fn().mockResolvedValue(undefined),
+      ...overrides,
+    };
+  }
+
+  async function mountWaveSurfer(waveSurfer: ReturnType<typeof makeWaveSurfer>, answers: Record<string, StoredAnswer> = answersWithTask) {
+    render(<AudioProvenanceVis {...defaultProps} answers={answers} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    await act(async () => { await onMount?.(waveSurfer as unknown as WaveSurferType); });
+  }
+
+  beforeEach(() => {
+    mockIsAnalysis = true;
+    mockSearchParams = new URLSearchParams('participantId=p1');
+  });
+
+  test('decodes the audio and caches its peaks when nothing is cached', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(mockStorageEngine.getScreenRecordingUrl).not.toHaveBeenCalled();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('draws cached peaks without decoding or re-caching the audio', async () => {
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockResolvedValue(cachedPeaks) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledTimes(1);
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', cachedPeaks.peaks, cachedPeaks.duration);
+    expect(waveSurfer.exportPeaks).not.toHaveBeenCalled();
+    expect(mockStorageEngine.saveWaveformPeaks).not.toHaveBeenCalled();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('decodes the audio when loading cached peaks fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockResolvedValue(cachedPeaks) });
+    const waveSurfer = makeWaveSurfer();
+    waveSurfer.load.mockRejectedValueOnce(new Error('bad peaks'));
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenLastCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+    warn.mockRestore();
+  });
+
+  test('decodes the audio when reading the cache fails', async () => {
+    mockStorageEngine = makeStorageEngine({ getWaveformPeaks: vi.fn().mockRejectedValue(new Error('read failed')) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('still shows the waveform when caching the peaks fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+    mockStorageEngine = makeStorageEngine({ saveWaveformPeaks: vi.fn().mockRejectedValue(new Error('denied')) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+    await act(async () => { });
+
+    expect(warn).toHaveBeenCalledWith('Failed to cache waveform peaks:', expect.any(Error));
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+    warn.mockRestore();
+  });
+
+  test('draws audio from an older screen recording that has no separate audio file', async () => {
+    mockStorageEngine = makeStorageEngine({
+      getAudioUrl: vi.fn().mockResolvedValue(null),
+      getScreenRecordingUrl: vi.fn().mockResolvedValue('https://example.com/screen.webm'),
+    });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(mockStorageEngine.getScreenRecordingUrl).toHaveBeenCalledWith('trial_0', 'p1');
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/screen.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('shows no waveform when the task has no audio or screen recording', async () => {
+    mockStorageEngine = makeStorageEngine({ getAudioUrl: vi.fn().mockResolvedValue(null) });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(waveSurfer.load).not.toHaveBeenCalled();
+    expect(waveSurfer.empty).toHaveBeenCalled();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(false);
+  });
+
+  test('reads and caches peaks under the answer asset identifier', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer, {
+      trial_0: makeStoredAnswer({ startTime: 1000, endTime: 6000, assetIdentifier: 'trial_0__attempt_2' }),
+    });
+
+    expect(mockStorageEngine.getAudioUrl).toHaveBeenCalledWith('trial_0__attempt_2', 'p1');
+    expect(mockStorageEngine.getWaveformPeaks).toHaveBeenCalledWith('trial_0__attempt_2', 'p1');
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith(expect.anything(), 'trial_0__attempt_2', 'p1');
+  });
+
+  test('does not cache peaks from a load that was replaced before it finished', async () => {
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+    let finishLoad!: () => void;
+    waveSurfer.load.mockImplementationOnce(() => new Promise<void>((resolve) => { finishLoad = resolve; }));
+
+    render(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+    let firstLoad!: Promise<void> | void;
+    await act(async () => { firstLoad = onMount?.(waveSurfer as unknown as WaveSurferType); });
+    await act(async () => { await onMount?.(null); });
+    await act(async () => { finishLoad(); await firstLoad; });
+
+    expect(mockStorageEngine.saveWaveformPeaks).not.toHaveBeenCalled();
   });
 });

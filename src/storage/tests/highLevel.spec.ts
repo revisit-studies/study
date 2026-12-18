@@ -131,6 +131,8 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
 
   private assetUploadHeld = Promise.resolve();
 
+  private audioSizes = new Map<string, number>();
+
   private resolveAssetUploadHeld: (() => void) | null = null;
 
   private failRealtimeCompletionAttempts = 0;
@@ -167,6 +169,10 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
   releaseHeldAssetUpload() {
     this.releaseAssetUpload?.();
     this.releaseAssetUpload = null;
+  }
+
+  audioSize(participantId: string, task: string) {
+    return this.audioSizes.get(`audio/${participantId}/${task}`);
   }
 
   waitForHeldAssetUpload() {
@@ -217,6 +223,7 @@ class DelayedLocalStorageEngine extends LocalStorageEngine {
     }
 
     if (isAssetUpload) {
+      if (prefix.startsWith('audio/')) this.audioSizes.set(`${prefix}/${type}`, objectToUpload.size);
       return;
     }
 
@@ -489,8 +496,34 @@ describe.each([
 
     await storageEngine.saveConfig(configSimple);
 
-    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config');
+    // The background check that the active config's object still exists.
+    expect(getFromStorageSpy).toHaveBeenCalledExactlyOnceWith(`configs/${configHash}`, 'config', studyId);
     expect(assignmentsSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving the active config skips the study-wide lock', async () => {
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(true);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
+
+    expect(lockSpy).not.toHaveBeenCalled();
+  });
+
+  test('saving a changed config activates it under the lock', async () => {
+    await storageEngine.saveConfig(configSimple);
+    const lockSpy = vi.spyOn(
+      storageEngine as unknown as { _runWithLock: (...args: unknown[]) => Promise<unknown> },
+      '_runWithLock',
+    );
+
+    await expect(storageEngine.saveConfig(configSimple2)).resolves.toBe(true);
+
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+    expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(await hash(JSON.stringify(configSimple2)));
   });
 
   test('regression: saving an unchanged config repairs its missing active blob', async () => {
@@ -499,9 +532,12 @@ describe.each([
     // @ts-expect-error remove the archived blob while retaining the active pointer
     await storageEngine._deleteFromStorage(`configs/${configHash}`, 'config');
 
-    await storageEngine.saveConfig(configSimple);
+    // The repair runs after startup's fast path returns, off the participant's critical path.
+    await expect(storageEngine.saveConfig(configSimple)).resolves.toBe(false);
 
-    expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    await vi.waitFor(async () => {
+      expect((await storageEngine.getAllConfigsFromHash([configHash], studyId))[configHash]).toEqual(configSimple);
+    });
     expect(await storageEngine.getCurrentConfigHash(studyId)).toBe(configHash);
   });
 
@@ -628,7 +664,28 @@ describe.each([
     expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
   });
 
+  test('hasExistingParticipant finds the participants getCurrentParticipantId would reuse', async () => {
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(false);
+    expect(await storageEngine.hasExistingParticipant(studyId, 'url-participant')).toBe(true);
+
+    // A URL ID stays in memory without being stored, and is reused.
+    await storageEngine.getCurrentParticipantId('url-participant');
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+    expect(await storageEngine.hasExistingParticipant(studyId)).toBe(true);
+  });
+
   // clearCurrentParticipantId tested in rejectParticipant test
+
+  test('clearCurrentParticipantId forgets a study this engine was not initialized for', async () => {
+    const participantSession = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBe(participantSession.participantId);
+
+    const freshEngine = new TestEngine(true);
+    await freshEngine.connect();
+    await freshEngine.clearCurrentParticipantId(studyId);
+
+    expect(await storageEngine.peekCurrentParticipantId(studyId)).toBeUndefined();
+  });
 
   // _getSequence tested in rejectParticipant test
 
@@ -1946,6 +2003,96 @@ describe.each([
     const sequenceAssignment = sequenceAssignments.find((assignment) => assignment.participantId === participantSession.participantId);
     expect(sequenceAssignment).toBeDefined();
     expect(sequenceAssignment!.completed).not.toBeNull();
+  });
+
+  test('getWaveformPeaks returns null when no peaks are cached', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+  });
+
+  test('saveWaveformPeaks caches peaks that getWaveformPeaks returns', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const waveformPeaks = { peaks: [[0.1, -0.2, 0.3], [0.2, -0.1, 0]], duration: 12.5 };
+
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_0', participantId);
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toEqual(waveformPeaks);
+    expect(await storageEngine.getWaveformPeaks('intro_1', participantId)).toBeNull();
+  });
+
+  test('saveAudioRecording clears cached waveform peaks for that task only', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const waveformPeaks = { peaks: [[0.1, 0.2]], duration: 3 };
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_0', participantId);
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_1', participantId);
+
+    await storageEngine.saveAudioRecording(new Blob(['new audio'], { type: 'audio/webm' }), 'intro_0');
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+    expect(await storageEngine.getWaveformPeaks('intro_1', participantId)).toEqual(waveformPeaks);
+  });
+
+  test.each([
+    ['a non-object', 'peaks'],
+    ['missing peaks', { duration: 10 }],
+    ['non-array peaks', { peaks: 'nope', duration: 10 }],
+    ['no channels', { peaks: [], duration: 10 }],
+    ['an empty channel', { peaks: [[]], duration: 10 }],
+    ['a non-array channel', { peaks: [[0.1], 'nope'], duration: 10 }],
+    ['a non-numeric value', { peaks: [[0.1, 'oops']], duration: 10 }],
+    ['an out-of-range value', { peaks: [[0.1, 1.1]], duration: 10 }],
+    ['a non-finite value', { peaks: [[0.1, null]], duration: 10 }],
+    ['channels of different lengths', { peaks: [[0.1, 0.2], [0.3]], duration: 10 }],
+    ['missing duration', { peaks: [[0.1, 0.2]] }],
+    ['a non-numeric duration', { peaks: [[0.1, 0.2]], duration: 'ten' }],
+    ['a zero duration', { peaks: [[0.1, 0.2]], duration: 0 }],
+    ['a negative duration', { peaks: [[0.1, 0.2]], duration: -5 }],
+  ])('getWaveformPeaks treats cached peaks with %s as a miss', async (_label, malformed) => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    // @ts-expect-error using protected method to store malformed cache data
+    await storageEngine._pushToStorage(`audio/${participantId}_intro_0`, 'waveform.peaks.json', malformed);
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+  });
+
+  test('getScreenRecordingUrl and getWebcamRecordingUrl return a URL for the saved recording', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    await storageEngine.saveScreenRecording(new Blob(['screen'], { type: 'video/webm' }), 'intro_0');
+    await storageEngine.saveWebcamRecording(new Blob(['webcam'], { type: 'video/webm' }), 'intro_0');
+
+    const screenUrl = await storageEngine.getScreenRecordingUrl('intro_0', participantId);
+    const webcamUrl = await storageEngine.getWebcamRecordingUrl('intro_0', participantId);
+
+    expect(screenUrl).toEqual(expect.any(String));
+    expect(webcamUrl).toEqual(expect.any(String));
+    expect(screenUrl).not.toBe(webcamUrl);
+  });
+
+  test.each([false, true])('keeps the newer audio take when an earlier write is delayed (fails: %s)', async (fail) => {
+    const delayedStorageEngine = new DelayedLocalStorageEngine(true);
+    storageEngine = delayedStorageEngine;
+    await storageEngine.connect();
+    await storageEngine.initializeStudyDb(studyId);
+    sequenceArray = await generateSequenceArray(configSimple);
+    await storageEngine.setSequenceArray(sequenceArray);
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const task = 'intro_0';
+    const replacement = new Blob(['replacement audio']);
+
+    delayedStorageEngine.holdNextAssetUpload({ fail });
+    const partial = storageEngine.saveAudioRecording(new Blob(['partial']), task).catch(() => undefined);
+    await delayedStorageEngine.waitForHeldAssetUpload();
+    const retry = storageEngine.saveAudioRecording(replacement, task);
+    try {
+      await storageEngine.saveAudioRecording(new Blob(['another trial']), 'intro_1');
+      expect(delayedStorageEngine.audioSize(participantId, task)).toBeUndefined();
+    } finally {
+      delayedStorageEngine.releaseHeldAssetUpload();
+      await Promise.all([partial, retry]);
+    }
+
+    await storageEngine.retryFailedWrites();
+    expect(delayedStorageEngine.audioSize(participantId, task)).toBe(replacement.size);
   });
 
   test('finalizeParticipant waits for pending asset uploads and returns an error when an upload fails', async () => {

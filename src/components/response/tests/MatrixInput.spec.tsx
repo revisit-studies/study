@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, render } from '@testing-library/react';
 import {
   describe, expect, it, vi,
 } from 'vitest';
@@ -17,7 +18,11 @@ vi.mock('@mantine/core', () => {
   );
 
   return {
-    Box: ({ children, className, style }: { children: ReactNode; className?: string; style?: React.CSSProperties }) => <div className={className} style={style}>{children}</div>,
+    Box: ({
+      children, className, style, ...props
+    }: { children: ReactNode; className?: string; style?: React.CSSProperties; [key: string]: unknown }) => (
+      <div className={className} style={style} {...Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith('data-')))}>{children}</div>
+    ),
     Checkbox: ({ checked, value }: { checked?: boolean; value: string }) => (
       <input readOnly type="checkbox" checked={checked} value={value} />
     ),
@@ -106,5 +111,40 @@ describe('MatrixInput', () => {
     expect(markup).toContain('flex-direction:column');
     expect(markup).toContain('data-testid="matrix-row-feedback-row-1"');
     expect(markup).not.toContain('data-testid="matrix-row-feedback"');
+  });
+
+  it('re-measures header columns when web fonts finish loading', () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    let headerWidth = 40;
+    const boundsSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function getBounds(this: HTMLElement) {
+      return { width: this.hasAttribute('data-matrix-header-cell') ? headerWidth : 0 } as DOMRect;
+    });
+    const removeListenerSpy = vi.spyOn(fonts, 'removeEventListener');
+    const response: MatrixResponse = {
+      id: 'font-matrix',
+      prompt: 'Rate each item.',
+      type: 'matrix-radio',
+      required: true,
+      answerOptions: ['Strongly disagree', 'Strongly agree'],
+      questionOptions: ['Item'],
+    };
+
+    const { container, unmount } = render(
+      <MatrixInput response={response} answer={{ value: undefined }} index={0} disabled={false} enumerateQuestions={false} />,
+    );
+    const headerGrid = () => container.querySelector<HTMLElement>('[data-matrix-header-cell]')!.parentElement!;
+    expect(headerGrid().style.gridTemplateColumns).toBe('repeat(2, minmax(40px, 1fr))');
+
+    headerWidth = 90;
+    act(() => {
+      fonts.dispatchEvent(new Event('loadingdone'));
+    });
+    expect(headerGrid().style.gridTemplateColumns).toBe('repeat(2, minmax(90px, 1fr))');
+
+    unmount();
+    expect(removeListenerSpy).toHaveBeenCalledWith('loadingdone', expect.any(Function));
+    boundsSpy.mockRestore();
+    delete (document as { fonts?: unknown }).fonts;
   });
 });

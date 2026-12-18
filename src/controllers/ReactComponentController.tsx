@@ -1,8 +1,8 @@
 import {
-  ComponentType, Suspense, useCallback, useEffect, useMemo, useState,
+  ComponentType, Suspense, useCallback, useMemo, useState,
 } from 'react';
 import { useGlobalStore, useGlobalStoreUpdaterRegistration } from '../store/hooks/useGlobalStore';
-import { ParticipantData, ReactComponent } from '../parser/types';
+import { Factor, ParticipantData, ReactComponent } from '../parser/types';
 import { StimulusParams, TrrackedProvenance } from '../store/types';
 import { ResourceNotFound } from '../ResourceNotFound';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -14,19 +14,13 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { useTrialProvenance } from '../store/hooks/useTrialProvenance';
 import { StudyStateContext } from '../store/hooks/useStudyState';
 import { RestorationError } from '../components/interface/RestorationError';
-import { RestorationWarning } from '../components/interface/RestorationWarning';
 import { responseValueKeys } from '../utils/responseVisibility';
 import { compileTemplate } from '../utils/handlebars';
 import { useTemplateAnswerContext } from '../store/hooks/useTemplateAnswerContext';
 import { useAssetStatus, useAssetLoadStatus } from '../store/hooks/useAssetStatus';
+import { getStudyModule, getStudyModuleStatus, useStudyModules } from '../utils/studyModules';
 
-const modules = import.meta.glob<{ default: ComponentType<StimulusParams<ReactComponent['parameters'], unknown>> }>(
-  [
-    '../public/**/*.{mjs,js,mts,ts,jsx,tsx}',
-    '!../public/**/*.spec.{mjs,js,mts,ts,jsx,tsx}',
-  ],
-  { eager: true },
-);
+const EMPTY_FACTORS: Record<string, Factor> = {};
 
 export function ReactComponentController({ currentConfig, provState, answers }: { currentConfig: ReactComponent; provState?: unknown, answers: ParticipantData['answers'] }) {
   const globalVariables = useGlobalStore();
@@ -35,23 +29,19 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
   const templateData = useTemplateAnswerContext();
   const templatedPath = templateData ? compileTemplate(currentConfig.path, currentConfig.parameters ?? {}, { noEscape: true, data: templateData }) : undefined;
   const reactPath = templatedPath ? `../public/${templatedPath}` : undefined;
-  const StimulusComponent = reactPath ? modules[reactPath]?.default : undefined;
+  // Re-render once this stimulus's code arrives. The parser preloads paths named
+  // in the config; templated paths are only known here and load on first use.
+  useStudyModules();
+  const StimulusComponent = templatedPath
+    ? getStudyModule(templatedPath)?.default as ComponentType<StimulusParams<ReactComponent['parameters'], unknown>> | undefined
+    : undefined;
+  const moduleLoading = !!templatedPath && getStudyModuleStatus(templatedPath) === 'loading';
   const identifier = useCurrentIdentifier();
   const provenance = useTrialProvenance('stimulus');
   const retainedValues = useStoreSelector((state) => state.trialValidation[identifier]?.stimulus.values);
   const [restoredAnswers] = useState(() => ({ ...answers[identifier]?.answer, ...retainedValues }));
-  const [registrations, setRegistrations] = useState({ state: 0, stateless: 0, graph: 0 });
   const [restoreAttempt, setRestoreAttempt] = useState(0);
-  const [settled, setSettled] = useState(false);
-  const stateContext = useMemo(() => ({
-    answers: restoredAnswers,
-    register: (kind: 'state' | 'stateless' | 'graph') => {
-      setRegistrations((current) => ({ ...current, [kind]: current[kind] + 1 }));
-      return () => setRegistrations((current) => ({ ...current, [kind]: current[kind] - 1 }));
-    },
-  }), [restoredAnswers]);
-  const registerGraph = useCallback(() => stateContext.register('graph'), [stateContext]);
-  useEffect(() => { setSettled(true); }, []);
+  const stateContext = useMemo(() => ({ answers: restoredAnswers }), [restoredAnswers]);
   const hostResponseKeys = new Set((currentConfig.response ?? [])
     .filter((response) => response.type !== 'reactive').flatMap(responseValueKeys));
   const hasSavedData = !!provenance || Object.keys(stateContext.answers).some((key) => !hostResponseKeys.has(key));
@@ -92,19 +82,15 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
 
   const requestKey = `${identifier}:${reactPath}`;
   const { status: componentStatus, onReady: handleReady, onError: handleRuntimeError } = useAssetLoadStatus(requestKey);
-  const assetStatus = !templateData ? 'loading' : !StimulusComponent ? 'error' : componentStatus;
+  const assetStatus = !templateData || moduleLoading ? 'loading' : !StimulusComponent ? 'error' : componentStatus;
   useAssetStatus(assetStatus);
 
-  if (!templateData) {
+  if (!templateData || moduleLoading) {
     return null;
   }
 
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <RestorationWarning
-        component={identifier}
-        visible={settled && hasSavedData && registrations.state === 0 && !(registrations.stateless > 0 && (!provenance || registrations.graph > 0))}
-      />
       {StimulusComponent
         ? (
           <ErrorBoundary
@@ -118,13 +104,13 @@ export function ReactComponentController({ currentConfig, provState, answers }: 
                 key={identifier}
                 onProvenanceChange={onProvenanceChange}
                 provenance={provenance}
-                onGraphReady={registerGraph}
               >
                 {(useTrrack) => (
                   <StimulusComponent
                     globalVariables={globalVariables}
                     registerGlobalStoreUpdater={registerGlobalStoreUpdater}
                     parameters={currentConfig.parameters}
+                    factorDefinitions={studyConfig.factors ?? EMPTY_FACTORS}
                     setAnswer={setAnswer}
                     answers={answers}
                     provenanceState={provState}

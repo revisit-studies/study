@@ -51,12 +51,21 @@ export type GlobalStoreNumber = number | `{{globalVariables.${string}}}`;
 export interface GlobalConfig {
   /** A required json schema property. This should point to the GitHub link for the version of the schema you would like. See examples in the public folder for more information. */
   $schema: string;
+  /** An optional path to a Markdown file that explains what this set of studies is about. This should be a relative path from the public folder or an absolute URL. When provided, the document is shown on the left side of the landing page and the studies are shown as cards on the right. */
+  introductionPath?: string;
   /** Landing-page tabs in display order. Unassigned studies use the configured Studies tab, or a default Studies tab appended after configured tabs. If omitted or empty, all studies appear in Studies. */
   tabs?: {
     /** A unique, non-blank tab name. Study assignments and the tab URL parameter reference this exact label. */
     label: string;
     /** An optional Markdown description displayed above the studies in this tab. */
     description?: string;
+    /** Optional sections within this tab, in display order. When present, studies are shown under group headings with side navigation; studies without a group appear in a trailing "Other" group. */
+    groups?: {
+      /** A unique, non-blank group name within this tab. Study assignments reference this exact label. */
+      label: string;
+      /** An optional Markdown description displayed under the group heading. */
+      description?: string;
+    }[];
   }[];
   /** A required property that specifies the options for the configList property. */
   configs: {
@@ -68,6 +77,8 @@ export interface GlobalConfig {
       test?: boolean;
       /** The exact label of a configured tab. Unassigned studies appear in the default Studies tab. */
       tab?: string;
+      /** The exact label of a group defined on this study's tab. Ungrouped studies in a grouped tab appear in a trailing "Other" group. */
+      group?: string;
     };
   };
   /** A required property that is used to generate the list of available studies in the UI. This list is displayed on the landing page when running the app. */
@@ -108,6 +119,8 @@ export interface StudyMetadata {
   description: string;
   /** The organizations that are associated with your study. */
   organizations: string[];
+  /** An optional preview image of your study, shown at the top of its landing-page card. This should be a relative path from the public folder or an absolute URL. */
+  thumbnail?: string;
 }
 
 /**
@@ -296,7 +309,7 @@ export type Styles = {
  */
 export interface UIConfig {
   // Required fields
-  /** The path to the logo image. This is displayed on the landing page and the header. */
+  /** The path to the logo image. This is displayed on the landing page and the header, and in previews of shared study links. Link previews can't show SVG, so for an SVG logo they use a PNG, JPG, GIF, or WebP file with the same name in the same folder (for example, `logo.png` next to `logo.svg`) and otherwise fall back to the reVISit logo. */
   logoPath: string;
   /** The email address that used during the study if a participant clicks contact. */
   contactEmail: string;
@@ -344,10 +357,14 @@ export interface UIConfig {
   recordAudio?: boolean;
   /** Enables a click-and-hold microphone button instead of continuous recording. When true, audio is muted by default and is recorded only while the button is held. When false, recording starts immediately and can be paused/resumed via the microphone button. Defaults to false. */
   clickToRecord?: boolean;
-  /** Whether or not we want to utilize screen recording feature. If true, will record audio on all components unless deactivated on individual components. This must be set to true if you want to record audio on any component in your study. Defaults to false. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before any component that you want to record the screen on to ensure permissions are granted and screen capture has started. */
+  /** Record the screen by default. Individual components can override this setting. Defaults to false. Include $screen-recording.components.screenRecordingPermission for a dedicated setup step. Otherwise, the first screen-recorded task prompts participants to share. */
   recordScreen?: boolean;
+  /** Require an entire-monitor share for recorded tasks. When the browser does not report the capture source type, participants confirm their share in the preview. Use studyRules.browsers.allowed to restrict which browsers can participate. Requires recordScreen: true. Defaults to false. */
+  requireEntireScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If true, will record webcam video on all components unless deactivated on individual components. Defaults to false. Studies using webcam without screen capture should include the webcam permission component before any recorded component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
+  /** Show a header button that lets participants pause and resume all active recordings (screen, webcam, and microphone). While paused, the recordings keep running but capture black video frames and silent audio, so their timelines stay aligned. Individual components can override this setting. Defaults to false. */
+  allowPauseRecording?: boolean;
   /** Desired fps for recording screen. If possible, this value will be used, but if it's not possible, the user agent will use the closest possible match. */
   recordScreenFPS?: number;
   /** Whether or not to capture game controller input into windowEvents. If true, gamepad button and axis events are recorded on all components unless deactivated on individual components. Defaults to false. Browsers do not expose a gamepad to the page until the participant presses a button on it, so nothing is captured before that first press. */
@@ -1226,6 +1243,12 @@ export interface ButtonsResponse extends BaseResponse {
   optionOrder?: 'fixed' | 'random';
   /** Set to true to hide keybinding indicators on buttons. Defaults to false when keymapping is active, else false. */
   hideKeyVisual?: boolean;
+  /** Automatically submit and advance after a button is selected. Defaults to false. */
+  autoAdvanceToNextStep?: boolean;
+  /** Delay in milliseconds before submitting after a button is selected. Must be non-negative; defaults to 300. @minimum 0 */
+  autoAdvanceDelay?: number;
+  /** Whether the participant may change or clear a selected button. Defaults to true. */
+  allowResponseChange?: boolean;
 }
 
 /**
@@ -1295,6 +1318,8 @@ export interface ResponseFeedback {
   correctText?: string | string[];
   /** Message when this response is incorrect. Also used after the final attempt when exhaustedText is absent. */
   incorrectText?: string | string[];
+  /** Incorrect-feedback message selected by the submitted option value. Falls back to incorrectText when no value matches. */
+  incorrectTextByValue?: Record<string, string>;
   /** Message when this response is incorrect and all attempts have been used. */
   exhaustedText?: string | string[];
   /** Progressive hints shown alongside incorrect feedback while attempts remain. One per trial-wide answer-checking attempt, repeating the final hint for later attempts. */
@@ -1304,7 +1329,7 @@ export interface ResponseFeedback {
 /**
  * The Answer interface is used to define the properties of an answer. Answers are used to define the correct answer for a task. These are generally used in training tasks or if skip logic is required based on the answer.
  *
- * Answers are used to defined correct answers for a task. These are generally used in training tasks or if skip logic is required based on the answer. The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields are used to define a range of acceptable answers (inclusive, also used for skip logic and analysis). For example, if the correct answer is 5, and the acceptableLow is 4 and the acceptableHigh is 6, then any answer between 4 and 6 will be considered correct.
+ * The answer field is used to define the correct answer to the question. The acceptableLow and acceptableHigh fields define an inclusive numeric range (also used for skip logic and analysis). Values in the range are correct, as is the answer itself. With a numeric answer, an in-range value that differs from it still scores as correct and allows progression, but numerical and slider responses without a custom scorer show "Almost Correct" feedback that reveals the answer. For example, if the answer is 5, acceptableLow is 4 and acceptableHigh is 6, then 4.5 is almost correct.
  *
  * Here's an example of how to use the Answer interface to define the correct answer to a question:
  *
@@ -1335,9 +1360,9 @@ export interface Answer {
   /** The exact or preferred answer. Optional when acceptableAnswers or a numeric bound defines accepted answers. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   answer?: any;
-  /** The acceptable low value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive lower bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableLow?: number;
-  /** The acceptable high value for the answer. This is used to define a range of acceptable answers. */
+  /** Inclusive upper bound of the numeric range. Values in the range are correct, or almost correct when they differ from a numeric answer. */
   acceptableHigh?: number;
   /** Minimum score from 0 to 1 required for this answer to be considered correct. Defaults to 1. @minimum 0 @maximum 1 */
   correctnessThreshold?: number;
@@ -1401,6 +1426,8 @@ export interface BaseIndividualComponent {
   nextButtonDisableTime?: number;
   /** The time in milliseconds after which the participant is automatically advanced to the next component without saving answers from the current component. */
   nextButtonAutoAdvanceTime?: number;
+  /** Hide the Next button. Defaults to false. Keyboard navigation is controlled separately by nextOnEnter. An auto-advance trial may still show Next when manual navigation is needed. */
+  hideNextButton?: boolean;
   /** The time in milliseconds before auto-advance when the warning message is shown. Defaults to 30000. */
   nextButtonAutoAdvanceWarningTime?: number;
   /** The warning message shown before auto-advance. Include `{seconds}` to interpolate the remaining number and `{unit}` to interpolate `second`/`seconds`. */
@@ -1421,10 +1448,12 @@ export interface BaseIndividualComponent {
   recordAudio?: boolean;
   /** Enables a click-and-hold microphone button instead of continuous recording. When true, audio is muted by default and is recorded only while the button is held. When false, recording starts immediately and can be paused/resumed via the microphone button. Defaults to false. */
   clickToRecord?: boolean;
-  /** Whether or not we want to utilize screen recording feature. If present, will override the record screen setting in the uiConfig. If true, the uiConfig must have recordScreen set to true or the screen will not be captured. It's also required that the library component, $screen-recording.components.screenRecordingPermission, be included in the study at some point before this component to ensure permissions are granted and screen capture has started. */
+  /** Override the study-wide screen recording setting for this component. Participants must share before accessing a screen-recorded task. Set this to false on introductions that should open before sharing. */
   recordScreen?: boolean;
   /** Whether or not we want to utilize webcam recording. If present, will override the record webcam setting in the uiConfig. Studies using webcam without screen capture should include the webcam permission component before this component. Studies combining webcam with screen capture should use the screen recording permission component. */
   recordWebcam?: boolean;
+  /** Whether participants can pause and resume all active recordings from the header. If present, will override the allow pause recording setting in the uiConfig. */
+  allowPauseRecording?: boolean;
   /** Whether or not to capture game controller input into windowEvents. If present, will override the capture gamepad setting in the uiConfig. */
   captureGamepad?: boolean;
   /** Whether to prepend questions with their index (+ 1). This should only be used when all questions are in the same location, e.g. all are in the side bar. If present, will override the enumeration of questions setting in the uiConfig. */
@@ -1724,15 +1753,17 @@ export type VegaComponent = VegaComponentPath | VegaComponentConfig;
 /**
  * The VideoComponent interface is used to define the properties of a video component. This component is used to render a video with optional controls.
  *
- * Most often, video components will be used for trainings, and will have a `forceCompletion` field set to true. This will prevent the participant from moving on until the video has finished playing.
+ * Set `forceCompletion` to true to prevent participants from moving on until the video has finished playing, for example in training.
  *
- * As such, the `forceCompletion` field is set to true by default, and the `withTimeline` field is set to false by default.
+ * Both `forceCompletion` and `withTimeline` default to false.
  *
  * For example, to render a training video with a path of `<study-name>/assets/video.mp4`, you would use the following snippet:
  * ```json
  * {
  *   "type": "video",
  *   "path": "<study-name>/assets/video.mp4",
+ *   "forceCompletion": true,
+ *   "response": []
  * }
  * ```
  */
@@ -1741,7 +1772,7 @@ export interface VideoComponent extends BaseIndividualComponent {
   type: 'video';
   /** The path to the video. This could be a relative path from the public folder or might be a url to an external website. */
   path: string;
-  /** Whether to force the video to play until the end. Defaults to true. */
+  /** Whether participants must reach the end of the video before continuing. Defaults to false. */
   forceCompletion?: boolean;
   /** Whether to show the video timeline. Defaults to false. */
   withTimeline?: boolean;
@@ -2190,33 +2221,224 @@ export type FactorValue = FactorPrimitive | FactorObject;
  */
 export interface OrderedFactorValues {
   values: FactorValue[];
+  /** How the values are ordered for each participant: `fixed` (the default), `random`, or `latinSquare`. */
   order?: ComponentOrder;
+  /** Number of values selected for each participant, taken from the start of the ordered list. Without a `random` or `latinSquare` order, every participant gets the first `numSamples` values. */
   numSamples?: number;
 }
 
-/** Operations that combine or allocate factor conditions. */
+/**
+ * The `action` of a {@link FactorExpression}. An action creates a new factor from one or more existing factors, which can be names of other factors or inline actions. For a walkthrough of factors, including how to bind them to components and how to vary them between subjects, see [Declarative Study Design using Factors](https://revisit.dev/docs/designing-studies/factors/), and its [Actions](https://revisit.dev/docs/designing-studies/factors/#actions) section for an overview of each action.
+ *
+ * Every factor resolves to a list of **conditions**. Each condition is a set of named parameters, such as `{ "color": "RED", "congruence": "neutral" }`. By default, each parameter is named after the factor it came from. A level that is an object adds each of its keys as a parameter instead. A {@link FactorBlock} creates one copy of its components for each condition, and the components read the parameters as templates, such as `{{color}}`.
+ *
+ * | Action | Fields | Result | Details and examples |
+ * | --- | --- | --- | --- |
+ * | `cross` | `factors`, optional `as` | Every combination of the levels (Cartesian product) | {@link FactorCombinationExpression} |
+ * | `zip` | `factors`, optional `as` | The levels paired by position | {@link FactorCombinationExpression} |
+ * | `concat` | `factors` | The conditions of each factor, in order | {@link FactorConcatExpression} |
+ * | `repeat` | `factors`, `numRepeats` | The conditions repeated `numRepeats` times | {@link FactorRepeatExpression} |
+ * | `sample` | `factors`, `numSamples`, `samplingStrategy` | `numSamples` random conditions for each participant | {@link FactorSampleExpression} |
+ * | `keep` | `factor`, `condition` or `items` | Only the matching conditions | {@link FactorKeepExpression} |
+ * | `remove` | `factor`, `condition` or `items` | Every condition except the matching ones | {@link FactorRemoveExpression} |
+ *
+ * For an example that nests several actions, see {@link FactorExpression}.
+ *
+ * ## Example
+ *
+ * The Stroop test crosses a color factor with a congruence factor:
+ *
+ * ```json
+ * "factors": {
+ *   "color": ["RED", "GREEN", "BLUE"],
+ *   "congruence": ["neutral", "incongruent"],
+ *   "stroopConditions": {
+ *     "action": "cross",
+ *     "factors": ["color", "congruence"]
+ *   }
+ * }
+ * ```
+ *
+ * This results in 3 × 2 = 6 conditions, one for each combination of color and congruence:
+ *
+ * ```json
+ * [
+ *   { "color": "RED", "congruence": "neutral" },
+ *   { "color": "RED", "congruence": "incongruent" },
+ *   { "color": "GREEN", "congruence": "neutral" },
+ *   { "color": "GREEN", "congruence": "incongruent" },
+ *   { "color": "BLUE", "congruence": "neutral" },
+ *   { "color": "BLUE", "congruence": "incongruent" }
+ * ]
+ * ```
+ */
 export type FactorAction = 'cross' | 'zip' | 'concat' | 'keep' | 'remove' | 'sample' | 'repeat';
 
 /** A named factor reference or another inline factor expression. */
 export type FactorOption = string | FactorExpression;
 
-/** Combine factors with a Cartesian product (`cross`) or pair corresponding levels (`zip`). */
+/**
+ * Combines one or more factors with `"action": "cross"` or `"action": "zip"`. See {@link FactorAction} for the other actions, and the factors guide on [cross](https://revisit.dev/docs/designing-studies/factors/#action-cross), [zip](https://revisit.dev/docs/designing-studies/factors/#action-zip), and [naming output parameters](https://revisit.dev/docs/designing-studies/factors/#naming-output-parameters).
+ *
+ * ## Cross
+ *
+ * `cross` creates the [Cartesian product](https://en.wikipedia.org/wiki/Cartesian_product) of its factors: one condition for every combination of their levels. For example, with `"color": ["RED", "GREEN", "BLUE"]` and `"congruence": ["neutral", "incongruent"]`:
+ *
+ * ```json
+ * "stroopConditions": {
+ *   "action": "cross",
+ *   "factors": ["color", "congruence"]
+ * }
+ * ```
+ *
+ * results in 3 × 2 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "color": "RED", "congruence": "neutral" },
+ *   { "color": "RED", "congruence": "incongruent" },
+ *   { "color": "GREEN", "congruence": "neutral" },
+ *   { "color": "GREEN", "congruence": "incongruent" },
+ *   { "color": "BLUE", "congruence": "neutral" },
+ *   { "color": "BLUE", "congruence": "incongruent" }
+ * ]
+ * ```
+ *
+ * ## Zip
+ *
+ * `zip` pairs the levels of its factors by position. For example, a zip over `"f1": ["x", "y", "z"]` and `"f2": ["1", "2", "3"]`:
+ *
+ * ```json
+ * "paired": {
+ *   "action": "zip",
+ *   "factors": ["f1", "f2"]
+ * }
+ * ```
+ *
+ * results in three conditions:
+ *
+ * ```json
+ * [
+ *   { "f1": "x", "f2": "1" },
+ *   { "f1": "y", "f2": "2" },
+ *   { "f1": "z", "f2": "3" }
+ * ]
+ * ```
+ *
+ * If the factors have different lengths, ReVISit stops after the shortest one and shows a parser warning.
+ *
+ * ## Naming Output Parameters
+ *
+ * The optional `as` array renames the output parameters, with one name per input factor. Each input that `as` renames must give a single parameter. When you combine a factor with itself, `as` gives the parameters readable names. Without it, they are numbered, so crossing `color` with itself gives conditions such as `{ "color_0": "RED", "color_1": "GREEN" }`. With `as`:
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * results in 3 × 3 = 9 conditions, from `{ "word": "RED", "inkColor": "RED" }` to `{ "word": "BLUE", "inkColor": "BLUE" }`. A `zip` of `color` with itself gives the congruent Stroop pairs, where the word and ink color always match:
+ *
+ * ```json
+ * "congruentPairs": {
+ *   "action": "zip",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "RED" },
+ *   { "word": "GREEN", "inkColor": "GREEN" },
+ *   { "word": "BLUE", "inkColor": "BLUE" }
+ * ]
+ * ```
+ */
 export interface FactorCombinationExpression {
+  /** `cross` for every combination of levels, or `zip` to pair levels by position. */
   action: 'cross' | 'zip';
+  /** The factors to combine: names of factors or inline actions. */
   factors: FactorOption[];
   /** Optional output parameter names, one for each input factor. */
   as?: string[];
 }
 
-/** Append the conditions from each input factor in order. */
+/**
+ * Concatenates the conditions of one or more factors in order (`"action": "concat"`). See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-concat) for more context.
+ *
+ * For example, given these factors:
+ *
+ * ```json
+ * "factors": {
+ *   "f1": ["x", "y", "z"],
+ *   "f2": ["a", "b", "c"],
+ *   "joined": {
+ *     "action": "concat",
+ *     "factors": ["f1", "f2"]
+ *   }
+ * }
+ * ```
+ *
+ * `joined` results in these conditions:
+ *
+ * ```json
+ * [
+ *   { "f1": "x" },
+ *   { "f1": "y" },
+ *   { "f1": "z" },
+ *   { "f2": "a" },
+ *   { "f2": "b" },
+ *   { "f2": "c" }
+ * ]
+ * ```
+ *
+ * Each condition keeps its original parameter names; `concat` does not rename them to the new factor's name. To join trials that were built separately, such as congruent and incongruent Stroop trials, see the example in {@link FactorExpression}.
+ */
 export interface FactorConcatExpression {
   action: 'concat';
+  /** The factors to concatenate, in order: names of factors or inline actions. */
   factors: FactorOption[];
 }
 
-/** Select random conditions from the input factors for each participant. */
+/**
+ * Randomly selects `numSamples` conditions from its factors for each participant (`"action": "sample"`). If there is more than one factor, their conditions are concatenated first, as with `concat`. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-sample) for more context.
+ *
+ * `samplingStrategy` sets whether a condition can be selected more than once:
+ *
+ * - `withoutReplacement`: each condition is selected at most once.
+ * - `withReplacement`: a condition can be selected more than once.
+ *
+ * For example, this selects three of the six incongruent Stroop pairs (see {@link FactorRemoveExpression}) for each participant:
+ *
+ * ```json
+ * "sampledIncongruent": {
+ *   "action": "sample",
+ *   "factors": ["incongruentPairs"],
+ *   "numSamples": 3,
+ *   "samplingStrategy": "withoutReplacement"
+ * }
+ * ```
+ *
+ * One participant might get:
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "BLUE", "inkColor": "RED" }
+ * ]
+ * ```
+ *
+ * The sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection. To show the selection in random order, set `"order": "random"` on the {@link FactorBlock}.
+ *
+ * The selection is made from the conditions eligible for the participant's between-subjects assignment. A block that narrows those conditions differently, for example through an `as` alias named after a between-subjects factor or through components that belong to one group, draws its own selection.
+ */
 export interface FactorSampleExpression {
   action: 'sample';
+  /** The factors to sample from: names of factors or inline actions. */
   factors: FactorOption[];
   /** Whether selected conditions may repeat. */
   samplingStrategy: 'withoutReplacement' | 'withReplacement';
@@ -2228,9 +2450,37 @@ export interface FactorSampleExpression {
   numSamples: number;
 }
 
-/** Repeat the concatenated input conditions a fixed number of times. */
+/**
+ * Repeats the conditions of its factors `numRepeats` times (`"action": "repeat"`). If there is more than one factor, their conditions are concatenated first, as with `concat`, and then the whole list is repeated. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-repeat) for more context.
+ *
+ * For example, with `"color": ["RED", "GREEN", "BLUE"]`:
+ *
+ * ```json
+ * "colorTwice": {
+ *   "action": "repeat",
+ *   "factors": ["color"],
+ *   "numRepeats": 2
+ * }
+ * ```
+ *
+ * results in 3 × 2 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "color": "RED" },
+ *   { "color": "GREEN" },
+ *   { "color": "BLUE" },
+ *   { "color": "RED" },
+ *   { "color": "GREEN" },
+ *   { "color": "BLUE" }
+ * ]
+ * ```
+ *
+ * The repeats stay in this order. To shuffle the trials, set `order` on the {@link FactorBlock}.
+ */
 export interface FactorRepeatExpression {
   action: 'repeat';
+  /** The factors to repeat: names of factors or inline actions. */
   factors: FactorOption[];
   /**
    * Number of times the concatenated condition sequence is repeated.
@@ -2240,27 +2490,170 @@ export interface FactorRepeatExpression {
   numRepeats: number;
 }
 
-/** Select conditions either by matching parameter values or by matching complete items. */
+/** The fields shared by {@link FactorKeepExpression} and {@link FactorRemoveExpression}. Give exactly one of `condition` or `items`. */
 export interface FactorKeepRemoveExpressionBase {
-  /** Named factor or expression whose conditions are selected. */
+  /** The factor to filter: the name of a factor or an inline action. */
   factor: FactorOption;
-  /** Parameter values used to select matching conditions. */
+  /** Parameter values to match. A condition matches if it has every listed parameter with the same value; parameters that are not listed can have any value. */
   condition?: FactorObject;
-  /** Complete factor conditions, or a factor expression that resolves to them, used to select matching conditions. */
+  /** Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. An item that uses the parameter names from before an `as` rename is matched against the condition's original values instead. */
   items?: FactorObject[] | FactorOption;
 }
 
-/** Retain the selected conditions from a factor. */
+/**
+ * Retains only the matching conditions of an existing factor (`"action": "keep"`). {@link FactorRemoveExpression} does the opposite. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#actions-keep-and-remove) for more context.
+ *
+ * The factor to filter is given in `factor`. Select the conditions to keep with exactly one of:
+ *
+ * - `condition`: an object of parameter values. A condition matches if it has every listed parameter with the same value. Parameters that are not listed can have any value.
+ * - `items`: a list of complete conditions, or another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. An item that uses the parameter names from before an `as` rename is matched against the condition's original values instead.
+ *
+ * These examples filter the nine Stroop pairs from `allPairs` (see {@link FactorCombinationExpression}):
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * }
+ * ```
+ *
+ * Keep every pair where the word is RED:
+ *
+ * ```json
+ * "redWord": {
+ *   "action": "keep",
+ *   "factor": "allPairs",
+ *   "condition": { "word": "RED" }
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "RED" },
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "RED", "inkColor": "BLUE" }
+ * ]
+ * ```
+ *
+ * Keep two specific pairs:
+ *
+ * ```json
+ * "swappedPairs": {
+ *   "action": "keep",
+ *   "factor": "allPairs",
+ *   "items": [
+ *     { "word": "RED", "inkColor": "BLUE" },
+ *     { "word": "BLUE", "inkColor": "RED" }
+ *   ]
+ * }
+ * ```
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "BLUE", "inkColor": "RED" }
+ * ]
+ * ```
+ */
 export interface FactorKeepExpression extends FactorKeepRemoveExpressionBase {
   action: 'keep';
 }
 
-/** Exclude the selected conditions from a factor. */
+/**
+ * Filters the matching conditions out of an existing factor (`"action": "remove"`). Conditions are selected the same way as for {@link FactorKeepExpression}, with either `condition` or `items`. See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#actions-keep-and-remove) for more context.
+ *
+ * For example, the incongruent Stroop pairs are every pair of colors except those where the word and ink color match. Take every pair with `cross`, then remove the matching pairs, which a `zip` builds:
+ *
+ * ```json
+ * "allPairs": {
+ *   "action": "cross",
+ *   "factors": ["color", "color"],
+ *   "as": ["word", "inkColor"]
+ * },
+ * "incongruentPairs": {
+ *   "action": "remove",
+ *   "factor": "allPairs",
+ *   "items": {
+ *     "action": "zip",
+ *     "factors": ["color", "color"],
+ *     "as": ["word", "inkColor"]
+ *   }
+ * }
+ * ```
+ *
+ * With `"color": ["RED", "GREEN", "BLUE"]`, `incongruentPairs` results in 9 − 3 = 6 conditions:
+ *
+ * ```json
+ * [
+ *   { "word": "RED", "inkColor": "GREEN" },
+ *   { "word": "RED", "inkColor": "BLUE" },
+ *   { "word": "GREEN", "inkColor": "RED" },
+ *   { "word": "GREEN", "inkColor": "BLUE" },
+ *   { "word": "BLUE", "inkColor": "RED" },
+ *   { "word": "BLUE", "inkColor": "GREEN" }
+ * ]
+ * ```
+ */
 export interface FactorRemoveExpression extends FactorKeepRemoveExpressionBase {
   action: 'remove';
 }
 
-/** A recursively composable expression over named factors or nested expressions. */
+/**
+ * A factor created by an action on other factors. The `action` field chooses the operation; see {@link FactorAction} for the list of actions, and the factors guide on [nesting](https://revisit.dev/docs/designing-studies/factors/#nesting) and [binding factors to components](https://revisit.dev/docs/designing-studies/factors/#binding-factors-to-components).
+ *
+ * The factors given to an action can be names of other factors or inline actions, so actions can be nested. For example, this Stroop test shows every congruent pair and three sampled incongruent pairs, and shows each of them twice:
+ *
+ * ```json
+ * "factors": {
+ *   "color": ["RED", "GREEN", "BLUE"],
+ *   "congruentPairs": {
+ *     "action": "zip",
+ *     "factors": ["color", "color"],
+ *     "as": ["word", "inkColor"]
+ *   },
+ *   "incongruentPairs": {
+ *     "action": "remove",
+ *     "factor": {
+ *       "action": "cross",
+ *       "factors": ["color", "color"],
+ *       "as": ["word", "inkColor"]
+ *     },
+ *     "items": "congruentPairs"
+ *   },
+ *   "stroopTrials": {
+ *     "action": "repeat",
+ *     "numRepeats": 2,
+ *     "factors": [{
+ *       "action": "concat",
+ *       "factors": [
+ *         "congruentPairs",
+ *         {
+ *           "action": "sample",
+ *           "factors": ["incongruentPairs"],
+ *           "numSamples": 3,
+ *           "samplingStrategy": "withoutReplacement"
+ *         }
+ *       ]
+ *     }]
+ *   }
+ * },
+ * "sequence": {
+ *   "order": "fixed",
+ *   "components": [
+ *     {
+ *       "type": "factor",
+ *       "id": "stroop",
+ *       "factor": "stroopTrials",
+ *       "components": "stroopTrial",
+ *       "order": "random"
+ *     }
+ *   ]
+ * }
+ * ```
+ *
+ * Each participant sees 12 trials in random order: the 3 congruent pairs and the same 3 sampled incongruent pairs, twice each. The `stroopTrial` component reads each trial's values as `{{word}}` and `{{inkColor}}`.
+ */
 export type FactorExpression = FactorCombinationExpression
   | FactorConcatExpression
   | FactorKeepExpression
@@ -2271,7 +2664,7 @@ export type FactorExpression = FactorCombinationExpression
 /** A named factor definition: explicit levels, ordered levels, or an expression over other factors. */
 export type Factor = FactorValue[] | OrderedFactorValues | FactorExpression;
 
-/** Materialize components for each condition selected from a factor. */
+/** Materialize components for each condition selected from a factor. See [Binding Factors to Components](https://revisit.dev/docs/designing-studies/factors/#binding-factors-to-components) in the factors guide. */
 export interface FactorBlock {
   type: 'factor';
   id: string;
@@ -2279,6 +2672,7 @@ export interface FactorBlock {
   factor: FactorOption;
   /** One or more base components materialized for every factor condition. Names may include factor parameter templates. */
   components: string | string[];
+  /** How the generated trials are ordered: `fixed` (the default), `random`, or `latinSquare`. `latinSquare` is not available when the factor is sampled or ordered for each participant, such as a `sample`, or a `values` list with a `random` or `latinSquare` order or with `numSamples`. Use `random` instead, or counterbalance in the factor itself with `{ "values": [...], "order": "latinSquare", "numSamples": n }`. */
   order?: ComponentOrder;
   interruptions?: InterruptionBlock[];
   skip?: SkipConditions;
@@ -2423,7 +2817,7 @@ export interface LibraryConfig {
   baseComponents?: BaseComponents;
 }
 
-export type ErrorWarningCategory = 'invalid-config' | 'invalid-library-config' | 'undefined-library' | 'undefined-base-component' | 'undefined-component' | 'sequence-validation' | 'skip-validation' | 'unused-component' | 'disabled-sidebar' | 'empty-sidebar' | 'default-contact-email' | 'default-firebase-config' | 'default-supabase-config';
+export type ErrorWarningCategory = 'invalid-config' | 'invalid-library-config' | 'undefined-library' | 'undefined-base-component' | 'undefined-component' | 'sequence-validation' | 'response-validation' | 'skip-validation' | 'unused-component' | 'disabled-sidebar' | 'empty-sidebar' | 'default-contact-email' | 'default-firebase-config' | 'default-supabase-config' | 'local-storage-deployment';
 
 /**
  * @ignore

@@ -18,6 +18,7 @@ export function projectGlobalStoreAnswers(answers: ParticipantData['answers'], a
           ...candidate,
           globalStoreEntry: undefined,
           assetIdentifier: undefined,
+          entireScreenVerification: undefined,
           answer: {},
           incorrectAnswers: {},
           startTime: 0,

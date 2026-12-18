@@ -1,11 +1,19 @@
 import { act, renderHook } from '@testing-library/react';
 import {
-  beforeEach, expect, test, vi,
+  beforeAll, beforeEach, expect, test, vi,
 } from 'vitest';
 import type { JumpFunctionParameters, StoreState } from '../../store/types';
 import { createGlobalStoreSubmission, getActiveGlobalStoreSubmissions, getGlobalStoreNodeState } from '../../store/globalStoreProvenance';
 import { makeStoredAnswer, makeStudyConfig } from '../../tests/utils';
 import { useCurrentComponent } from '../utils';
+import { preloadStudyModules } from '../../utils/studyModules';
+
+// Study code under src/public loads on demand; these tests read it synchronously.
+beforeAll(async () => {
+  await preloadStudyModules([
+    'test-global-store/assets/dynamic.tsx',
+  ]);
+});
 
 const mocks = vi.hoisted(() => ({
   state: {} as StoreState,

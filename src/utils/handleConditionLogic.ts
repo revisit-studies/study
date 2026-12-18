@@ -117,7 +117,7 @@ export function getSequenceConditions(sequence: StudyConfig['sequence'] | Sequen
   return Array.from(conditions);
 }
 
-export function getConditionParticipantCounts(participants: ParticipantData[]): Record<string, number> {
+export function getConditionParticipantCounts(participants: Pick<Partial<ParticipantData>, 'conditions' | 'searchParams'>[]): Record<string, number> {
   const counts: Record<string, number> = {};
 
   participants.forEach((participant) => {

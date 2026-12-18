@@ -8,6 +8,6 @@ Use this study to explore the component setup and interaction behavior. UpSet al
  * [The UpSet Code](https://github.com/visdesignlab/upset2/)
 
 ## Relevant documentation:
-* [Designing a React Stimulus](https://revisit.dev/docs/designing-studies/react-stimulus/)
+* [React](https://revisit.dev/docs/designing-studies/react-stimulus/)
 * [Provenance Tracking](https://revisit.dev/docs/designing-studies/provenance-tracking/)
 

@@ -1,5 +1,5 @@
 import {
-  Box, Button, Title,
+  Box, Button, Text, Title,
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useRecordingContext } from '../../../../store/hooks/useRecording';
@@ -15,7 +15,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
     stopScreenCapture,
     isWebcamCapturing,
     isAudioCapturing,
-    screenRecordingError: error,
+    webcamRecordingError: error,
     audioRecordingError,
     audioMediaStream,
   } = useRecordingContext();
@@ -46,7 +46,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
   }, [dataCollectionEnabled, isWebcamCapturing, setAnswer, setupComplete]);
 
   useEffect(() => {
-    if (!isWebcamCapturing || !studyHasAudioRecording) {
+    if (!isWebcamCapturing || !isAudioCapturing || !studyHasAudioRecording) {
       return undefined;
     }
 
@@ -93,7 +93,7 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
       analyser.disconnect();
       audioContext.close().catch(() => undefined);
     };
-  }, [audioMediaStream, isWebcamCapturing, studyHasAudioRecording]);
+  }, [audioMediaStream, isAudioCapturing, isWebcamCapturing, studyHasAudioRecording]);
 
   return (
     <Box p="md">
@@ -123,8 +123,10 @@ function WebcamRecordingPermission({ setAnswer }: StimulusParams<undefined>) {
           <Button type="button" onClick={isWebcamCapturing ? stopScreenCapture : startWebcamCapture} disabled={!dataCollectionEnabled} display="block" mt="sm">
             {isWebcamCapturing ? 'Stop Recording' : 'Start Recording'}
           </Button>
-          {error && <p style={{ color: 'red' }}>{error}</p>}
-          {audioRecordingError && <p style={{ color: 'red' }}>{audioRecordingError}</p>}
+          <div role="alert">
+            {error && <Text c="red" my="md">{error}</Text>}
+            {audioRecordingError && <Text c="red" my="md">{audioRecordingError}</Text>}
+          </div>
         </li>
         <li>
           <strong>Confirm your webcam preview</strong>

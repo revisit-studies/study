@@ -1,6 +1,7 @@
 /* eslint-disable no-await-in-loop */
 import { expect, test } from '@playwright/test';
 import {
+  advanceStudyStep,
   moveRankingItem,
   nextClick,
   openStudyFromLanding,
@@ -9,8 +10,26 @@ import {
 
 test('the answer feedback demo grades responses and advances through each feedback type', async ({ page }) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'Answer Validation and Feedback Demo');
+  await openStudyFromLanding(page, 'Snippets', 'Answer Validation and Feedback Demo');
   await nextClick(page);
+
+  // Option-specific feedback follows the checked value, despite randomized display order.
+  const optionFeedback = page.getByRole('alert');
+  const checkAnswer = page.getByRole('button', { name: 'Check Answer', exact: true });
+  await page.getByRole('radio', { name: 'Mean' }).check();
+  await checkAnswer.click();
+  await expect(optionFeedback).toContainText('The mean changes when an extreme value is added.');
+  await page.getByRole('radio', { name: 'Range' }).check();
+  await expect(optionFeedback).toContainText('The mean changes when an extreme value is added.');
+  await checkAnswer.click();
+  await expect(optionFeedback).toContainText('The range measures spread, not a typical value.');
+  await page.getByRole('radio', { name: 'Maximum' }).check();
+  await checkAnswer.click();
+  await expect(optionFeedback).toContainText('Try again and consider what happens when one value is unusually large.');
+  await page.getByRole('radio', { name: 'Median' }).check();
+  await checkAnswer.click();
+  await expect(optionFeedback).toContainText('Correct—the median is less affected by extreme values.');
+  await advanceStudyStep(page);
 
   // Exact answers and lists: show incorrect feedback, then correct the responses.
   const exactNumber = page.getByPlaceholder('Exact number');
@@ -19,12 +38,12 @@ test('the answer feedback demo grades responses and advances through each feedba
   await exactNumber.fill('3');
   await country.fill('Canada');
   await numberList.fill('6');
-  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  await checkAnswer.click();
   await expect(page.getByRole('alert')).toHaveCount(3);
   await exactNumber.fill('4');
   await country.fill('US');
   await numberList.fill('1');
-  await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  await checkAnswer.click();
   await expect(page.getByRole('alert')).toHaveCount(3);
   await nextClick(page);
 
@@ -32,15 +51,20 @@ test('the answer feedback demo grades responses and advances through each feedba
   const inclusiveRange = page.getByPlaceholder('Inclusive range');
   const lowerBound = page.getByPlaceholder('Lower bound only');
   const upperBound = page.getByPlaceholder('Upper bound only');
+  const estimate = page.getByPlaceholder('Estimate');
   await inclusiveRange.fill('11');
   await lowerBound.fill('-1');
   await upperBound.fill('1');
+  await estimate.fill('0');
   await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(3);
+  await expect(page.getByRole('alert')).toHaveCount(4);
   await inclusiveRange.fill('-10');
   await lowerBound.fill('0');
   await upperBound.fill('0');
+  await estimate.fill('55');
   await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
+  const almostCorrectAlert = page.getByRole('alert', { name: 'Almost Correct', exact: true });
+  await expect(almostCorrectAlert).toContainText('Almost Correct');
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await nextClick(page);
 

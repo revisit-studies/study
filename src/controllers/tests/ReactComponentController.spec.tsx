@@ -5,17 +5,23 @@ import {
 } from 'vitest';
 import { ReactComponentController } from '../ReactComponentController';
 import { makeStoredAnswer } from '../../tests/utils';
-import type { ReactComponent } from '../../parser/types';
 import type { StimulusParams } from '../../store/types';
 
 vi.mock('../../store/hooks/useGlobalStore', () => ({ useGlobalStore: () => ({ budget: 100 }), useGlobalStoreUpdaterRegistration: () => vi.fn() }));
 vi.mock('../../public/demo-react-trrack/assets/DemoReactTrrack', () => ({
-  default: ({ globalVariables }: { globalVariables?: StimulusParams<unknown>['globalVariables'] }) => <p>{`Budget: ${globalVariables?.budget}`}</p>,
+  default: ({
+    globalVariables, parameters, factorDefinitions,
+  }: Pick<StimulusParams<{ factor_definitions: string } | undefined>, 'globalVariables' | 'parameters' | 'factorDefinitions'>) => (
+    <>
+      <p>{`Budget: ${globalVariables?.budget}`}</p>
+      <p>{`Parameter: ${parameters?.factor_definitions}`}</p>
+      <p>{`Factors: ${JSON.stringify(factorDefinitions)}`}</p>
+    </>
+  ),
 }));
 vi.mock('../../store/hooks/useTrialProvenance', () => ({ useTrialProvenance: () => undefined }));
-vi.mock('../../store/hooks/useDesignerPreview', () => ({ useDesignerPreview: () => true }));
 vi.mock('../../store/hooks/useIsAnalysis', () => ({ useIsAnalysis: () => false }));
-vi.mock('../../store/hooks/useStudyConfig', () => ({ useStudyConfig: () => ({ uiConfig: {} }) }));
+vi.mock('../../store/hooks/useStudyConfig', () => ({ useStudyConfig: () => ({ uiConfig: {}, factors: { color: ['RED', 'BLUE'] } }) }));
 vi.mock('../../store/hooks/useTemplateAnswerContext', () => ({ useTemplateAnswerContext: () => ({}) }));
 vi.mock('../../routes/utils', () => ({ useCurrentIdentifier: () => 'trial_0', useStudyId: () => 'study' }));
 vi.mock('../../store/hooks/useAssetStatus', () => ({
@@ -45,23 +51,20 @@ test('React content receives the globalVariables prop directly', async () => {
   expect(await screen.findByText('Budget: 100')).toBeDefined();
 });
 
-test.each(['reactive', 'shortText'] as const)('Preview distinguishes saved %s answers from host inputs', (type) => {
-  const config: ReactComponent = {
-    type: 'react-component',
-    path: 'demo-react-trrack/assets/DemoReactTrrack.tsx',
-    response: [{ id: 'answer', type, prompt: 'Answer' }],
-  };
+test('React content receives factor definitions separately from configured parameters', async () => {
   render(
     <MantineProvider>
       <ReactComponentController
-        currentConfig={config}
-        answers={{ trial_0: makeStoredAnswer({ identifier: 'trial_0', answer: { answer: 'saved' } }) }}
+        currentConfig={{
+          type: 'react-component',
+          path: 'demo-react-trrack/assets/DemoReactTrrack.tsx',
+          response: [],
+          parameters: { factor_definitions: 'configured' },
+        }}
+        answers={{ trial_0: makeStoredAnswer({ identifier: 'trial_0' }) }}
       />
     </MantineProvider>,
   );
-  if (type === 'reactive') {
-    expect(screen.getByRole('alert').textContent).toContain('has not registered state restoration');
-  } else {
-    expect(screen.queryByRole('alert')).toBeNull();
-  }
+  expect(await screen.findByText('Factors: {"color":["RED","BLUE"]}')).toBeDefined();
+  expect(screen.getByText('Parameter: configured')).toBeDefined();
 });

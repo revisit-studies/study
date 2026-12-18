@@ -3,6 +3,7 @@ import {
 } from 'react';
 import { MantineColorScheme, MantineProvider } from '@mantine/core';
 import { useColorScheme, useLocalStorage } from '@mantine/hooks';
+import { appColorVariables } from '../utils/colors';
 
 type AppThemeContextValue = {
   colorMode: 'light' | 'dark';
@@ -56,7 +57,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppThemeContext.Provider value={context}>
-      <MantineProvider forceColorScheme={effectiveColorMode}>
+      <MantineProvider cssVariablesResolver={appColorVariables} forceColorScheme={effectiveColorMode}>
         {children}
       </MantineProvider>
     </AppThemeContext.Provider>

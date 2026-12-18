@@ -2,24 +2,9 @@ import {
   DynamicBlock, StudyConfig,
 } from '../parser/types';
 import {
-  isDynamicBlock, isFactorBlock, isFactorPlanBlock, isFactorRuntimePlanBlock,
+  isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock,
 } from '../parser/utils';
 import { Sequence } from '../store/types';
-
-function getFactorPlanComponents(sequence: Sequence | StudyConfig['sequence']): string[] | null {
-  if (
-    isDynamicBlock(sequence)
-    || isFactorBlock(sequence)
-    || sequence.components.length === 0
-    || !sequence.components.every(isFactorPlanBlock)
-  ) {
-    return null;
-  }
-
-  return [...new Set(sequence.components.flatMap((plan) => plan.components.filter(
-    (component): component is string => typeof component === 'string',
-  )))];
-}
 
 function getFactorRuntimePlanComponents(sequence: Sequence | StudyConfig['sequence']): string[] | null {
   if (!isFactorRuntimePlanBlock(sequence)) {
@@ -34,7 +19,6 @@ export function getSequenceFlatMap<T extends Sequence | StudyConfig['sequence']>
   }
 
   return getFactorRuntimePlanComponents(sequence)
-    ?? getFactorPlanComponents(sequence)
     ?? sequence.components.flatMap((component) => (
       typeof component === 'string' ? component : getSequenceFlatMap(component)
     ));
@@ -58,7 +42,6 @@ export function getSequenceFlatMapWithInterruptions(sequence: StudyConfig['seque
 
   return [
     ...(getFactorRuntimePlanComponents(sequence)
-      ?? getFactorPlanComponents(sequence)
       ?? sequence.components.flatMap((component) => (
         typeof component === 'string'
           ? component
@@ -118,8 +101,8 @@ export function findBlockForStep(sequence: Sequence, pathOrStep: string | number
   return typeof toReturn === 'number' ? null : toReturn;
 }
 
-function _findIndexOfBlock(sequence: Sequence, to: string, distance: number, afterStep: number): { found: boolean, distance: number } {
-  if (sequence.id === to && distance > afterStep) {
+function _findIndexOfBlock(sequence: Sequence, to: string, from: number, distance: number): { found: boolean, distance: number } {
+  if (sequence.id === to && distance >= from) {
     return { found: true, distance };
   }
   if (isDynamicBlock(sequence) || isFactorBlock(sequence)) return { found: false, distance: 1 };
@@ -129,7 +112,7 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number, aft
     if (typeof component === 'string') {
       componentsSeen += 1;
     } else {
-      const result = _findIndexOfBlock(component, to, distance + componentsSeen, afterStep);
+      const result = _findIndexOfBlock(component, to, from, distance + componentsSeen);
       if (result.found) {
         return result;
       }
@@ -139,8 +122,9 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number, aft
   return { found: false, distance: componentsSeen };
 }
 
-export function findIndexOfBlock(sequence: Sequence, to: string, afterStep = -1): number {
-  const toReturn = _findIndexOfBlock(sequence, to, 0, afterStep);
+/** Returns the flat index of the first block with id `to` that starts at or after `from`, or -1. */
+export function findIndexOfBlock(sequence: Sequence, to: string, from = 0): number {
+  const toReturn = _findIndexOfBlock(sequence, to, from, 0);
   return toReturn.found ? toReturn.distance : -1;
 }
 
@@ -158,12 +142,12 @@ export function addPathToComponentBlock(order: StudyConfig['sequence'] | Sequenc
       id: order.id, order: order.order ?? 'fixed', orderPath, components: [], skip: [], interruptions: [],
     };
   }
-  const factorPlanComponents = getFactorPlanComponents(order);
   return {
     ...order,
     orderPath,
     order: order.order,
-    components: factorPlanComponents
+    // A sampled block lists every trial it can generate, so unselected trials show as excluded.
+    components: getFactorRuntimePlanComponents(order)
       ?? order.components.map((o, i) => addPathToComponentBlock(o, `${orderPath}-${i}`)),
     skip: order.skip || [],
     interruptions: order.interruptions || [],

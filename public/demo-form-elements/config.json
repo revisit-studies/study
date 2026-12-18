@@ -7,11 +7,12 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A demo of form elements in reVISit.",
+    "description": "A demo of form elements in reVISit. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
-    ]
+    ],
+    "thumbnail": "demo-form-elements/assets/thumbnail.png"
   },
   "uiConfig": {
     "colorMode": "userPreference",
@@ -20,7 +21,7 @@
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
     "autoDownloadStudy": false,
-    "withSidebar": true,
+    "withSidebar": false,
     "enumerateQuestions": true
   },
   "components": {
@@ -49,7 +50,7 @@
           "prompt": "## Numerical Inputs",
           "restartEnumeration": true
         },
-                {
+        {
           "id": "q-numerical-delayed",
           "prompt": "Delayed numerical example",
           "secondaryText": "A numeric example that is required to complete and has an option to say 'Don't know'. It will be enabled after a 5 second delay.",
@@ -277,11 +278,31 @@
           "secondaryText": "Buttons with keymappings, can be controlled with the corresponding key.",
           "infoText": "Choose the option that best represents your answer.",
           "options": [
-            { "label": "RED", "value": "red", "key": "r" },
-            { "label": "ORANGE", "value": "orange", "key": "o" },
-            { "label": "YELLOW", "value": "yellow", "key": "y" },
-            { "label": "GREEN", "value": "green", "key": "g" },
-            { "label": "BLUE", "value": "blue", "key": "b" }
+            {
+              "label": "RED",
+              "value": "red",
+              "key": "r"
+            },
+            {
+              "label": "ORANGE",
+              "value": "orange",
+              "key": "o"
+            },
+            {
+              "label": "YELLOW",
+              "value": "yellow",
+              "key": "y"
+            },
+            {
+              "label": "GREEN",
+              "value": "green",
+              "key": "g"
+            },
+            {
+              "label": "BLUE",
+              "value": "blue",
+              "key": "b"
+            }
           ]
         },
         {
@@ -357,6 +378,41 @@
             },
             "Platypus"
           ]
+        }
+      ]
+    },
+    "Auto-Advance Buttons": {
+      "type": "questionnaire",
+      "response": [
+        {
+          "id": "autoAdvanceTitle",
+          "type": "textOnly",
+          "prompt": "# Button Auto-Advance\n\nSelecting an option submits this component and advances after a one-second delay. You can change your choice during the delay; each selection restarts it."
+        },
+        {
+          "id": "autoAdvanceChoice",
+          "type": "buttons",
+          "prompt": "Choose an option",
+          "options": [
+            {
+              "label": "A",
+              "value": "a",
+              "key": "a"
+            },
+            {
+              "label": "B",
+              "value": "b",
+              "key": "b"
+            },
+            {
+              "label": "C",
+              "value": "c",
+              "key": "c"
+            }
+          ],
+          "autoAdvanceToNextStep": true,
+          "autoAdvanceDelay": 1000,
+          "allowResponseChange": true
         }
       ]
     },
@@ -475,8 +531,14 @@
           "prompt": "In which semester did you graduate?",
           "required": true,
           "options": [
-            { "label": "Summer", "value": "summer" },
-            { "label": "Winter", "value": "winter" }
+            {
+              "label": "Summer",
+              "value": "summer"
+            },
+            {
+              "label": "Winter",
+              "value": "winter"
+            }
           ],
           "visibleIf": {
             "responseId": "graduationYear",
@@ -975,29 +1037,14 @@
         }
       ]
     },
-    "Custom Response": {
+    "Validate and Score": {
       "type": "questionnaire",
       "response": [
         {
-          "id": "custom-response-title",
+          "id": "validate-score-title",
           "type": "textOnly",
-          "prompt": "# Custom Response\n\nThis page demonstrates a `custom` response implemented with React code from `src/public`. The widget below writes a structured JSON value into a single response id and contributes its own validation.",
+          "prompt": "# Validate and Score\n\nA built-in response can set `path` to a module in `src/public` that exports `validate`, `score`, or both. The input stays the same; the module decides whether the answer is valid and how much credit it earns. To build an input of your own, see the [Custom Form Elements demo](../demo-custom-form-elements).",
           "restartEnumeration": true
-        },
-        {
-          "id": "custom-response-demo",
-          "type": "custom",
-          "prompt": "Pick a chart type and set your confidence.",
-          "secondaryText": "The answer is stored as an object with `chartType`, `confidence`, and `rationale`.",
-          "path": "demo-form-elements/assets/CustomResponseCard.tsx",
-          "parameters": {
-            "chartOptions": [
-              "Bar",
-              "Line",
-              "Scatter"
-            ],
-            "minimumConfidence": 70
-          }
         },
         {
           "id": "score-number-demo",
@@ -1254,6 +1301,7 @@
     },
     "Sidebar Form Elements": {
       "type": "questionnaire",
+      "withSidebar": true,
       "response": [
         {
           "id": "title",
@@ -1432,12 +1480,30 @@
     },
     "Answer Feedback": {
       "type": "questionnaire",
+      "provideFeedback": true,
       "response": [
         {
           "id": "selections-title",
           "type": "textOnly",
-          "prompt": "# Alternative Selection Sets\n\nSelect one complete accepted set for each question. Selecting just part of a set or mixing the sets is incorrect.",
+          "prompt": "# Answer Feedback\n\nSelect one complete accepted set for each selection question. The slider accepts 60 exactly and marks values from 55 through 65 as almost correct.",
           "restartEnumeration": true
+        },
+        {
+          "id": "almost-correct-slider",
+          "type": "slider",
+          "prompt": "Estimate the value.",
+          "secondaryText": "The exact answer is 60; values from 55 through 65 are almost correct.",
+          "startingValue": 50,
+          "options": [
+            {
+              "label": "0",
+              "value": 0
+            },
+            {
+              "label": "100",
+              "value": 100
+            }
+          ]
         },
         {
           "id": "checkbox-set",
@@ -1451,7 +1517,7 @@
             "D"
           ]
         },
-        { 
+        {
           "id": "checkbox-multiple",
           "type": "checkbox",
           "prompt": "What is the square root of 16?",
@@ -1509,6 +1575,39 @@
             "D"
           ],
           "numItems": 2
+        },
+        {
+          "id": "option-feedback-divider",
+          "type": "divider"
+        },
+        {
+          "id": "option-feedback-title",
+          "type": "textOnly",
+          "prompt": "# Option-Specific Feedback\n\nEach incorrect option can explain its own mistake. Try **Mean** or **Range** for a specific explanation, or **Maximum** for the general message. **Median** is correct.",
+          "restartEnumeration": true
+        },
+        {
+          "id": "typical-value",
+          "type": "radio",
+          "prompt": "Which measure is least affected by extreme values?",
+          "options": [
+            {
+              "label": "Mean",
+              "value": "mean"
+            },
+            {
+              "label": "Median",
+              "value": "median"
+            },
+            {
+              "label": "Maximum",
+              "value": "maximum"
+            },
+            {
+              "label": "Range",
+              "value": "range"
+            }
+          ]
         }
       ],
       "correctAnswer": [
@@ -1557,11 +1656,27 @@
         {
           "id": "checkbox-matrix",
           "answer": [
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail"],
-            ["Has fur", "Has tail", "Is taller than a human"],
-            ["Has wings", "Has tail"]
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail"
+            ],
+            [
+              "Has fur",
+              "Has tail",
+              "Is taller than a human"
+            ],
+            [
+              "Has wings",
+              "Has tail"
+            ]
           ],
           "feedback": {
             "correctText": "All five rows match the accepted traits.",
@@ -1616,6 +1731,33 @@
               "Hint: rank A then B, or C then D."
             ]
           }
+        },
+        {
+          "id": "typical-value",
+          "answer": "median",
+          "feedback": {
+            "correctText": "Correct—the median is less affected by extreme values.",
+            "incorrectText": "Try again and consider what happens when one value is unusually large.",
+            "incorrectTextByValue": {
+              "mean": "The mean changes when an extreme value is added.",
+              "range": "The range measures spread, not a typical value."
+            },
+            "exhaustedText": "You used all {attemptsUsed} attempts. Review the accepted answers, then continue."
+          }
+        },
+        {
+          "id": "almost-correct-slider",
+          "answer": 60,
+          "acceptableLow": 55,
+          "acceptableHigh": 65,
+          "feedback": {
+            "correctText": "Your estimate is exactly right.",
+            "incorrectText": "Try an estimate closer to 60.",
+            "hints": [
+              "Try 60 for an exact answer.",
+              "Hint: values from 55 through 65 are almost correct."
+            ]
+          }
         }
       ],
       "trainingAttempts": 3,
@@ -1627,11 +1769,12 @@
     "components": [
       "Introduction",
       "Form Elements",
+      "Auto-Advance Buttons",
       "Conditional Responses",
       "Next Button Alignment",
       "Text Validation",
       "Default Values",
-      "Custom Response",
+      "Validate and Score",
       "Randomizing Options",
       "Randomizing Questions",
       "Ranking Widgets",

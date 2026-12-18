@@ -270,9 +270,8 @@ describe('ParticipantSection', () => {
 
   const baseProps = {
     title: 'In Progress',
-    titleColor: 'orange',
+    status: 'inProgress' as const,
     progressValue: (_: SequenceAssignment, progress: number) => progress,
-    progressColor: 'orange',
     progressLabel: ProgressLabel,
   };
 

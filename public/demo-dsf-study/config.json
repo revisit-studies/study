@@ -1,12 +1,17 @@
 {
   "$schema": "../../src/parser/StudyConfigSchema.json",
   "studyMetadata": {
-    "title": "Textual Data Serialization Format Usability (Section 4 Demo)",
+    "title": "Textual Data Serialization Format Usability",
     "version": "pilot",
-    "authors": ["The reVISit Team"],
+    "authors": [
+      "The reVISit Team"
+    ],
     "date": "2026-08-20",
-    "description": "A factors-based adaptation of the Section 4 crowd-work study from He, Cutler, and McNutt (2026). Each participant completes CONFIG and TABULAR task sets in distinct serialization formats.",
-    "organizations": ["University of Utah"]
+    "description": "A factors-based adaptation of the Section 4 crowd-work study from [He, Cutler, and McNutt (VL/HCC 2026)](https://dx.doi.org/10.1109/VL/HCC71707.2026.11772925). Each participant completes CONFIG and TABULAR task sets in two formats, sampled without replacement from seven and zipped with the two contexts. Learn more about [factors](https://revisit.dev/docs/designing-studies/factors/) in the docs.",
+    "organizations": [
+      "University of Utah"
+    ],
+    "thumbnail": "demo-dsf-study/assets/thumbnail.png"
   },
   "uiConfig": {
     "contactEmail": "contact@revisit.dev",
@@ -15,6 +20,7 @@
     "withProgressBar": true,
     "autoDownloadStudy": false,
     "withSidebar": false,
+    "instructionLocation": "aboveStimulus",
     "windowEventDebounceTime": 200,
     "studyEndMsg": "Thank you for completing the data serialization format study demo."
   },
@@ -29,58 +35,51 @@
       "XML"
     ],
     "dataContext": {
-      "values": ["config", "tabular"],
+      "values": [
+        "config",
+        "tabular"
+      ],
       "order": "random"
     },
     "assignedFormats": {
       "action": "sample",
       "samplingStrategy": "withoutReplacement",
-      "factors": ["serializationFormat"],
+      "factors": [
+        "serializationFormat"
+      ],
       "numSamples": 2
     },
     "contextFormatAssignments": {
       "action": "zip",
-      "factors": ["dataContext", "assignedFormats"]
+      "factors": [
+        "dataContext",
+        "assignedFormats"
+      ]
+    },
+    "taskType": [
+      "reading",
+      "authoring",
+      "modifying"
+    ],
+    "trialCondition": {
+      "action": "cross",
+      "factors": [
+        "contextFormatAssignments",
+        "taskType"
+      ]
     }
   },
   "baseComponents": {
-    "reading": {
+    "taskComponent": {
       "type": "react-component",
       "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
       "nextButtonLocation": "belowStimulus",
       "response": [],
       "parameters": {
         "dataContext": "{{dataContext}}",
         "format": "{{serializationFormat}}",
-        "taskType": "reading",
-        "taskId": "reading"
-      }
-    },
-    "authoring": {
-      "type": "react-component",
-      "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
-      "nextButtonLocation": "belowStimulus",
-      "response": [],
-      "parameters": {
-        "dataContext": "{{dataContext}}",
-        "format": "{{serializationFormat}}",
-        "taskType": "authoring",
-        "taskId": "authoring"
-      }
-    },
-    "modifying": {
-      "type": "react-component",
-      "path": "demo-dsf-study/assets/DataSerializationTask.tsx",
-      "instructionLocation": "aboveStimulus",
-      "nextButtonLocation": "belowStimulus",
-      "response": [],
-      "parameters": {
-        "dataContext": "{{dataContext}}",
-        "format": "{{serializationFormat}}",
-        "taskType": "modifying",
-        "taskId": "modifying"
+        "taskType": "{{trialCondition}}",
+        "taskId": "{{trialCondition}}"
       }
     }
   },
@@ -100,8 +99,14 @@
           "location": "belowStimulus",
           "prompt": "Do you consent to continue?",
           "options": [
-            { "label": "Yes", "value": "yes" },
-            { "label": "No", "value": "no" }
+            {
+              "label": "Yes",
+              "value": "yes"
+            },
+            {
+              "label": "No",
+              "value": "no"
+            }
           ],
           "required": true,
           "requiredValue": "yes"
@@ -130,8 +135,8 @@
       {
         "type": "factor",
         "id": "contextFormatAssignments",
-        "factor": "contextFormatAssignments",
-        "components": ["reading", "authoring", "modifying"]
+        "factor": "trialCondition",
+        "components": "taskComponent"
       },
       "reflection"
     ]

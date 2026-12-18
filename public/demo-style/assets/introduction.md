@@ -2,9 +2,13 @@
 
 Welcome to the study. This study demonstrates the styling capabilities that allow study designers to customize the appearance of their research studies.
 
-To learn more about styling, please visit our [documentation](https://revisit.dev/docs/designing-studies/applying-style).
+To learn more about styling, please visit our [documentation](https://revisit.dev/docs/designing-studies/applying-style/).
 
 ## Styling Capabilities
+
+### Basic Styling
+
+The logo here has been customized. The logo is set in the `config.json` file, and the image is stored in the `assets` folder. There are similar styling options for the progress bar, the sidebar, etc.
 
 ### 1. External Stylesheets (`stylesheetPath`)
 Load custom CSS files for comprehensive styling:

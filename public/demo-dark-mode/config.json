@@ -7,11 +7,12 @@
       "The reVISit Team"
     ],
     "date": "2026-09-22",
-    "description": "A tour of every stimulus and response type in dark mode, including sidebar controls, charts, media, custom responses, and HTML theme overrides.",
+    "description": "A tour of every stimulus and response type in dark mode, including sidebar controls, charts, media, custom responses, and HTML theme overrides. Learn more about [styling](https://revisit.dev/docs/designing-studies/applying-style/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
-    ]
+    ],
+    "thumbnail": "demo-dark-mode/assets/thumbnail.png"
   },
   "uiConfig": {
     "colorMode": "dark",
@@ -278,20 +279,21 @@
         {
           "id": "custom-heading",
           "type": "textOnly",
-          "prompt": "# Custom response\n\nThis reuses the form-elements demo’s React response. Select a chart and confidence to see a structured answer."
+          "prompt": "# Custom response\n\nThis reuses the points split from the Custom Form Elements demo, a React response that saves several inputs as one answer."
         },
         {
           "id": "custom-response-demo",
           "type": "custom",
-          "prompt": "Pick a chart and your confidence",
-          "path": "demo-form-elements/assets/CustomResponseCard.tsx",
+          "prompt": "Split 100 points across the factors",
+          "path": "demo-custom-form-elements/assets/PointsSplit.tsx",
           "parameters": {
-            "chartOptions": [
-              "Bar",
-              "Line",
-              "Scatter"
+            "options": [
+              "Data source",
+              "Design",
+              "Author",
+              "Topic"
             ],
-            "minimumConfidence": 70
+            "total": 100
           },
           "required": false
         }
@@ -359,7 +361,7 @@
     },
     "Video": {
       "type": "video",
-      "path": "demo-video/assets/venice.mp4",
+      "path": "demo-video/assets/upset-clip.mp4",
       "forceCompletion": false,
       "withTimeline": true,
       "response": [

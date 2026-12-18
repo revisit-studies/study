@@ -91,6 +91,7 @@ Declare reusable conditions in `StudyConfig.factors`, then use a factor block in
 - [Factor](type-aliases/Factor.md) — The supported forms of a factor definition.
 - [OrderedFactorValues](interfaces/OrderedFactorValues.md) — Explicit levels with participant-level ordering and sampling.
 - [FactorBlock](interfaces/FactorBlock.md) — The sequence block that uses a factor.
+- [FactorAction](type-aliases/FactorAction.md) — An overview of each factor action, with links to details and examples.
 - [FactorExpression](type-aliases/FactorExpression.md) — Factor operations, including combinations, filtering, sampling, and repetition. Its linked interfaces document the fields for each operation.
 - [StudyConfig.betweenSubjects](interfaces/StudyConfig.md#betweensubjects) — Participant-level condition assignment.
 

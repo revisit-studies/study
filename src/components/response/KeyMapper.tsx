@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
+import { RecordingContext } from '../../store/hooks/useRecording';
 import type { ParsedStringOption } from '../../parser/types';
 import { keyEventMatchesMapping } from '../../utils/keyMapping';
 
@@ -17,8 +18,9 @@ export function KeyMapper({
   onArrowNavigation,
   disabled = false,
 }: KeyMapperProps) {
+  const isMicrophoneBlocked = useContext(RecordingContext)?.isMicrophoneBlocked;
   useEffect(() => {
-    if (disabled || !options || options.length === 0) {
+    if (isMicrophoneBlocked || disabled || !options || options.length === 0) {
       return undefined;
     }
 
@@ -81,7 +83,7 @@ export function KeyMapper({
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keydown', handleArrowNavigation);
     };
-  }, [disabled, onArrowNavigation, onSelect, options]);
+  }, [disabled, isMicrophoneBlocked, onArrowNavigation, onSelect, options]);
 
   return null;
 }
