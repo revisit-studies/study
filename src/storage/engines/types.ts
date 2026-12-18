@@ -480,7 +480,12 @@ export type SnapshotDocContent = Record<string, {
   participantCounts?: SnapshotParticipantCounts;
 }>;
 
-const SNAPSHOT_DIRECTORY_SUFFIXES = ['/configs', '/participants', '/audio', '/screenRecording', '/webcamRecording', '/provenance', ''];
+export const SNAPSHOT_DIRECTORY_SUFFIXES = ['/configs', '/participants', '/audio', '/screenRecording', '/webcamRecording', '/provenance', ''];
+
+const EMPTY_SNAPSHOT_ERROR = {
+  message: 'There is currently no data in your study. A snapshot could not be created.',
+  title: 'Failed to Create Snapshot.',
+};
 
 export type FinalizeParticipantResult = {
   status: 'complete' | 'retry' | 'error';
@@ -867,8 +872,8 @@ export abstract class StorageEngine {
   // Checks if the storage directory to see if the given path exists.
   protected abstract _directoryExists(path: string): Promise<boolean>;
 
-  // Copies a storage directory. Firebase only traverses subdirectories when requested.
-  protected abstract _copyDirectory(source: string, target: string, recursive?: boolean): Promise<void>;
+  // Firebase can traverse subdirectories and reports the source paths it copied.
+  protected abstract _copyDirectory(source: string, target: string, recursive?: boolean): Promise<string[] | void>;
 
   // Deletes a storage directory. Firebase only traverses subdirectories when requested.
   protected abstract _deleteDirectory(path: string, recursive?: boolean): Promise<void>;
@@ -3280,7 +3285,20 @@ export abstract class StorageEngine {
     deleteData: boolean,
   ): Promise<ActionResponse> {
     try {
-      return await this.captureSnapshot(studyId, deleteData ? 'archive' : 'create');
+      const backedUpPaths = await this.captureSnapshot(studyId, deleteData);
+      if (!backedUpPaths) return { status: 'FAILED', error: EMPTY_SNAPSHOT_ERROR };
+
+      const notifications: RevisitNotification[] = [];
+      if (deleteData) {
+        const removal = await this.removeSnapshotData(`${this.collectionPrefix}${studyId}`, studyId, backedUpPaths);
+        if (removal.status === 'FAILED') {
+          notifications.push({ title: removal.error.title, message: removal.error.message, color: 'red' });
+        } else {
+          notifications.push({ title: 'Success!', message: 'Successfully deleted live data.', color: 'green' });
+        }
+      }
+      notifications.push({ title: 'Success!', message: 'Successfully created snapshot', color: 'green' });
+      return { status: 'SUCCESS', notifications };
     } catch (error) {
       console.error('Error creating snapshot', error);
       return {
@@ -3293,29 +3311,19 @@ export abstract class StorageEngine {
     }
   }
 
-  private async captureSnapshot(
-    studyId: string,
-    action: 'create' | 'archive' | 'restore',
-  ): Promise<ActionResponse> {
+  private async captureSnapshot(studyId: string, includeUnassignedFiles: boolean): Promise<string[] | null> {
     const sourceName = `${this.collectionPrefix}${studyId}`;
     const isFirebase = this.getEngine() === 'firebase';
     // A failed Firebase restore can leave storage objects without sequence assignments.
     const hasLiveData = this.getEngine() === 'localStorage'
       ? await this._directoryExists(`${sourceName}/participants`)
       : (await this.getAllSequenceAssignments(studyId)).length > 0
-        || (isFirebase && action !== 'create' && await this._directoryExists(sourceName));
+        || (isFirebase && includeUnassignedFiles && await this._directoryExists(sourceName));
 
     if (!hasLiveData) {
       console.warn(`Source directory ${sourceName} does not exist.`);
 
-      return {
-        status: 'FAILED',
-        error: {
-          message:
-            'There is currently no data in your study. A snapshot could not be created.',
-          title: 'Failed to Create Snapshot.',
-        },
-      };
+      return null;
     }
 
     const snapshotNameAt = (time: number) => `${sourceName}-snapshot-${new Date(time).toISOString().slice(0, 19)}`;
@@ -3332,48 +3340,38 @@ export abstract class StorageEngine {
     }
     const participantCounts = calculateSnapshotParticipantCounts(await this.getAllParticipantsData(studyId));
 
+    let backedUpPaths: string[] = [];
     if (this.getEngine() === 'localStorage') {
       await this._copyDirectory(`${sourceName}/`, `${targetName}/`);
     } else {
-      await this.copySnapshotDirectories(sourceName, targetName);
+      backedUpPaths = await this.copySnapshotDirectories(sourceName, targetName);
       await this._copyRealtimeData(sourceName, targetName);
     }
     await this._addDirectoryNameToSnapshots(targetName, studyId, participantCounts);
-
-    const createSnapshotSuccessNotifications: RevisitNotification[] = [];
-    if (action === 'archive') {
-      const removeSnapshotResponse = await this.removeSnapshotOrLive(sourceName, studyId);
-      if (removeSnapshotResponse.status === 'FAILED') {
-        createSnapshotSuccessNotifications.push({
-          title: removeSnapshotResponse.error.title,
-          message: removeSnapshotResponse.error.message,
-          color: 'red',
-        });
-      } else {
-        createSnapshotSuccessNotifications.push({
-          title: 'Success!',
-          message: 'Successfully deleted live data.',
-          color: 'green',
-        });
-      }
-    }
-    createSnapshotSuccessNotifications.push({
-      message: 'Successfully created snapshot',
-      title: 'Success!',
-      color: 'green',
-    });
-    return {
-      status: 'SUCCESS',
-      notifications: createSnapshotSuccessNotifications,
-    };
+    return backedUpPaths;
   }
 
   private async copySnapshotDirectories(source: string, target: string) {
+    const paths: string[][] = [];
     // Copy root objects, but only traverse the managed subdirectories.
     for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
       // eslint-disable-next-line no-await-in-loop
-      await this._copyDirectory(`${source}${suffix}`, `${target}${suffix}`, suffix !== '');
+      const copied = await this._copyDirectory(`${source}${suffix}`, `${target}${suffix}`, suffix !== '');
+      if (copied) paths.push(copied);
     }
+    return paths.flat();
+  }
+
+  protected async _deleteSnapshotStorage(target: string, _backedUpPaths?: readonly string[]): Promise<boolean> {
+    if (this.getEngine() === 'localStorage') {
+      await this._deleteDirectory(`${target}/`);
+    } else {
+      for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
+        // eslint-disable-next-line no-await-in-loop
+        await this._deleteDirectory(`${target}${suffix}`, suffix !== '');
+      }
+    }
+    return true;
   }
 
   // Removes a snapshot or live data from the storage engine. This will delete the directory and all its contents, including the configs and participants directories.
@@ -3381,18 +3379,26 @@ export abstract class StorageEngine {
     targetName: string,
     studyId: string,
   ): Promise<ActionResponse> {
+    return this.removeSnapshotData(targetName, studyId);
+  }
+
+  private async removeSnapshotData(
+    targetName: string,
+    studyId: string,
+    backedUpPaths?: readonly string[],
+  ): Promise<ActionResponse> {
     const deletionTarget = targetName.startsWith(this.collectionPrefix) ? targetName : `${this.collectionPrefix}${targetName}`;
     try {
-      if (this.getEngine() === 'localStorage') {
-        await this._deleteDirectory(`${deletionTarget}/`);
-      } else {
-        for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
-          // eslint-disable-next-line no-await-in-loop
-          await this._deleteDirectory(`${deletionTarget}${suffix}`, suffix !== '');
-        }
-        await this._deleteRealtimeData(deletionTarget);
+      if (!await this._deleteSnapshotStorage(deletionTarget, backedUpPaths)) {
+        return {
+          status: 'FAILED',
+          error: {
+            title: 'Live data cleanup incomplete.',
+            message: 'A backup was created. Files outside that backup were left in live storage.',
+          },
+        };
       }
-
+      if (this.getEngine() !== 'localStorage') await this._deleteRealtimeData(deletionTarget);
       await this._removeDirectoryNameFromSnapshots(deletionTarget, studyId);
 
       return {
@@ -3411,8 +3417,9 @@ export abstract class StorageEngine {
         status: 'FAILED',
         error: {
           title: 'Failed to delete live data or snapshot',
-          message:
-            'There was an unspecified error when trying to remove a snapshot or live data.',
+          message: backedUpPaths
+            ? 'A backup was created, but the existing live data could not be fully cleared.'
+            : 'There was an unspecified error when trying to remove a snapshot or live data.',
         },
       };
     }
@@ -3426,22 +3433,27 @@ export abstract class StorageEngine {
     const originalName = `${this.collectionPrefix}${studyId}`;
     const successNotifications: RevisitNotification[] = [];
     try {
-      const createSnapshotResponse = await this.captureSnapshot(studyId, 'restore');
-      if (createSnapshotResponse.status === 'FAILED') {
+      const backedUpPaths = await this.captureSnapshot(studyId, true);
+      if (!backedUpPaths) {
+        if (this.getEngine() === 'firebase' && !await this._deleteSnapshotStorage(originalName, [])) {
+          return {
+            status: 'FAILED',
+            error: {
+              title: 'Failed to restore snapshot.',
+              message: 'Files arrived before the restore and were left in live storage. Try restoring again to back them up first.',
+            },
+          };
+        }
         console.warn('No live data to capture.');
-        successNotifications.push({
-          title: createSnapshotResponse.error.title,
-          message: createSnapshotResponse.error.message,
-          color: 'yellow',
-        });
+        successNotifications.push({ ...EMPTY_SNAPSHOT_ERROR, color: 'yellow' });
       } else {
-        const clearResponse = await this.removeSnapshotOrLive(originalName, studyId);
+        const clearResponse = await this.removeSnapshotData(originalName, studyId, backedUpPaths);
         if (clearResponse.status === 'FAILED') {
           return {
             status: 'FAILED',
             error: {
               title: 'Failed to restore snapshot.',
-              message: 'A backup was created, but the existing live data could not be fully cleared.',
+              message: clearResponse.error.message,
             },
           };
         }

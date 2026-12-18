@@ -17,7 +17,7 @@ import { gzipText, hash } from '../engines/utils/storageEngineHelpers';
 import { type Sequence } from '../../store/types';
 import { FirebaseStorageEngine } from '../engines/FirebaseStorageEngine';
 import {
-  type StorageEngine, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
+  type ActionResponse, type StorageEngine, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
 } from '../engines/types';
 import { filterSequenceByCondition } from '../../utils/handleConditionLogic';
 
@@ -3692,6 +3692,73 @@ describe.each([
     const [backup] = Object.keys(await storageEngine.getSnapshots(studyId));
     expect(storageObjects[`${backup}/screenRecording/p1_group/intro`]).toBe('live video');
     expect(storageObjects[recording]).toBeUndefined();
+  });
+
+  test.each([
+    { action: 'archive', timing: 'before cleanup' },
+    { action: 'archive', timing: 'during cleanup' },
+    { action: 'restore', timing: 'before cleanup' },
+    { action: 'restore', timing: 'during cleanup' },
+  ])('$action preserves unbacked uploads arriving $timing', async ({ action, timing }) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const selected = `${live}-snapshot-2026-01-01T00:00:00`;
+    const selectedFile = '/screenRecording/selected-only';
+    const knownFile = '/configs/backed-up';
+    const lateFiles = ['/root-upload', '/screenRecording/p1_late', '/screenRecording/p1_group/late'];
+    storageObjects[`${live}${knownFile}`] = 'original';
+    storageObjects[`${selected}${selectedFile}`] = 'restore target';
+    firestoreData[`${live}/snapshots`] = { [selected]: { name: selected } };
+
+    const uploadLateFiles = () => {
+      for (const path of lateFiles) storageObjects[`${live}${path}`] = 'new upload';
+    };
+    let response: ActionResponse | undefined;
+    const run = async () => {
+      response = action === 'archive'
+        ? await storageEngine.createSnapshot(studyId, true)
+        : await storageEngine.restoreSnapshot(studyId, selected);
+    };
+
+    const writeDoc = vi.mocked(setDoc).getMockImplementation()!;
+    const remove = vi.mocked(deleteObject).getMockImplementation()!;
+    if (timing === 'before cleanup') {
+      await vi.mocked(setDoc).withImplementation(async (reference, data, options) => {
+        await writeDoc(reference, data, options);
+        if (reference.id === 'snapshots') uploadLateFiles();
+      }, run);
+    } else {
+      await vi.mocked(deleteObject).withImplementation((reference) => {
+        if (reference.fullPath === `${live}${knownFile}`) uploadLateFiles();
+        return remove(reference);
+      }, run);
+    }
+
+    const backup = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => snapshot !== selected)!;
+    expect(storageObjects[`${backup}${knownFile}`]).toBe('original');
+    for (const path of lateFiles) {
+      expect(storageObjects[`${live}${path}`]).toBe('new upload');
+      expect(storageObjects[`${backup}${path}`]).toBeUndefined();
+    }
+    expect(storageObjects[`${live}${selectedFile}`]).toBeUndefined();
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(1);
+
+    if (action === 'archive') {
+      expect(response).toMatchObject({
+        status: 'SUCCESS',
+        notifications: expect.arrayContaining([
+          expect.objectContaining({ message: expect.stringContaining('were left in live storage'), color: 'red' }),
+        ]),
+      });
+    } else {
+      expect(response).toMatchObject({
+        status: 'FAILED',
+        error: { message: expect.stringContaining('were left in live storage') },
+      });
+    }
+
+    expect((await storageEngine.removeSnapshotOrLive(studyId, studyId)).status).toBe('SUCCESS');
+    for (const path of lateFiles) expect(storageObjects[`${live}${path}`]).toBeUndefined();
   });
 
   test.each([false, true])('a different restore clears partial nested media after a failed restore (cleanup fails first: %s)', async (failCleanup) => {

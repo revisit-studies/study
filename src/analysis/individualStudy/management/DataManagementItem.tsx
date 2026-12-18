@@ -207,10 +207,10 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
     }
 
     if (response.status === 'SUCCESS') {
+      response.notifications?.forEach((notification: RevisitNotification) => showNotification(notification));
       await refreshSnapshots();
       setLoading(false);
-      await refresh();
-      response.notifications?.forEach((notification: RevisitNotification) => showNotification(notification));
+      await refresh().catch((error: unknown) => console.error('Failed to refresh participants after snapshot action', error));
     } else {
       showNotification({ title: response.error.title, message: response.error.message, color: 'red' });
       // A restore may publish a backup or change live data before it fails.

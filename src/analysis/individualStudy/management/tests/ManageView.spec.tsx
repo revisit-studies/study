@@ -1363,6 +1363,28 @@ describe('ManageView', () => {
     expect(mockStorageEngine!.createSnapshot).toHaveBeenCalledWith('test-study', true);
   });
 
+  test('DataManagementItem reports incomplete archive cleanup if participant refresh fails', async () => {
+    const warning = {
+      title: 'Live data cleanup incomplete.',
+      message: 'A backup was created. Files outside that backup were left in live storage.',
+      color: 'red',
+    };
+    mockStorageEngine!.createSnapshot.mockResolvedValue({ status: 'SUCCESS', notifications: [warning] });
+    mockStorageEngine!.getSnapshots.mockResolvedValueOnce({}).mockResolvedValue({
+      'test-study-snapshot-2026-06-10T01:00:00': { name: 'archive backup' },
+    });
+    const refresh = vi.fn().mockRejectedValueOnce(new Error('participant read failed'));
+    render(<DataManagementItem studyId="test-study" refresh={refresh} />);
+    fireEvent.click(screen.getByText('Archive'));
+    fireEvent.change(screen.getByPlaceholderText('test-study'), { target: { value: 'test-study' } });
+    const archiveButtons = screen.getAllByRole('button', { name: 'Archive' });
+    fireEvent.click(archiveButtons[archiveButtons.length - 1]);
+
+    expect(await screen.findByRole('button', { name: 'Restore snapshot archive backup' })).toBeDefined();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(showNotification).toHaveBeenCalledWith(warning);
+  });
+
   test('DataManagementItem handleDeleteLive calls removeSnapshotOrLive', async () => {
     await act(async () => {
       render(<DataManagementItem studyId="test-study" refresh={async () => []} />);

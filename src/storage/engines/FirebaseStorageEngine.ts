@@ -17,7 +17,7 @@ import {
   gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
 } from './utils/storageEngineHelpers';
 import {
-  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey,
+  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, SNAPSHOT_DIRECTORY_SUFFIXES,
 } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
@@ -1494,13 +1494,33 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     }));
     const failure = copies.find((copy) => copy.status === 'rejected');
     if (failure) throw failure.reason;
+    return files.map((file) => file.fullPath);
   }
 
   protected async _deleteDirectory(directoryPath: string, recursive = false) {
     const files = await this.listDirectoryFiles(ref(this.storage, directoryPath), recursive);
+    await this.deleteFiles(files);
+  }
+
+  private async deleteFiles(files: StorageReference[]) {
     const deletions = await Promise.allSettled(files.map((fileRef) => deleteObject(fileRef)));
     const failure = deletions.find((deletion) => deletion.status === 'rejected');
     if (failure) throw failure.reason;
+  }
+
+  protected override async _deleteSnapshotStorage(target: string, backedUpPaths?: readonly string[]) {
+    if (!backedUpPaths) return super._deleteSnapshotStorage(target);
+
+    const listLiveFiles = async () => (await Promise.all(SNAPSHOT_DIRECTORY_SUFFIXES.map((suffix) => (
+      this.listDirectoryFiles(ref(this.storage, `${target}${suffix}`), suffix !== '')
+    )))).flat();
+    const backedUp = new Set(backedUpPaths);
+    const files = await listLiveFiles();
+    if (files.some((file) => !backedUp.has(file.fullPath))) return false;
+
+    // Delete the checked paths only. A fresh listing could include uploads that were never backed up.
+    await this.deleteFiles(files);
+    return (await listLiveFiles()).length === 0;
   }
 
   protected async _copyRealtimeData(sourceCollectionName: string, targetCollectionName: string) {
