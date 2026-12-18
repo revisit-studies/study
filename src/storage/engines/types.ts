@@ -3296,6 +3296,7 @@ export abstract class StorageEngine {
       if (deleteData) {
         const removal = await this.removeSnapshotData(`${this.collectionPrefix}${studyId}`, studyId, backedUpPaths);
         if (removal.status === 'FAILED') {
+          if (this.getEngine() === 'supabase') return removal;
           notifications.push({ title: removal.error.title, message: removal.error.message, color: 'red' });
         } else {
           notifications.push({ title: 'Success!', message: 'Successfully deleted live data.', color: 'green' });

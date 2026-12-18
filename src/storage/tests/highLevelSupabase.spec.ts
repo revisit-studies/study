@@ -38,7 +38,7 @@ let failNextStageAllocationUpdate = false;
 let loseTimeoutWriteResponse: 'assignment' | 'allocation' | null = null;
 let beforeMetadataInitialization: (() => Promise<void>) | null = null;
 let cacheUploadHook: ((path: string, options?: object) => Promise<void>) | null = null;
-type SnapshotFault = 'list' | 'download' | 'upload' | 'copy assignments' | 'read metadata' | 'publish';
+type SnapshotFault = 'list' | 'download' | 'upload' | 'remove' | 'copy assignments' | 'read metadata' | 'publish';
 let snapshotFault: ((kind: SnapshotFault, path: string) => boolean) | null = null;
 const snapshotError = { message: 'Injected snapshot failure', status: 503, statusCode: '503' };
 const supabaseOperations: Array<{
@@ -366,8 +366,9 @@ vi.mock('@supabase/supabase-js', () => {
             return { data: { path }, error: null };
           },
           remove: async (paths: string[]) => {
-            paths.forEach((p) => { delete storageFiles[p]; });
-            return { data: paths, error: null };
+            const deleted = paths.filter((path) => Object.hasOwn(storageFiles, path) && !snapshotFault?.('remove', path));
+            deleted.forEach((path) => { delete storageFiles[path]; });
+            return { data: deleted.map((name) => ({ name })), error: null };
           },
           list: async (path: string, { offset = 0, limit = 100 } = {}) => {
             if (snapshotFault?.('list', path)) return { data: null, error: snapshotError };
@@ -1971,6 +1972,41 @@ describe.each([
     });
   });
 
+  test.each(['archive', 'restore'] as const)('%s stops after partial live file deletion and preserves the backup', async (action) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'live-participant');
+    const live = `dev-${studyId}`;
+    const older = `${live}-snapshot-2026-01-01T00:00:00`;
+    const retained = 'audio/recording-retained';
+    const deleted = 'audio/recording-deleted';
+    storageFiles[`${live}/${retained}`] = 'live retained';
+    storageFiles[`${live}/${deleted}`] = 'live deleted';
+    storageFiles[`${older}/${retained}`] = 'selected snapshot recording';
+    revisitRows.push({ studyId: live, docId: 'snapshots', data: { [older]: { name: older } } });
+    const assignments = await storageEngine.getAllSequenceAssignments(studyId);
+    snapshotFault = (kind, path) => kind === 'remove' && path === `${live}/${retained}`;
+
+    const result = action === 'archive'
+      ? await storageEngine.createSnapshot(studyId, true)
+      : await storageEngine.restoreSnapshot(studyId, older);
+
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      error: { message: 'A backup was created, but the existing live data could not be fully cleared.' },
+    });
+    expect(result.notifications).toBeUndefined();
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual(assignments);
+    expect(storageFiles[`${live}/${retained}`]).toBe('live retained');
+    expect(storageFiles[`${live}/${deleted}`]).toBeUndefined();
+
+    const snapshots = await storageEngine.getSnapshots(studyId);
+    const backup = Object.keys(snapshots).find((name) => name !== older);
+    expect(snapshots).toHaveProperty(older);
+    expect(backup).toBeDefined();
+    expect(storageFiles[`${backup}/${retained}`]).toBe('live retained');
+    expect(storageFiles[`${backup}/${deleted}`]).toBe('live deleted');
+    expect(await storageEngine.getAllSequenceAssignments(backup!.slice('dev-'.length))).toEqual(assignments);
+  });
+
   test('archiving and restoring preserves nested files across storage list pages', async () => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'recorded');
     const live = `dev-${studyId}`;
@@ -1981,16 +2017,17 @@ describe.each([
     Object.entries(files).forEach(([path, value]) => { storageFiles[`${live}/${path}`] = value; });
     const originalAssignments = await storageEngine.getAllSequenceAssignments(studyId);
     const filesAt = (study: string) => Object.fromEntries(Object.entries(storageFiles)
-      .filter(([path]) => path.startsWith(`${study}/provenance/`))
+      .filter(([path]) => path.startsWith(`${study}/`))
       .map(([path, value]) => [path.slice(study.length + 1), value]));
+    const originalFiles = filesAt(live);
 
     expect((await storageEngine.createSnapshot(studyId, true)).status).toBe('SUCCESS');
     const [snapshot] = Object.keys(await storageEngine.getSnapshots(studyId));
-    expect(filesAt(snapshot)).toEqual(files);
+    expect(filesAt(snapshot)).toEqual(originalFiles);
     expect(filesAt(live)).toEqual({});
     expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual([]);
     expect((await storageEngine.restoreSnapshot(studyId, snapshot)).status).toBe('SUCCESS');
-    expect(filesAt(live)).toEqual(files);
+    expect(filesAt(live)).toEqual(originalFiles);
     expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual(originalAssignments);
   });
 

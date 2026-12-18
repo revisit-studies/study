@@ -1113,9 +1113,13 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     const bucket = this.supabase.storage.from('revisit');
     const files = await this.listSnapshotFiles(path, recursive);
     for (let index = 0; index < files.length; index += SNAPSHOT_FILE_BATCH_SIZE) {
+      const batch = files.slice(index, index + SNAPSHOT_FILE_BATCH_SIZE);
       // eslint-disable-next-line no-await-in-loop
-      const { error } = await bucket.remove(files.slice(index, index + SNAPSHOT_FILE_BATCH_SIZE));
+      const { data, error } = await bucket.remove(batch);
       if (error) throw new Error(`Failed to delete directory ${path}`, { cause: error });
+      const deleted = new Set(data.map(({ name }) => name));
+      const missing = batch.find((file) => !deleted.has(file));
+      if (missing) throw new Error(`Supabase did not confirm deletion of ${missing}`);
     }
   }
 

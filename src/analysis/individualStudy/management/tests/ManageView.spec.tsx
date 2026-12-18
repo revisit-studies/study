@@ -1363,13 +1363,15 @@ describe('ManageView', () => {
     expect(mockStorageEngine!.createSnapshot).toHaveBeenCalledWith('test-study', true);
   });
 
-  test('DataManagementItem reports incomplete archive cleanup if participant refresh fails', async () => {
-    const warning = {
+  test.each(['SUCCESS', 'FAILED'] as const)('DataManagementItem shows the archive backup after incomplete cleanup (%s)', async (status) => {
+    const error = {
       title: 'Live data cleanup incomplete.',
       message: 'A backup was created. Files outside that backup were left in live storage.',
-      color: 'red',
     };
-    mockStorageEngine!.createSnapshot.mockResolvedValue({ status: 'SUCCESS', notifications: [warning] });
+    const warning = { ...error, color: 'red' };
+    mockStorageEngine!.createSnapshot.mockResolvedValue(status === 'SUCCESS'
+      ? { status, notifications: [warning] }
+      : { status, error });
     mockStorageEngine!.getSnapshots.mockResolvedValueOnce({}).mockResolvedValue({
       'test-study-snapshot-2026-06-10T01:00:00': { name: 'archive backup' },
     });

@@ -246,15 +246,9 @@ vi.mock('@supabase/supabase-js', () => {
             return { data: { path }, error: null };
           },
           remove: async (paths: string[]) => {
-            paths.forEach((p) => {
-              delete storageFiles[p];
-              // Also cascade-delete files under directory prefix
-              const prefix = `${p}/`;
-              Object.keys(storageFiles)
-                .filter((k) => k.startsWith(prefix))
-                .forEach((k) => { delete storageFiles[k]; });
-            });
-            return { data: paths, error: null };
+            const deleted = paths.filter((path) => Object.hasOwn(storageFiles, path));
+            deleted.forEach((path) => { delete storageFiles[path]; });
+            return { data: deleted.map((name) => ({ name })), error: null };
           },
           list: async (path: string, { offset = 0, limit = 100 } = {}) => {
             const prefix = path.endsWith('/') ? path : `${path}/`;
