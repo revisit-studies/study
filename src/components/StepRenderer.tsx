@@ -23,6 +23,7 @@ import { EventType } from '../store/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
 import { WindowEventsContext, type WindowEventsRef } from '../store/hooks/useWindowEvents';
 import { useWindowFocusTracking } from '../store/hooks/useWindowFocusTracking';
+import { useWindowVisibilityTracking } from '../store/hooks/useWindowVisibilityTracking';
 import { useRecordingStateEvents } from '../store/hooks/useRecordingStateEvents';
 import { useStoreSelector, useStoreDispatch, useStoreActions } from '../store/store';
 import { useIsAnalysis } from '../store/hooks/useIsAnalysis';
@@ -98,6 +99,7 @@ export function StepRenderer({
   const screenRecording = useRecording(recordTabCapture);
   const replay = useReplay();
   const identifier = useCurrentIdentifier();
+  useWindowVisibilityTracking(windowEvents);
   useWindowFocusTracking(windowEvents, identifier, !isAnalysis, !!screenRecording.isScreenCapturing && screenRecording.isCapturingTab());
 
   useRecordingStateEvents(windowEvents, identifier, {
@@ -180,11 +182,6 @@ export function StepRenderer({
       windowEvents.current.push([Date.now(), 'scroll', [window.scrollX, window.scrollY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
-    // Visibility change
-    const visibilityListener = () => {
-      windowEvents.current.push([Date.now(), 'visibility', document.visibilityState]);
-    };
-
     window.addEventListener('focus', focusListener, true);
     window.addEventListener('input', inputListener as () => void);
     // Record shortcuts even when response controls stop propagation.
@@ -195,7 +192,6 @@ export function StepRenderer({
     window.addEventListener('resize', resizeListener);
     window.addEventListener('mousemove', mouseMoveListener);
     window.addEventListener('scroll', scrollListener);
-    document.addEventListener('visibilitychange', visibilityListener);
 
     return () => {
       window.removeEventListener('focus', focusListener, true);
@@ -207,7 +203,6 @@ export function StepRenderer({
       window.removeEventListener('resize', resizeListener);
       window.removeEventListener('mousemove', mouseMoveListener);
       window.removeEventListener('scroll', scrollListener);
-      document.removeEventListener('visibilitychange', visibilityListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

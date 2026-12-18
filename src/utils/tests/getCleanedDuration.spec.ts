@@ -67,6 +67,14 @@ describe('getCleanedDuration', () => {
     expect(getCleanedDuration(makeArgs(0, 1000, events))).toBe(0);
   });
 
+  test('keeps cleaned duration unavailable when a hidden visit has tab capture', () => {
+    expect(getCleanedDuration(makeArgs(1000, 6000, [
+      [1000, 'visibilityboundary', 'hidden'],
+      [2000, 'tabcapture', 'browser'],
+      [6000, 'visibilityboundary', 'visit-end'],
+    ]))).toBe(-1);
+  });
+
   test('returns 0 for a completed trial with no duration', () => {
     expect(getCleanedDuration(makeArgs(1000, 1000))).toBe(0);
   });
