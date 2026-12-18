@@ -652,6 +652,7 @@ describe('AudioProvenanceVis — waveform loading', () => {
   function makeStorageEngine(overrides: Record<string, ReturnType<typeof vi.fn>> = {}) {
     return {
       getAudioUrl: vi.fn().mockResolvedValue('https://example.com/audio.webm'),
+      getScreenRecordingUrl: vi.fn().mockResolvedValue(null),
       getWaveformPeaks: vi.fn().mockResolvedValue(null),
       saveWaveformPeaks: vi.fn().mockResolvedValue(undefined),
       ...overrides,
@@ -677,6 +678,7 @@ describe('AudioProvenanceVis — waveform loading', () => {
 
     expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
     expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(mockStorageEngine.getScreenRecordingUrl).not.toHaveBeenCalled();
     expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
   });
 
@@ -730,7 +732,22 @@ describe('AudioProvenanceVis — waveform loading', () => {
     warn.mockRestore();
   });
 
-  test('shows no waveform for a screen-only recording', async () => {
+  test('draws audio from an older screen recording that has no separate audio file', async () => {
+    mockStorageEngine = makeStorageEngine({
+      getAudioUrl: vi.fn().mockResolvedValue(null),
+      getScreenRecordingUrl: vi.fn().mockResolvedValue('https://example.com/screen.webm'),
+    });
+    const waveSurfer = makeWaveSurfer();
+
+    await mountWaveSurfer(waveSurfer);
+
+    expect(mockStorageEngine.getScreenRecordingUrl).toHaveBeenCalledWith('trial_0', 'p1');
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/screen.webm', undefined, mockReplayContext.duration);
+    expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test('shows no waveform when the task has no audio or screen recording', async () => {
     mockStorageEngine = makeStorageEngine({ getAudioUrl: vi.fn().mockResolvedValue(null) });
     const waveSurfer = makeWaveSurfer();
 

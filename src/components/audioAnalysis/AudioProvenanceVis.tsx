@@ -348,10 +348,12 @@ export function AudioProvenanceVis({
             throw new Error('Participant ID is required to load audio');
           }
 
-          // The waveform only shows the audio track. Audio is always saved as its own file,
-          // so a screen-only recording has nothing to draw.
+          // Audio is saved as its own file. Recordings made before October 2025 kept the
+          // microphone track only inside the screen recording, so fall back to it.
+          const loadAudioUrl = async () => (await safe(storageEngine.getAudioUrl(assetIdentifier, participantId)))
+            ?? safe(storageEngine.getScreenRecordingUrl(assetIdentifier, participantId));
           const [audioUrl, cachedPeaks] = await Promise.all([
-            safe(storageEngine.getAudioUrl(assetIdentifier, participantId)),
+            loadAudioUrl(),
             safe(storageEngine.getWaveformPeaks(assetIdentifier, participantId)),
           ]);
           // Local storage serves blob URLs, which must be released; cloud storage serves direct URLs.
