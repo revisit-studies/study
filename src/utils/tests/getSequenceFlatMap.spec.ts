@@ -144,6 +144,21 @@ describe('addPathToComponentBlock', () => {
     const result = addPathToComponentBlock(dyn, 'dyn-path');
     expect(result).toHaveProperty('orderPath', 'dyn-path');
   });
+
+  test('lists every generated trial of a sampled factor block so unselected trials can show as excluded', () => {
+    const plan = {
+      type: 'factor-runtime-plan',
+      id: 'sampled',
+      order: 'random',
+      components: [],
+      factor: 'pick',
+      factors: {},
+      conditionComponents: { a: ['trial-a', 'shared'], b: ['trial-b', 'shared'], c: ['trial-c'] },
+    } as unknown as ComponentBlock;
+    expect(addPathToComponentBlock(plan, 'root-1')).toMatchObject({
+      id: 'sampled', orderPath: 'root-1', components: ['trial-a', 'shared', 'trial-b', 'trial-c'],
+    });
+  });
 });
 
 test('dynamic blocks occupy one outer slot for skip scopes and targets', () => {

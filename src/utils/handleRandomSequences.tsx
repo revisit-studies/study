@@ -11,16 +11,16 @@ import {
   StudyConfig,
 } from '../parser/types';
 import {
-  createFactorOrderContext, createFactorConditionId, FactorOrderContext, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
+  createFactorOrderContext, createFactorConditionId, FactorOrderContext, getFactorBlockConditions, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
 } from '../parser/libraryParser';
 import { Sequence } from '../store/types';
 import {
-  FactorPlanBlock, FactorRuntimePlanBlock, isDynamicBlock, isFactorBlock, isFactorPlanBlock, isFactorRuntimePlanBlock,
+  FactorRuntimePlanBlock, isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock,
 } from '../parser/utils';
 import { getComponent } from './handleComponentInheritance';
 
 type SequenceBlock = ComponentBlock | DynamicBlock | FactorBlock | FactorRuntimePlanBlock;
-type CompiledSequenceBlock = ComponentBlock | DynamicBlock | FactorBlock | FactorPlanBlock | FactorRuntimePlanBlock;
+type CompiledSequenceBlock = ComponentBlock | DynamicBlock | FactorBlock | FactorRuntimePlanBlock;
 type BetweenSubjectsFactorLevel = FactorPrimitive | FactorObject;
 type BetweenSubjectsFactorLevels = { factorName: string; levels: BetweenSubjectsFactorLevel[] };
 type BetweenSubjectsAssignment = Record<string, BetweenSubjectsFactorLevel>;
@@ -197,8 +197,25 @@ function filterCompiledSequenceByBetweenSubjectsAssignment(
   config: StudyConfig,
   assignment: BetweenSubjectsAssignment,
 ): CompiledSequenceBlock {
-  if (isDynamicBlock(order) || isFactorBlock(order) || isFactorRuntimePlanBlock(order)) {
+  if (isDynamicBlock(order) || isFactorBlock(order)) {
     return order;
+  }
+  if (isFactorRuntimePlanBlock(order)) {
+    const conditionComponents = Object.fromEntries(Object.entries(order.conditionComponents).map(([conditionId, componentIds]) => [
+      conditionId,
+      componentIds.filter((componentId) => componentMatchesBetweenSubjectsAssignment(componentId, config, assignment)),
+    ]));
+    // Conditions left without components are excluded before sampling, so a
+    // participant never draws a condition the assignment then removes.
+    const narrowed = Object.values(conditionComponents).some((componentIds) => componentIds.length === 0);
+    return {
+      ...order,
+      conditionComponents,
+      ...(narrowed ? {
+        eligibleConditions: getFactorBlockConditions(order.factor, order.factors, order.id)
+          .filter((condition) => conditionComponents[createFactorConditionId(order.id, condition)]?.length),
+      } : {}),
+    };
   }
 
   const components = order.components.flatMap((component): (string | CompiledSequenceBlock)[] => {
@@ -213,10 +230,12 @@ function filterCompiledSequenceByBetweenSubjectsAssignment(
       config,
       assignment,
     );
+    // A sampled block keeps no components until it is resolved, so check its conditions.
     return isDynamicBlock(filteredComponent)
       || isFactorBlock(filteredComponent)
-      || isFactorRuntimePlanBlock(filteredComponent)
-      || filteredComponent.components.length > 0
+      || (isFactorRuntimePlanBlock(filteredComponent)
+        ? Object.values(filteredComponent.conditionComponents).some((componentIds) => componentIds.length > 0)
+        : filteredComponent.components.length > 0)
       ? [filteredComponent]
       : [];
   });
@@ -383,9 +402,14 @@ function _componentBlockToSequence(
       order.id,
       assignmentParameters,
       warnings,
+      order.eligibleConditions,
     );
     if (errors.length > 0) {
       throw new Error(errors.map((error) => error.message).join('\n'));
+    }
+    // Shuffle whole conditions so a condition's components stay together.
+    if (order.order === 'random') {
+      shuffle(conditions);
     }
     const components = conditions.flatMap((condition) => (
       order.conditionComponents[createFactorConditionId(order.id, condition)] || []
@@ -467,11 +491,7 @@ function _componentBlockToSequence(
           assignmentParameters,
           warnings,
         );
-        if (isFactorPlanBlock(curr)) {
-          sequenceComponents.push(...childSequence.components);
-        } else {
-          sequenceComponents.push(childSequence);
-        }
+        sequenceComponents.push(childSequence);
       } else {
         // This should never happen - all component blocks should be in uniqueComponents
         throw new Error(`Unexpected: component block not found in uniqueComponents map at path ${path}`);

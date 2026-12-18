@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import isEqual from 'lodash.isequal';
 import {
   describe, expect, test, vi,
 } from 'vitest';
@@ -2548,15 +2549,14 @@ describe('factor sequence actions', () => {
     };
 
     const compiled = compileFactorBlocks(config.sequence, config);
-    const sequenceBlock = compiled.sequence as ComponentBlock;
     const sequences = generateSequenceArray({
       ...config,
       sequence: compiled.sequence,
       components: compiled.components,
     });
 
-    expect(sequenceBlock).toMatchObject({ order: 'random', numSamples: 2 });
-    expect(sequenceBlock.components).toHaveLength(3);
+    expect(compiled.sequence).toMatchObject({ type: 'factor-runtime-plan', order: 'fixed' });
+    expect(Object.keys((compiled.sequence as unknown as { conditionComponents: object }).conditionComponents)).toHaveLength(3);
     sequences.forEach((sequence) => {
       const sampled = sequence.components.slice(0, -1);
       expect(sampled).toHaveLength(4);
@@ -3165,15 +3165,27 @@ describe('release regressions: factor allocation', () => {
     expect(errors).toContainEqual(expect.objectContaining({ instancePath: '/uiConfig/numSequences' }));
   });
 
-  test('rejects explicit block ordering that conflicts with runtime factor ordering', () => {
+  test('rejects latinSquare block order on a factor resolved per participant', () => {
+    const config = factorConfig();
+    config.factors = { tasks: { values: ['A', 'B', 'C'], order: 'latinSquare' } };
+    config.sequence = {
+      type: 'factor', id: 'trial', factor: 'tasks', order: 'latinSquare', components: 'trial',
+    };
+    const errors: ParserErrorWarning[] = [];
+    compileFactorBlocks(config.sequence, config, errors);
+    expect(errors).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/cannot use `latinSquare` order/) }));
+  });
+
+  test('allows random block order on a factor resolved per participant', () => {
     const config = factorConfig();
     config.factors = { tasks: { values: ['A', 'B', 'C'], order: 'latinSquare' } };
     config.sequence = {
       type: 'factor', id: 'trial', factor: 'tasks', order: 'random', components: 'trial',
     };
     const errors: ParserErrorWarning[] = [];
-    compileFactorBlocks(config.sequence, config, errors);
-    expect(errors).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/order/) }));
+    const compiled = compileFactorBlocks(config.sequence, config, errors);
+    expect(errors).toEqual([]);
+    expect(compiled.sequence).toMatchObject({ type: 'factor-runtime-plan', order: 'random' });
   });
 });
 
@@ -3202,4 +3214,200 @@ test('followup: sampled aliases retain trials for every between-subject assignme
   const sequences = generateSequenceArray(parsed);
   expect(sequences).toHaveLength(4);
   sequences.forEach((sequence) => expect(getSequenceFlatMap(sequence).filter((id) => id !== 'end')).toHaveLength(1));
+});
+
+describe('sampled factors resolve to one list per participant', () => {
+  function sampleConfig(blocks: StudyConfig['sequence'][], factors: StudyConfig['factors'] = {}): StudyConfig {
+    const config = factorConfig();
+    config.uiConfig.numSequences = 20;
+    config.baseComponents = {
+      trial: { type: 'questionnaire', response: [] },
+      confidence: { type: 'questionnaire', response: [] },
+    };
+    config.factors = {
+      color: ['RED', 'GREEN', 'BLUE', 'BLACK'],
+      sampled: {
+        action: 'sample', factors: ['color'], numSamples: 2, samplingStrategy: 'withoutReplacement',
+      },
+      ...factors,
+    };
+    config.sequence = { order: 'fixed', components: blocks as ComponentBlock['components'] };
+    return config;
+  }
+
+  async function blockLevels(config: StudyConfig) {
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    return generateSequenceArray(parsed).map((sequence) => Object.fromEntries(
+      sequence.components
+        .filter((block): block is Exclude<typeof block, string> => typeof block !== 'string')
+        .map((block) => [block.id, getSequenceFlatMap(block).map((id) => parsed.components[id].parameters?.color)]),
+    ));
+  }
+
+  test('every block that uses a named sample gets the same list', async () => {
+    const levels = await blockLevels(sampleConfig([
+      {
+        type: 'factor', id: 'first', factor: 'sampled', components: 'trial',
+      },
+      {
+        type: 'factor', id: 'second', factor: 'sampled', components: 'trial',
+      },
+    ]));
+    levels.forEach(({ first, second }) => {
+      expect(first).toHaveLength(2);
+      expect(second).toEqual(first);
+    });
+  });
+
+  test('inline samples draw their own lists', async () => {
+    const inline: FactorOption = {
+      action: 'sample', factors: ['color'], numSamples: 2, samplingStrategy: 'withoutReplacement',
+    };
+    const levels = await blockLevels(sampleConfig([
+      {
+        type: 'factor', id: 'first', factor: inline, components: 'trial',
+      },
+      {
+        type: 'factor', id: 'second', factor: inline, components: 'trial',
+      },
+    ]));
+    expect(levels.some(({ first, second }) => !isEqual(first, second))).toBe(true);
+  });
+
+  test('a block that a between-subjects factor narrows draws its own selection from the eligible values', async () => {
+    const config = sampleConfig([
+      {
+        type: 'factor', id: 'direct', factor: 'sampled', components: 'trial',
+      },
+      {
+        type: 'factor', id: 'aliased', factor: { action: 'zip', factors: ['sampled'], as: ['arm'] }, components: 'trial',
+      },
+    ], { arm: ['RED', 'GREEN'] });
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const [direct, aliased] = sequence.components.slice(0, 2).map((block) => (
+        getSequenceFlatMap(block as Exclude<typeof block, string>).map((id) => {
+          const { parameters } = parsed.components[id];
+          return parameters?.color ?? parameters?.arm;
+        })
+      ));
+      expect(direct).toHaveLength(2);
+      expect(aliased).toEqual([sequence.parameters?.arm]);
+    });
+  });
+
+  test.each(['inline', 'named'] as const)('samples only conditions whose components fit the between-subjects assignment (%s)', async (kind) => {
+    const config = sampleConfig([{
+      type: 'factor',
+      id: 'armed',
+      factor: kind === 'named' ? 'sampled' : {
+        action: 'sample', factors: ['color'], numSamples: 2, samplingStrategy: 'withoutReplacement',
+      },
+      components: 'arm_{{color}}',
+    }], { arm: ['control', 'treatment'] });
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color, index) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: index % 2 ? 'treatment' : 'control' } },
+      ])),
+    };
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const trials = getSequenceFlatMap(sequence).filter((id) => id !== 'end');
+      expect(trials).toHaveLength(2);
+      trials.forEach((id) => expect(parsed.components[id].parameters?.arm).toBe(sequence.parameters?.arm));
+    });
+  });
+
+  test('omits a nested sampled block with no eligible components before adding its interruptions', async () => {
+    const config = sampleConfig([{
+      type: 'factor',
+      id: 'armed',
+      factor: 'sampled',
+      components: 'arm_{{color}}',
+      interruptions: [{ spacing: 'random', numInterruptions: 1, components: ['confidence'] }],
+    }], { arm: ['control', 'treatment'] });
+    config.components = { confidence: { type: 'questionnaire', response: [] } };
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: 'control' } },
+      ])),
+    };
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      expect(getSequenceFlatMap(sequence).filter((id) => id !== 'end')).toHaveLength(sequence.parameters?.arm === 'control' ? 3 : 0);
+    });
+  });
+
+  test.each(['partial', 'empty'] as const)('keeps sampling conditions with any eligible component (%s)', async (kind) => {
+    const config = sampleConfig([{
+      type: 'factor', id: 'armed', factor: 'sampled', components: kind === 'partial' ? ['arm_{{color}}', 'trial'] : 'arm_{{color}}',
+    }], { arm: ['control', 'treatment'] });
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color, index) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: kind === 'partial' && index % 2 ? 'treatment' : 'control' } },
+      ])),
+    };
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const trials = getSequenceFlatMap(sequence).filter((id) => id !== 'end');
+      trials.forEach((id) => expect(parsed.components[id].parameters?.arm ?? sequence.parameters?.arm).toBe(sequence.parameters?.arm));
+      if (kind === 'partial') {
+        // Every condition keeps its shared component, so all conditions stay eligible.
+        expect(trials.filter((id) => id.endsWith('__trial'))).toHaveLength(2);
+      } else {
+        expect(trials).toHaveLength(sequence.parameters?.arm === 'control' ? 2 : 0);
+      }
+    });
+  });
+
+  test('random block order shuffles the participant list', async () => {
+    const levels = await blockLevels(sampleConfig([
+      {
+        type: 'factor', id: 'fixedOrder', factor: 'repeated', components: 'trial',
+      },
+      {
+        type: 'factor', id: 'randomOrder', factor: 'repeated', components: 'trial', order: 'random',
+      },
+    ], { repeated: { action: 'repeat', factors: ['sampled'], numRepeats: 2 } }));
+    levels.forEach(({ fixedOrder, randomOrder }) => {
+      expect(fixedOrder.slice(2)).toEqual(fixedOrder.slice(0, 2));
+      expect([...randomOrder].sort()).toEqual([...fixedOrder].sort());
+    });
+    expect(levels.some(({ fixedOrder, randomOrder }) => !isEqual(fixedOrder, randomOrder))).toBe(true);
+  });
+
+  test('random block order keeps each condition\'s components together', async () => {
+    const config = sampleConfig([{
+      type: 'factor', id: 'grouped', factor: 'sampled', components: ['trial', 'confidence'], order: 'random',
+    }]);
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const ids = getSequenceFlatMap(sequence).filter((id) => id !== 'end');
+      const colors = ids.map((id) => parsed.components[id].parameters?.color);
+      expect(ids).toHaveLength(4);
+      expect(colors[1]).toBe(colors[0]);
+      expect(colors[3]).toBe(colors[2]);
+      expect(colors[0]).not.toBe(colors[2]);
+    });
+  });
+
+  test('rejects latinSquare block order on a sampled factor', async () => {
+    const parsed = await parseStudyConfig(JSON.stringify(sampleConfig([{
+      type: 'factor', id: 'counterbalanced', factor: 'sampled', components: 'trial', order: 'latinSquare',
+    }])));
+    expect(parsed.errors).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/cannot use `latinSquare` order/) }));
+  });
 });
