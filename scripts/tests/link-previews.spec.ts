@@ -9,6 +9,7 @@ import { build as viteBuild } from 'vite';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { getStaticAssetByPath } from '../../src/utils/getStaticAsset';
 import { SITE_PREVIEW, writeLinkPreviews } from '../link-previews.mjs';
 
 const SITE_URL = 'https://example.org/study/';
@@ -40,7 +41,10 @@ beforeEach(() => {
   outDir = mkdtempSync(path.join(tmpdir(), 'link-previews-'));
 });
 
-afterEach(() => rmSync(outDir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  rmSync(outDir, { recursive: true, force: true });
+});
 
 describe('writeLinkPreviews', () => {
   it('gives the root page the site text and logo as a summary card', () => {
@@ -137,7 +141,8 @@ describe('Vite link previews', () => {
   const entryScript = (html: string) => html.match(/<script[^>]+src="([^"]+)"/)?.[1];
 
   beforeEach(() => {
-    write('index.html', '<html><head><title>ReVISit</title></head><body><script type="module" src="/entry.js"></script></body></html>');
+    const appShell = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    write('index.html', appShell.replace('/src/main.tsx', '/entry.js'));
     write('entry.js', 'document.body.dataset.build = "first";');
     write('study-files/stimulus/index.html', rootStimulus);
   });
@@ -169,6 +174,12 @@ describe('Vite link previews', () => {
     expect(entryScript(secondPreview)).not.toBe(firstScript);
     expect(readFileSync(path.join(outDir, 'dist/stimulus/index.html'))).toEqual(rootStimulus);
     expect(readFileSync(path.join(outDir, 'dist/ordinary/assets/index.html'))).toEqual(assetStimulus);
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response(secondPreview))
+      .mockResolvedValueOnce(new Response(read('dist/stimulus/index.html'))));
+    await expect(getStaticAssetByPath('/ordinary/missing.html')).resolves.toBeUndefined();
+    await expect(getStaticAssetByPath('/stimulus/index.html')).resolves.toBe(rootStimulus.toString('utf8'));
   });
 
   it('generates a preview when the configured public directory is not copied', async () => {
