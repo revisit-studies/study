@@ -14,7 +14,7 @@ The last trial embeds an external website, a chart from Our World in Data, with 
 
 ## Relevant files:
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-yaml/config.yaml)
- * [bar-chart-interaction.html](https://github.com/revisit-studies/study/blob/main/public/demo-yaml/assets/bar-chart-interaction.html)
+ * [bar-chart-interaction.html](https://github.com/revisit-studies/study/blob/main/public/demo-html/assets/bar-chart-interaction.html)
 
 ## Relevant documentation:
  * [How Does It Work?](https://revisit.dev/docs/getting-started/how-does-it-work/): the study config

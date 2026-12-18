@@ -12,7 +12,7 @@ studyMetadata:
     - "WPI"
     - "Graz University of Technology"
     - "University of British Columbia"
-  thumbnail: "demo-yaml/assets/thumbnail.png"
+  thumbnail: "demo-html/assets/thumbnail.png"
 uiConfig:
   contactEmail: "contact@revisit.dev"
   helpTextPath: "demo-yaml/assets/introduction.md"
@@ -28,7 +28,8 @@ baseComponents:
         prompt: "Your selected answer:"
         location: "belowStimulus"
         type: "reactive"
-    path: "demo-yaml/assets/bar-chart-interaction.html"
+    # Shared with demo-html, so both demos use the same chart.
+    path: "demo-html/assets/bar-chart-interaction.html"
     instructionLocation: "aboveStimulus"
     style:
       height: "480px"
