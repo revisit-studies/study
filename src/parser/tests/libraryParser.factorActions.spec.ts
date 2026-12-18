@@ -3275,35 +3275,78 @@ describe('sampled factors resolve to one list per participant', () => {
     expect(levels.some(({ first, second }) => !isEqual(first, second))).toBe(true);
   });
 
-  test('rejects a named sample shared with a block that a between-subjects factor filters', async () => {
+  test('a block that a between-subjects factor narrows draws its own selection from the eligible values', async () => {
     const config = sampleConfig([
       {
         type: 'factor', id: 'direct', factor: 'sampled', components: 'trial',
       },
       {
-        type: 'factor', id: 'aliased', factor: 'alias', components: 'trial',
+        type: 'factor', id: 'aliased', factor: { action: 'zip', factors: ['sampled'], as: ['arm'] }, components: 'trial',
       },
-    ], {
-      alias: { action: 'zip', factors: ['sampled'], as: ['arm'] },
-      arm: ['RED', 'GREEN'],
-    });
+    ], { arm: ['RED', 'GREEN'] });
     config.betweenSubjects = ['arm'];
     const parsed = await parseStudyConfig(JSON.stringify(config));
-    expect(parsed.errors.map((error) => error.message)).toContainEqual(expect.stringContaining('Sample factor `sampled` is used by factor blocks `direct` and `aliased`'));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const [direct, aliased] = sequence.components.slice(0, 2).map((block) => (
+        getSequenceFlatMap(block as Exclude<typeof block, string>).map((id) => {
+          const { parameters } = parsed.components[id];
+          return parameters?.color ?? parameters?.arm;
+        })
+      ));
+      expect(direct).toHaveLength(2);
+      expect(aliased).toEqual([sequence.parameters?.arm]);
+    });
   });
 
-  test('shares a named sample with a block that crosses it with a between-subjects factor', async () => {
-    const config = sampleConfig([
-      {
-        type: 'factor', id: 'direct', factor: 'sampled', components: 'trial',
+  test.each(['inline', 'named'] as const)('samples only conditions whose components fit the between-subjects assignment (%s)', async (kind) => {
+    const config = sampleConfig([{
+      type: 'factor',
+      id: 'armed',
+      factor: kind === 'named' ? 'sampled' : {
+        action: 'sample', factors: ['color'], numSamples: 2, samplingStrategy: 'withoutReplacement',
       },
-      {
-        type: 'factor', id: 'crossed', factor: { action: 'cross', factors: ['arm', 'sampled'] }, components: 'trial',
-      },
-    ], { arm: ['control', 'treatment'] });
+      components: 'arm_{{color}}',
+    }], { arm: ['control', 'treatment'] });
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color, index) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: index % 2 ? 'treatment' : 'control' } },
+      ])),
+    };
     config.betweenSubjects = ['arm'];
-    const levels = await blockLevels(config);
-    levels.forEach(({ direct, crossed }) => expect(crossed).toEqual(direct));
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const trials = getSequenceFlatMap(sequence).filter((id) => id !== 'end');
+      expect(trials).toHaveLength(2);
+      trials.forEach((id) => expect(parsed.components[id].parameters?.arm).toBe(sequence.parameters?.arm));
+    });
+  });
+
+  test.each(['partial', 'empty'] as const)('keeps sampling conditions with any eligible component (%s)', async (kind) => {
+    const config = sampleConfig([{
+      type: 'factor', id: 'armed', factor: 'sampled', components: kind === 'partial' ? ['arm_{{color}}', 'trial'] : 'arm_{{color}}',
+    }], { arm: ['control', 'treatment'] });
+    config.baseComponents = {
+      ...config.baseComponents,
+      ...Object.fromEntries(['RED', 'GREEN', 'BLUE', 'BLACK'].map((color, index) => [
+        `arm_${color}`, { type: 'questionnaire' as const, response: [], parameters: { arm: kind === 'partial' && index % 2 ? 'treatment' : 'control' } },
+      ])),
+    };
+    config.betweenSubjects = ['arm'];
+    const parsed = await parseStudyConfig(JSON.stringify(config));
+    expect(parsed.errors).toEqual([]);
+    generateSequenceArray(parsed).forEach((sequence) => {
+      const trials = getSequenceFlatMap(sequence).filter((id) => id !== 'end');
+      trials.forEach((id) => expect(parsed.components[id].parameters?.arm ?? sequence.parameters?.arm).toBe(sequence.parameters?.arm));
+      if (kind === 'partial') {
+        // Every condition keeps its shared component, so all conditions stay eligible.
+        expect(trials.filter((id) => id.endsWith('__trial'))).toHaveLength(2);
+      } else {
+        expect(trials).toHaveLength(sequence.parameters?.arm === 'control' ? 2 : 0);
+      }
+    });
   });
 
   test('random block order shuffles the participant list', async () => {

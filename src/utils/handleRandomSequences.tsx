@@ -11,7 +11,7 @@ import {
   StudyConfig,
 } from '../parser/types';
 import {
-  createFactorOrderContext, createFactorConditionId, FactorOrderContext, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
+  createFactorOrderContext, createFactorConditionId, FactorOrderContext, getFactorBlockConditions, resolveBetweenSubjectsFactorLevels, resolveOrderedFactorConditions,
 } from '../parser/libraryParser';
 import { Sequence } from '../store/types';
 import {
@@ -197,8 +197,25 @@ function filterCompiledSequenceByBetweenSubjectsAssignment(
   config: StudyConfig,
   assignment: BetweenSubjectsAssignment,
 ): CompiledSequenceBlock {
-  if (isDynamicBlock(order) || isFactorBlock(order) || isFactorRuntimePlanBlock(order)) {
+  if (isDynamicBlock(order) || isFactorBlock(order)) {
     return order;
+  }
+  if (isFactorRuntimePlanBlock(order)) {
+    const conditionComponents = Object.fromEntries(Object.entries(order.conditionComponents).map(([conditionId, componentIds]) => [
+      conditionId,
+      componentIds.filter((componentId) => componentMatchesBetweenSubjectsAssignment(componentId, config, assignment)),
+    ]));
+    // Conditions left without components are excluded before sampling, so a
+    // participant never draws a condition the assignment then removes.
+    const narrowed = Object.values(conditionComponents).some((componentIds) => componentIds.length === 0);
+    return {
+      ...order,
+      conditionComponents,
+      ...(narrowed ? {
+        eligibleConditions: getFactorBlockConditions(order.factor, order.factors, order.id)
+          .filter((condition) => conditionComponents[createFactorConditionId(order.id, condition)]?.length),
+      } : {}),
+    };
   }
 
   const components = order.components.flatMap((component): (string | CompiledSequenceBlock)[] => {
@@ -383,6 +400,7 @@ function _componentBlockToSequence(
       order.id,
       assignmentParameters,
       warnings,
+      order.eligibleConditions,
     );
     if (errors.length > 0) {
       throw new Error(errors.map((error) => error.message).join('\n'));

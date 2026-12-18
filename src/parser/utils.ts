@@ -1,6 +1,6 @@
 import { Sequence } from '../store/types';
 import {
-  ComponentBlock, DynamicBlock, Factor, FactorBlock, FactorOption, IndividualComponent, InheritedComponent, StudyConfig,
+  ComponentBlock, DynamicBlock, Factor, FactorBlock, FactorObjectValue, FactorOption, IndividualComponent, InheritedComponent, StudyConfig,
 } from './types';
 
 /** Compiler-only factor block whose ordered inputs are resolved per generated sequence. */
@@ -10,6 +10,8 @@ export type FactorRuntimePlanBlock = ComponentBlock & {
   factor: FactorOption;
   factors: Record<string, Factor>;
   conditionComponents: Record<string, string[]>;
+  /** Set during sequence generation when a between-subjects assignment leaves some conditions without components. */
+  eligibleConditions?: Record<string, FactorObjectValue>[];
 };
 
 export function hasSidebarInstruction(component: Partial<IndividualComponent>, uiConfig: StudyConfig['uiConfig']): boolean {

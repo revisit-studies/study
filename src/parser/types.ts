@@ -2433,6 +2433,8 @@ export interface FactorConcatExpression {
  * ```
  *
  * The sampler runs once for each participant. Thus, within one participant's sequence, every use of the same named factor (here `sampledIncongruent`) gets the same selection. To show the selection in random order, set `"order": "random"` on the {@link FactorBlock}.
+ *
+ * The selection is made from the conditions eligible for the participant's between-subjects assignment. A block that narrows those conditions differently, for example through an `as` alias named after a between-subjects factor or through components that belong to one group, draws its own selection.
  */
 export interface FactorSampleExpression {
   action: 'sample';
