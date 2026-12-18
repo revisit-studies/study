@@ -62,6 +62,23 @@ describe('writeLinkPreviews', () => {
     expect(meta(read('yaml-study/index.html'), 'og:title')).toBe('From YAML');
   });
 
+  it('preserves copied HTML stimuli while generating previews at available paths', () => {
+    const rootStimulus = '<!doctype html>\r\n<title>Root stimulus</title>\r\n';
+    const assetStimulus = '<!doctype html>\n<title>Nested stimulus</title>\n';
+    write('root-stimulus/index.html', rootStimulus);
+    write('nested-stimulus/assets/index.html', assetStimulus);
+
+    build({
+      'root-stimulus': ['root-stimulus/config.json', JSON.stringify({ studyMetadata: { title: 'Root study' } })],
+      'nested-stimulus': ['nested-stimulus/config.json', JSON.stringify({ studyMetadata: { title: 'Nested study' } })],
+    });
+
+    expect(meta(read('index.html'), 'og:title')).toBe(SITE_PREVIEW.title);
+    expect(meta(read('nested-stimulus/index.html'), 'og:title')).toBe('Nested study');
+    expect(read('nested-stimulus/assets/index.html')).toBe(assetStimulus);
+    expect(read('root-stimulus/index.html')).toBe(rootStimulus);
+  });
+
   it('uses the site logo when the study logo is an SVG without a raster copy', () => {
     build({ svg: ['svg/config.json', JSON.stringify({ studyMetadata: { title: 'SVG logo' }, uiConfig: { logoPath: 'revisitAssets/revisitLogoSquare.svg' } })] });
     expect(meta(read('svg/index.html'), 'og:image')).toBe(`${SITE_URL}${SITE_PREVIEW.image}`);

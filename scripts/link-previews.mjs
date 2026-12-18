@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml';
 
 // Link unfurlers (Slack, LinkedIn, messengers) read static HTML and don't run
 // the app, and study URLs are otherwise served by the 404.html redirect. So the
-// build writes one index.html per study carrying that study's preview tags.
+// build writes a study's preview tags to index.html when that path is available.
 
 export const SITE_PREVIEW = {
   title: 'Home | ReVISit',
@@ -72,7 +72,7 @@ function readStudyConfig(path) {
   return /\.ya?ml$/i.test(path) ? parseYaml(text) : JSON.parse(text);
 }
 
-/** Adds preview tags to the built `index.html` and writes a tagged copy into each study folder. */
+/** Adds preview tags to the built `index.html` and to study folders without an `index.html`. */
 export function writeLinkPreviews(outDir, siteUrl, { noindex = false } = {}) {
   const template = readFileSync(join(outDir, 'index.html'), 'utf8');
   const { configsList, configs } = JSON.parse(readFileSync(join(outDir, 'global.json'), 'utf8'));
@@ -87,7 +87,12 @@ export function writeLinkPreviews(outDir, siteUrl, { noindex = false } = {}) {
     }
     mkdirSync(join(outDir, studyId), { recursive: true });
     const pageUrl = `${siteUrl}${encodeURIComponent(studyId)}/`;
-    writeFileSync(join(outDir, studyId, 'index.html'), withPreviewTags(template, preview, siteUrl, { pageUrl, noindex }));
+    try {
+      writeFileSync(join(outDir, studyId, 'index.html'), withPreviewTags(template, preview, siteUrl, { pageUrl, noindex }), { flag: 'wx' });
+    } catch (error) {
+      // Vite may have already copied an HTML stimulus to this path from public/.
+      if (error.code !== 'EEXIST') throw error;
+    }
   });
 
   writeFileSync(join(outDir, 'index.html'), withPreviewTags(template, SITE_PREVIEW, siteUrl, { noindex }));
