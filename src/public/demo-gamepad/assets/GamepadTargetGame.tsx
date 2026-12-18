@@ -12,6 +12,7 @@ import {
   FACE_BUTTONS,
   FACE_BUTTON_COLORS,
   FACE_BUTTON_TEXT_COLORS,
+  GAMEPAD_MOVE_ACTION_TYPE,
   type FaceButton,
   gamepadPressActionType,
   isFaceButton,
@@ -19,6 +20,11 @@ import {
 
 const FIELD_WIDTH = 640;
 const FIELD_HEIGHT = 420;
+/**
+ * How often a moving reticle is saved to provenance. Ten saves a second is enough for
+ * the replay to follow the reticle without adding a node for every animation frame.
+ */
+const MOVE_RECORD_INTERVAL_MS = 100;
 
 /** Standard-mapping button indices for the d-pad, offered as an alternative to the stick. */
 const DPAD = {
@@ -44,11 +50,11 @@ interface Target {
 interface Point { x: number; y: number }
 
 /**
- * Provenance state. This is what the analysis view replays, so it holds the
- * semantic state of the game -- which target is up, where the reticle was when a
- * button was pressed, the running tally -- and deliberately not the per-frame
- * reticle path. That continuous motion is left to the screen recording, and to
- * the throttled `gamepadaxis` entries in windowEvents.
+ * Provenance state. This is what the analysis view replays: which target is up,
+ * where the reticle is, and the running tally. The reticle position is saved at
+ * most every MOVE_RECORD_INTERVAL_MS while it moves, and again when it stops, so
+ * the replay follows its path without a node for every animation frame. The raw
+ * stick values are in the `gamepadaxis` entries of windowEvents.
  */
 interface GameState {
   round: number;
@@ -143,9 +149,15 @@ function GamepadTargetGame({
       return state;
     });
 
+    const move = reg.register<string, string, Point, unknown, GameState>(GAMEPAD_MOVE_ACTION_TYPE, (state: GameState, reticle: Point) => {
+      state.reticle = reticle;
+      return state;
+    });
+
     return {
       registry: reg,
       actions: {
+        move,
         spawnTarget,
         press: {
           A: pressA, B: pressB, X: pressX, Y: pressY,
@@ -173,6 +185,16 @@ function GamepadTargetGame({
   const reactionTimesRef = useRef<number[]>(savedMeanReactionTime === null ? [] : Array<number>(restoredState.hits).fill(savedMeanReactionTime));
 
   const isReplay = provenanceState !== undefined;
+
+  // When the reticle was last saved to provenance, and whether it has moved since.
+  const lastMoveRecordedAtRef = useRef(0);
+  const hasUnrecordedMoveRef = useRef(false);
+
+  const recordMove = useCallback(() => {
+    hasUnrecordedMoveRef.current = false;
+    lastMoveRecordedAtRef.current = Date.now();
+    trrack.apply('Move reticle', actions.move(reticleRef.current));
+  }, [actions, trrack]);
 
   const publishAnswer = useCallback((state: GameState) => {
     const reactionTimes = reactionTimesRef.current;
@@ -242,6 +264,9 @@ function GamepadTargetGame({
       outcome = `Miss — ${button} pressed off target`;
     }
 
+    // The press saves the reticle position, so a pending move does not need its own node.
+    hasUnrecordedMoveRef.current = false;
+    lastMoveRecordedAtRef.current = Date.now();
     trrack.apply(`Pressed ${button} — ${hit ? 'hit' : 'miss'}`, actions.press[button]({
       reticle: position,
       hit,
@@ -279,6 +304,8 @@ function GamepadTargetGame({
     const dy = clamp((axes[1] ?? 0) + dpadY, -1, 1);
 
     if (dx === 0 && dy === 0) {
+      // Save where the reticle came to rest.
+      if (hasUnrecordedMoveRef.current) recordMove();
       return;
     }
 
@@ -289,7 +316,9 @@ function GamepadTargetGame({
     };
     reticleRef.current = next;
     setReticle(next);
-  }, [isReplay, reticleSpeed]);
+    hasUnrecordedMoveRef.current = true;
+    if (Date.now() - lastMoveRecordedAtRef.current >= MOVE_RECORD_INTERVAL_MS) recordMove();
+  }, [isReplay, recordMove, reticleSpeed]);
 
   const { device, connected } = useGamepad({
     onButtonDown: handleButtonDown,

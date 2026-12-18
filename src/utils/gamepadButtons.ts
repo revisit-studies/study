@@ -66,3 +66,13 @@ export function getButtonName(index: number): string {
 export function gamepadPressActionType(button: string): string {
   return `gamepad-press-${button.toLowerCase()}`;
 }
+
+/**
+ * The Trrack action type used when the stick or d-pad moves the reticle. These
+ * nodes are frequent, so the analysis timeline draws them in a muted color that
+ * keeps the button-colored presses readable.
+ */
+export const GAMEPAD_MOVE_ACTION_TYPE = 'gamepad-move';
+
+/** The muted timeline color of {@link GAMEPAD_MOVE_ACTION_TYPE} nodes. */
+export const GAMEPAD_MOVE_COLOR = '#ced4da';

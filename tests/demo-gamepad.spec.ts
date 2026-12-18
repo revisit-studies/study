@@ -1,7 +1,7 @@
 /* eslint-disable no-await-in-loop */
 import { test, expect, Page } from '@playwright/test';
 import { nextClick, openStudyFromLanding, resetClientStudyState } from './utils';
-import { FACE_BUTTON_COLORS } from '../src/utils/gamepadButtons';
+import { FACE_BUTTON_COLORS, GAMEPAD_MOVE_ACTION_TYPE } from '../src/utils/gamepadButtons';
 import { getColorForKey, normalizeActionName } from '../src/components/audioAnalysis/provenanceColors';
 
 const FACE_BUTTON_INDEX: Record<string, number> = {
@@ -13,7 +13,7 @@ const TARGET_COUNT = 6;
 const TARGET_RADIUS = 44;
 
 /**
- * Installs a synthetic gamepad plus a fake screen-capture stream.
+ * Installs a synthetic gamepad.
  *
  * Real controllers cannot be attached to a headless browser, so this replaces
  * `navigator.getGamepads` with a snapshot the test drives. The stimulus polls that
@@ -40,22 +40,6 @@ async function installFakeGamepad(page: Page) {
         buttons: state.buttons.map((pressed) => ({ pressed, touched: pressed, value: pressed ? 1 : 0 })),
       }]
       : []) as unknown as ReturnType<typeof navigator.getGamepads>;
-
-    if (navigator.mediaDevices) {
-      navigator.mediaDevices.getDisplayMedia = async () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 640;
-        canvas.height = 480;
-        const context = canvas.getContext('2d')!;
-        const paint = () => {
-          context.fillStyle = `hsl(${(Date.now() / 20) % 360}, 60%, 70%)`;
-          context.fillRect(0, 0, canvas.width, canvas.height);
-        };
-        paint();
-        setInterval(paint, 100);
-        return (canvas as HTMLCanvasElement & { captureStream: (fps: number) => MediaStream }).captureStream(10);
-      };
-    }
   });
 }
 
@@ -172,7 +156,7 @@ async function readStoredTrial(page: Page, trialPrefix: string) {
   }, trialPrefix);
 }
 
-test.describe('Gamepad stimulus with provenance and screen recording', () => {
+test.describe('Gamepad stimulus with provenance', () => {
   test.beforeEach(async ({ page }) => {
     await installFakeGamepad(page);
     await resetClientStudyState(page);
@@ -183,12 +167,6 @@ test.describe('Gamepad stimulus with provenance and screen recording', () => {
 
     await expect(page.getByText('Gamepad Input with Provenance').first()).toBeVisible({ timeout: 15000 });
     await nextClick(page);
-
-    // Screen recording permission, backed by the fake display stream.
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
 
     // Nothing is polled until the browser hands the page a gamepad.
     await expect(page.getByText('Press any button on your controller')).toBeVisible({ timeout: 15000 });
@@ -226,11 +204,6 @@ test.describe('Gamepad stimulus with provenance and screen recording', () => {
   test('can leave the trial without connecting a controller', async ({ page }) => {
     await openStudyFromLanding(page, 'Playground', 'Gamepad Input with Provenance');
     await nextClick(page);
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
-
     await expect(page.getByText('Press any button on your controller')).toBeVisible();
     const firstTrialUrl = page.url();
     await nextClick(page);
@@ -241,11 +214,6 @@ test.describe('Gamepad stimulus with provenance and screen recording', () => {
   test('stores gamepad telemetry and button-colored provenance', async ({ page }) => {
     await openStudyFromLanding(page, 'Playground', 'Gamepad Input with Provenance');
     await nextClick(page);
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    const continueButton = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(continueButton).toBeEnabled({ timeout: 15000 });
-    await continueButton.click();
 
     await connectGamepad(page);
     await expect(page.getByTestId('gamepad-target')).toBeVisible({ timeout: 15000 });
@@ -276,9 +244,9 @@ test.describe('Gamepad stimulus with provenance and screen recording', () => {
 
     const stored = await readStoredTrial(page, 'gamepad-large-targets');
 
-    // The semantic channel records presses under the action types that the analysis
-    // timeline colors by, and keeps the 60Hz stick stream out of the graph.
-    expect(stored.nodeActionTypes).toEqual(expect.arrayContaining(['gamepad-spawn-target']));
+    // Provenance records presses under the action types that the analysis timeline
+    // colors by, and the reticle's path as throttled moves rather than every frame.
+    expect(stored.nodeActionTypes).toEqual(expect.arrayContaining(['gamepad-spawn-target', GAMEPAD_MOVE_ACTION_TYPE]));
     const pressTypes = stored.nodeActionTypes.filter((type) => type.startsWith('gamepad-press-'));
     expect(pressTypes.length).toBeGreaterThanOrEqual(2);
     expect(stored.nodeActionTypes).not.toContain('gamepad-axis');

@@ -743,9 +743,15 @@ test('Development Mode can skip sharing through the Study Browser', async ({ pag
 });
 
 test('requires tab sharing again after reload and keeps the initial permission step', async ({ page }) => {
-  await disableDevelopmentMode(page, 'demo-gamepad');
-  await page.goto('/demo-gamepad');
-  await expect(page.getByRole('main').getByRole('heading', { name: 'Gamepad Input with Provenance' })).toBeVisible();
+  // Allow any surface, so that sharing a tab is accepted.
+  await page.route(`**/${studyId}/config.json`, async (route) => {
+    const config: StudyConfig = await (await route.fetch()).json();
+    config.uiConfig.requireEntireScreen = false;
+    await route.fulfill({ json: config });
+  });
+  await disableDevelopmentMode(page, studyId);
+  await page.goto(`/${studyId}`);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Entire Screen Recording' })).toBeVisible();
   await advanceStudyStep(page);
 
   await page.evaluate(() => sessionStorage.setItem('test-display-surface', 'browser'));
@@ -754,7 +760,7 @@ test('requires tab sharing again after reload and keeps the initial permission s
   await expect(continueButton).toBeEnabled();
   await advanceStudyStep(page, () => continueButton.click());
 
-  const task = page.getByText('Press any button on your controller');
+  const task = page.getByRole('textbox', { name: 'Answer:' });
   await expect(task).toBeVisible();
   await page.reload();
   const share = page.getByRole('button', { name: 'Share screen', exact: true });

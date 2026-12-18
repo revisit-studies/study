@@ -6,11 +6,17 @@ import GamepadTargetGame from '../GamepadTargetGame';
 import { RevisitProvenanceProvider } from '../../../../store/hooks/useRevisitTrrack';
 import { StudyStateContext } from '../../../../store/hooks/useStudyState';
 import type { UseGamepadOptions } from '../../../../store/hooks/useGamepad';
+import type { TrrackedProvenance } from '../../../../store/types';
+import { GAMEPAD_MOVE_ACTION_TYPE } from '../../../../utils/gamepadButtons';
 
-const mocks = vi.hoisted(() => ({ onButtonDown: undefined as UseGamepadOptions['onButtonDown'] }));
+const mocks = vi.hoisted(() => ({
+  onButtonDown: undefined as UseGamepadOptions['onButtonDown'],
+  onFrame: undefined as UseGamepadOptions['onFrame'],
+}));
 vi.mock('../../../../store/hooks/useGamepad', () => ({
   useGamepad: (options: UseGamepadOptions) => {
     mocks.onButtonDown = options.onButtonDown;
+    mocks.onFrame = options.onFrame;
     return { connected: true };
   },
 }));
@@ -80,4 +86,40 @@ test('answer-only restoration completes only the remaining targets', async () =>
   expect(setAnswer.mock.lastCall?.[0].answers).toMatchObject({ hits: 5, misses: 2, completed: false });
   await act(async () => mocks.onButtonDown?.('X', 2, Date.now()));
   expect(setAnswer.mock.lastCall?.[0].answers).toMatchObject({ hits: 6, misses: 2, completed: true });
+});
+
+test('saves the moving reticle at most every 100 ms and once more where it stops', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  vi.useFakeTimers();
+  vi.setSystemTime(1000);
+  let provenance: TrrackedProvenance | undefined;
+  render(
+    <MantineProvider>
+      <RevisitProvenanceProvider onProvenanceChange={(next) => { provenance = next; }}>
+        {(useTrrack) => <GamepadTargetGame globalVariables={{}} registerGlobalStoreUpdater={vi.fn()} parameters={{ targetCount: 2, reticleSpeed: 100 }} answers={{}} setAnswer={vi.fn()} useTrrack={useTrrack} />}
+      </RevisitProvenanceProvider>
+    </MantineProvider>,
+  );
+  const moves = () => Object.values(provenance?.nodes ?? {})
+    .filter((node) => 'event' in node && node.event === GAMEPAD_MOVE_ACTION_TYPE);
+  const frame = async (stickX: number) => act(async () => {
+    vi.advanceTimersByTime(16);
+    mocks.onFrame?.({ axes: [stickX, 0], pressed: [] } as never, 16);
+  });
+
+  // Six frames of movement span 96 ms after the first save, so only the first frame is saved.
+  // eslint-disable-next-line no-await-in-loop
+  for (let i = 0; i < 7; i += 1) await frame(1);
+  expect(moves()).toHaveLength(1);
+  // The seventh frame since the first save is past 100 ms.
+  await frame(1);
+  expect(moves()).toHaveLength(2);
+  // This frame moves the reticle again, too soon after the last save.
+  await frame(1);
+  expect(moves()).toHaveLength(2);
+  // Releasing the stick saves where the reticle stopped, and holding still saves nothing more.
+  await frame(0);
+  await frame(0);
+  expect(moves()).toHaveLength(3);
 });

@@ -1,7 +1,7 @@
 # Gamepad Input with Provenance
 
 This demo drives a reVISit stimulus with a game controller instead of a mouse or
-keyboard, and captures the result through both of reVISit's data channels at once.
+keyboard, and saves what happens as provenance, so the analysis view can replay it.
 
 ## What you need
 
@@ -9,10 +9,6 @@ A game controller plugged in or paired with your computer — an Xbox controller
 USB works well. **Browsers hide gamepads from a page until that page receives gamepad
 input**, as an anti-fingerprinting measure, so each trial begins by asking you to
 press any button. Nothing is recorded before that press.
-
-This study also asks permission to record your screen, so that the replay in the
-analysis view shows the reticle actually moving rather than just the moments you
-pressed a button.
 
 ## The task
 
@@ -34,12 +30,15 @@ Two different layers, answering different questions:
 - **`windowEvents`** gets the raw controller telemetry — every button down and up, and
   a throttled stream of stick positions — alongside the mouse and keyboard events
   reVISit already captures.
-- **Trrack provenance** gets the semantic events: a target spawning, and each button
-  press with whether it hit. In the analysis view these nodes are drawn in the color
-  of the button that produced them, so a trial reads as a colored sequence of presses.
+- **Trrack provenance** gets the state of the game: a target spawning, each button
+  press with whether it hit, and the reticle's position. In the analysis view, presses
+  are drawn in the color of the button that produced them, so a trial reads as a
+  colored sequence of presses.
 
-Per-frame stick motion is deliberately kept out of the provenance graph — it would
-bloat the graph without adding meaning. The screen recording covers that instead.
+The reticle moves every animation frame, but a node for every frame would bloat the
+provenance graph. Instead, its position is saved ten times a second while it moves,
+and once more when it stops. That is enough for the replay to follow the reticle's
+path, and these nodes are drawn in light gray so the presses stand out.
 
 ## A caveat worth knowing
 
