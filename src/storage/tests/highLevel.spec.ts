@@ -2005,6 +2005,69 @@ describe.each([
     expect(sequenceAssignment!.completed).not.toBeNull();
   });
 
+  test('getWaveformPeaks returns null when no peaks are cached', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+  });
+
+  test('saveWaveformPeaks caches peaks that getWaveformPeaks returns', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const waveformPeaks = { peaks: [[0.1, -0.2, 0.3], [0.2, -0.1, 0]], duration: 12.5 };
+
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_0', participantId);
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toEqual(waveformPeaks);
+    expect(await storageEngine.getWaveformPeaks('intro_1', participantId)).toBeNull();
+  });
+
+  test('saveAudioRecording clears cached waveform peaks for that task only', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const waveformPeaks = { peaks: [[0.1, 0.2]], duration: 3 };
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_0', participantId);
+    await storageEngine.saveWaveformPeaks(waveformPeaks, 'intro_1', participantId);
+
+    await storageEngine.saveAudioRecording(new Blob(['new audio'], { type: 'audio/webm' }), 'intro_0');
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+    expect(await storageEngine.getWaveformPeaks('intro_1', participantId)).toEqual(waveformPeaks);
+  });
+
+  test.each([
+    ['a non-object', 'peaks'],
+    ['missing peaks', { duration: 10 }],
+    ['non-array peaks', { peaks: 'nope', duration: 10 }],
+    ['no channels', { peaks: [], duration: 10 }],
+    ['an empty channel', { peaks: [[]], duration: 10 }],
+    ['a non-array channel', { peaks: [[0.1], 'nope'], duration: 10 }],
+    ['a non-numeric value', { peaks: [[0.1, 'oops']], duration: 10 }],
+    ['an out-of-range value', { peaks: [[0.1, 1.1]], duration: 10 }],
+    ['a non-finite value', { peaks: [[0.1, null]], duration: 10 }],
+    ['channels of different lengths', { peaks: [[0.1, 0.2], [0.3]], duration: 10 }],
+    ['missing duration', { peaks: [[0.1, 0.2]] }],
+    ['a non-numeric duration', { peaks: [[0.1, 0.2]], duration: 'ten' }],
+    ['a zero duration', { peaks: [[0.1, 0.2]], duration: 0 }],
+    ['a negative duration', { peaks: [[0.1, 0.2]], duration: -5 }],
+  ])('getWaveformPeaks treats cached peaks with %s as a miss', async (_label, malformed) => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    // @ts-expect-error using protected method to store malformed cache data
+    await storageEngine._pushToStorage(`audio/${participantId}_intro_0`, 'waveform.peaks.json', malformed);
+
+    expect(await storageEngine.getWaveformPeaks('intro_0', participantId)).toBeNull();
+  });
+
+  test('getScreenRecordingUrl and getWebcamRecordingUrl return a URL for the saved recording', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    await storageEngine.saveScreenRecording(new Blob(['screen'], { type: 'video/webm' }), 'intro_0');
+    await storageEngine.saveWebcamRecording(new Blob(['webcam'], { type: 'video/webm' }), 'intro_0');
+
+    const screenUrl = await storageEngine.getScreenRecordingUrl('intro_0', participantId);
+    const webcamUrl = await storageEngine.getWebcamRecordingUrl('intro_0', participantId);
+
+    expect(screenUrl).toEqual(expect.any(String));
+    expect(webcamUrl).toEqual(expect.any(String));
+    expect(screenUrl).not.toBe(webcamUrl);
+  });
+
   test.each([false, true])('keeps the newer audio take when an earlier write is delayed (fails: %s)', async (fail) => {
     const delayedStorageEngine = new DelayedLocalStorageEngine(true);
     storageEngine = delayedStorageEngine;

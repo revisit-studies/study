@@ -15,6 +15,7 @@ import {
 } from '@trrack/core';
 import WaveSurferType from 'wavesurfer.js';
 import { useStorageEngine } from '../../storage/storageEngineHooks';
+import type { WaveformPeaks } from '../../storage/engines/types';
 import { TaskProvenanceTimeline } from './TaskProvenanceTimeline';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { Timer } from './Timer';
@@ -347,29 +348,51 @@ export function AudioProvenanceVis({
             throw new Error('Participant ID is required to load audio');
           }
 
-          const [audioUrl, screenUrl] = await Promise.all([
-            safe(storageEngine.getAudio(assetIdentifier, participantId)),
-            safe(storageEngine.getScreenRecording(assetIdentifier, participantId)),
+          // Audio is saved as its own file. Recordings made before October 2025 kept the
+          // microphone track only inside the screen recording, so fall back to it.
+          const loadAudioUrl = async () => (await safe(storageEngine.getAudioUrl(assetIdentifier, participantId)))
+            ?? safe(storageEngine.getScreenRecordingUrl(assetIdentifier, participantId));
+          const [audioUrl, cachedPeaks] = await Promise.all([
+            loadAudioUrl(),
+            safe(storageEngine.getWaveformPeaks(assetIdentifier, participantId)),
           ]);
-          const loadedUrls = [audioUrl, screenUrl]
-            .filter((url): url is string => !!url && url.startsWith('blob:'));
+          // Local storage serves blob URLs, which must be released; cloud storage serves direct URLs.
+          const loadedUrls = audioUrl?.startsWith('blob:') ? [audioUrl] : [];
           if (loadGeneration !== analysisLoadGeneration.current) {
             loadedUrls.forEach((url) => URL.revokeObjectURL(url));
             return;
           }
           loadedAnalysisUrls.current = loadedUrls;
 
-          const url = screenUrl ?? audioUrl ?? null;
-          const hasAudioSource = !!(screenUrl ?? audioUrl);
-
-          if (!url) {
+          if (!audioUrl) {
             setAnalysisHasAudio(false);
             setWaveSurferLoading(false);
             wavesurfer.current?.empty();
             return;
           }
 
-          await waveSurfer.load(url!, undefined, duration);
+          const decodeAndCachePeaks = async () => {
+            await waveSurfer.load(audioUrl, undefined, duration);
+            if (loadGeneration !== analysisLoadGeneration.current) return;
+            const peaks: WaveformPeaks = {
+              peaks: waveSurfer.exportPeaks({ maxLength: 5000, precision: 100 }),
+              duration: waveSurfer.getDuration(),
+            };
+            storageEngine.saveWaveformPeaks(peaks, assetIdentifier, participantId)
+              .catch((error) => console.warn('Failed to cache waveform peaks:', error));
+          };
+
+          if (cachedPeaks) {
+            try {
+              // With peaks provided, WaveSurfer streams the audio instead of downloading and decoding it.
+              await waveSurfer.load(audioUrl, cachedPeaks.peaks, cachedPeaks.duration);
+            } catch (error) {
+              console.warn('Failed to load cached waveform peaks; decoding audio instead:', error);
+              await decodeAndCachePeaks();
+            }
+          } else {
+            await decodeAndCachePeaks();
+          }
           if (loadGeneration !== analysisLoadGeneration.current) {
             loadedUrls.forEach((loadedUrl) => URL.revokeObjectURL(loadedUrl));
             return;
@@ -380,7 +403,7 @@ export function AudioProvenanceVis({
           updateReplayRef();
 
           setWaveSurferWidth(waveSurfer.getWidth());
-          setAnalysisHasAudio(hasAudioSource);
+          setAnalysisHasAudio(true);
           waveSurfer.seekTo(0);
           waveSurfer.on('redrawcomplete', () => setWaveSurferWidth(waveSurfer.getWidth()));
         } catch (error: unknown) {

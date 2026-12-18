@@ -225,8 +225,8 @@ export function ScreenRecordingReplay({ webcamOnly = false }: ScreenRecordingRep
               }
             };
             const [screenUrl, webcamUrl] = await Promise.all([
-              safeGetRecording(() => storageEngine.getScreenRecording(assetIdentifier, participantId)),
-              safeGetRecording(() => storageEngine.getWebcamRecording(assetIdentifier, participantId)),
+              safeGetRecording(() => storageEngine.getScreenRecordingUrl(assetIdentifier, participantId)),
+              safeGetRecording(() => storageEngine.getWebcamRecordingUrl(assetIdentifier, participantId)),
             ]);
 
             if (cancelled) {
