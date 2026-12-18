@@ -28,6 +28,13 @@ test('the default study card wordmark follows the in-app color toggle, not the s
   await page.route('**/global.json', (route) => route.fulfill({
     json: { $schema: '', configsList: ['demo-factors-markdown'], configs: { 'demo-factors-markdown': { path: 'demo-factors-markdown/config.json' } } },
   }));
+  // A study without a thumbnail shows the default wordmark.
+  await page.route('**/demo-factors-markdown/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    delete config.studyMetadata.thumbnail;
+    await route.fulfill({ response, json: config });
+  });
   await page.goto('/');
   // The header also shows the wordmark, so look only inside the study list.
   const wordmark = page.getByRole('main').locator('img[src*="revisitAssets/revisitLogoSquare.svg"]');
