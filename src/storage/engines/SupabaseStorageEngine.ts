@@ -19,6 +19,8 @@ function parseSupabaseTimestamp(timestamp: string): number {
 // How long a signed recording URL stays valid. Replays stream the file in
 // ranges while it plays, so the URL must outlive a long analysis session.
 const SIGNED_URL_EXPIRY_SECONDS = 60 * 60 * 24;
+const SNAPSHOT_FILE_BATCH_SIZE = 100;
+const SNAPSHOT_COPY_CONCURRENCY = 8;
 
 // Signals that a conditional timeout write matched no row, so the stage counts
 // must not change.
@@ -197,13 +199,22 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
   // Reads every assignment, or with `stage` only that stage's unfinished
   // assignments that still hold a slot.
   private async readSequenceAssignments(studyId: string, stage?: string) {
-    const assignments: SequenceAssignment[] = [];
+    const rows = await this.readSequenceAssignmentRows(`${this.collectionPrefix}${studyId}`, stage);
+    return rows.map((row) => ({
+      ...row.data,
+      timestamp: row.data.withServerTimestamp ? parseSupabaseTimestamp(row.createdAt) : row.data.timestamp,
+      createdTime: parseSupabaseTimestamp(row.createdAt),
+    } as SequenceAssignment)).sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  private async readSequenceAssignmentRows(source: string, stage?: string) {
+    const rows = [];
     let afterDocId: string | undefined;
     // Use the last returned ID rather than a fixed offset or page length: the
     // backend may impose a smaller response limit than the requested page size.
     for (;;) {
       let request = this.supabase.from('revisit').select('docId, data, createdAt')
-        .eq('studyId', `${this.collectionPrefix}${studyId}`).like('docId', 'sequenceAssignment_%')
+        .eq('studyId', source).like('docId', 'sequenceAssignment_%')
         .order('docId', { ascending: true })
         .limit(1000);
       if (stage !== undefined) {
@@ -214,12 +225,8 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
       // eslint-disable-next-line no-await-in-loop
       const { data, error } = await request;
       if (error) throw new Error('Failed to get sequence assignments');
-      if (!data.length) return assignments.sort((a, b) => a.timestamp - b.timestamp);
-      assignments.push(...data.map((item) => ({
-        ...item.data,
-        timestamp: item.data.withServerTimestamp ? parseSupabaseTimestamp(item.createdAt) : item.data.timestamp,
-        createdTime: parseSupabaseTimestamp(item.createdAt),
-      } as SequenceAssignment)));
+      if (!data.length) return rows;
+      rows.push(...data);
       afterDocId = data[data.length - 1].docId;
     }
   }
@@ -1032,16 +1039,14 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     await super.__testingReset();
   }
 
-  async getSnapshots(studyId: string) {
+  async getSnapshots(studyId: string, strict = false) {
     const { data, error } = await this.supabase
       .from('revisit')
       .select('data')
       .eq('studyId', `${this.collectionPrefix}${studyId}`)
       .eq('docId', 'snapshots')
-      .single();
-    if (error) {
-      return {};
-    }
+      .maybeSingle();
+    if (error && strict) throw new Error('Failed to read snapshot metadata', { cause: error });
     return data?.data as SnapshotDocContent || {};
   }
 
@@ -1049,68 +1054,74 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     const { data, error } = await this.supabase.storage
       .from('revisit')
       .list(path, { limit: 1 });
-    if (error) {
-      console.error('Error checking directory existence:', error);
-      return false;
-    }
-    // If data is empty, the directory does not exist
+    if (error) throw new Error(`Failed to check directory ${path}`, { cause: error });
     return data.length > 0;
   }
 
-  protected async _copyDirectory(source: string, target: string) {
-    const { data: keys, error } = await this.supabase.storage
-      .from('revisit')
-      .list(source);
-    if (error) {
-      console.error('Error listing directory contents:', error);
-      throw new Error('Failed to copy directory');
-    }
-    const copyPromises = keys.map(async (key) => {
-      const { data: fileData, error: fileError } = await this.supabase.storage
-        .from('revisit')
-        .download(`${source}/${key.name}`);
-      if (fileError) {
-        // We probably have a nested directory, so we can skip this file
-        return;
-      }
-      const { error: uploadError } = await this.supabase.storage
-        .from('revisit')
-        .upload(`${target}/${key.name}`, fileData, { upsert: true });
-      if (uploadError) {
-        console.error(`Error uploading file to ${target}/${key.name}:`, uploadError);
-      }
-    });
-    await Promise.all(copyPromises);
+  protected override async _snapshotTargetExists(path: string): Promise<boolean> {
+    if (await this._directoryExists(path)) return true;
+    // A failed publication can leave copied rows even when there were no files.
+    const { data, error } = await this.supabase.from('revisit').select('docId')
+      .eq('studyId', path).eq('docId', 'sequenceAllocator')
+      .maybeSingle();
+    if (error) throw new Error(`Failed to check snapshot rows for ${path}`, { cause: error });
+    return data !== null;
   }
 
-  protected async _deleteDirectory(path: string) {
-    const { data: keys, error } = await this.supabase.storage
-      .from('revisit')
-      .list(path);
-    if (error) {
-      console.error('Error listing directory contents:', error);
-      throw new Error('Failed to delete directory');
+  private async listSnapshotFiles(path: string, recursive: boolean): Promise<string[]> {
+    const bucket = this.supabase.storage.from('revisit');
+    const files: string[] = [];
+    for (let offset = 0; ; offset += SNAPSHOT_FILE_BATCH_SIZE) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data, error } = await bucket.list(path, {
+        offset, limit: SNAPSHOT_FILE_BATCH_SIZE, sortBy: { column: 'name', order: 'asc' },
+      });
+      if (error) throw new Error(`Failed to list directory ${path}`, { cause: error });
+      for (const entry of data) {
+        const child = `${path}/${entry.name}`;
+        // Supabase uses a null object ID for folders in the list response.
+        if (entry.id !== null) files.push(child);
+        else if (recursive) {
+          // eslint-disable-next-line no-await-in-loop
+          files.push(...await this.listSnapshotFiles(child, recursive));
+        }
+      }
+      if (data.length < SNAPSHOT_FILE_BATCH_SIZE) return files;
     }
-    if (keys.length === 0) {
-      // Skip deletion if the directory is empty
-      return;
+  }
+
+  protected async _copyDirectory(source: string, target: string, recursive = false) {
+    const bucket = this.supabase.storage.from('revisit');
+    const files = await this.listSnapshotFiles(source, recursive);
+    for (let index = 0; index < files.length; index += SNAPSHOT_COPY_CONCURRENCY) {
+      const batch = files.slice(index, index + SNAPSHOT_COPY_CONCURRENCY);
+      // Let in-flight uploads finish before returning a failed copy.
+      // eslint-disable-next-line no-await-in-loop
+      const results = await Promise.allSettled(batch.map(async (path) => {
+        const { data, error } = await bucket.download(path);
+        if (error || !data) throw new Error(`Failed to download snapshot file ${path}`, { cause: error });
+        const destination = `${target}${path.slice(source.length)}`;
+        const { error: uploadError } = await bucket.upload(destination, data, { upsert: true });
+        if (uploadError) throw new Error(`Failed to upload snapshot file ${destination}`, { cause: uploadError });
+      }));
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
     }
-    const toDelete = keys.map((key) => `${path}/${key.name}`);
-    const { error: deleteError } = await this.supabase.storage
-      .from('revisit')
-      .remove(toDelete);
-    if (deleteError) {
-      throw new Error('Failed to delete directory');
+  }
+
+  protected async _deleteDirectory(path: string, recursive = false) {
+    const bucket = this.supabase.storage.from('revisit');
+    const files = await this.listSnapshotFiles(path, recursive);
+    for (let index = 0; index < files.length; index += SNAPSHOT_FILE_BATCH_SIZE) {
+      // eslint-disable-next-line no-await-in-loop
+      const { error } = await bucket.remove(files.slice(index, index + SNAPSHOT_FILE_BATCH_SIZE));
+      if (error) throw new Error(`Failed to delete directory ${path}`, { cause: error });
     }
   }
 
   protected async _copyRealtimeData(source: string, target: string) {
     const [assignments, allocator] = await Promise.all([
-      this.supabase
-        .from('revisit')
-        .select('createdAt, studyId, docId, data')
-        .eq('studyId', source)
-        .like('docId', 'sequenceAssignment_%'),
+      this.readSequenceAssignmentRows(source),
       this.supabase
         .from('revisit')
         .select('createdAt, studyId, docId, data')
@@ -1118,17 +1129,15 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
         .eq('docId', 'sequenceAllocator')
         .maybeSingle(),
     ]);
-    if (assignments.error || allocator.error) {
-      throw new Error('Failed to copy realtime data');
-    }
+    if (allocator.error) throw new Error('Failed to copy realtime data', { cause: allocator.error });
 
     // Batch upload the rows to the target study
-    const rows = [...assignments.data, allocator.data ?? {
+    const rows = [...assignments, allocator.data ?? {
       docId: 'sequenceAllocator',
-      data: { ...rebuildSequenceAllocator(assignments.data.map((row) => row.data as SequenceAssignment)), version: 0 },
+      data: { ...rebuildSequenceAllocator(assignments.map((row) => row.data as SequenceAssignment)), version: 0 },
     }];
-    const stageRows = [...new Set(assignments.data.map((row) => (row.data as SequenceAssignment).stage))].map((stage) => {
-      const active = assignments.data.map((row) => row.data as SequenceAssignment).filter((assignment) => assignment.stage === stage && consumesCapacity(assignment));
+    const stageRows = [...new Set(assignments.map((row) => (row.data as SequenceAssignment).stage))].map((stage) => {
+      const active = assignments.map((row) => row.data as SequenceAssignment).filter((assignment) => assignment.stage === stage && consumesCapacity(assignment));
       const combinationCounts: Record<string, number> = {};
       const rowCounts: Record<string, number> = {};
       active.forEach((assignment) => {
@@ -1167,19 +1176,19 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     studyId: string,
     participantCounts?: SnapshotParticipantCounts,
   ) {
-    const snapshots = await this.getSnapshots(studyId);
-    if (!snapshots[directoryName]) {
-      snapshots[directoryName] = participantCounts
-        ? { name: directoryName, participantCounts }
-        : { name: directoryName };
-      await this.supabase
-        .from('revisit')
-        .upsert({
-          studyId: `${this.collectionPrefix}${studyId}`,
-          docId: 'snapshots',
-          data: snapshots,
-        });
-    }
+    const snapshots = await this.getSnapshots(studyId, true);
+    if (Object.hasOwn(snapshots, directoryName)) throw new Error(`Snapshot ${directoryName} already exists`);
+    snapshots[directoryName] = participantCounts
+      ? { name: directoryName, participantCounts }
+      : { name: directoryName };
+    const { error } = await this.supabase
+      .from('revisit')
+      .upsert({
+        studyId: `${this.collectionPrefix}${studyId}`,
+        docId: 'snapshots',
+        data: snapshots,
+      });
+    if (error) throw new Error(`Failed to publish snapshot ${directoryName}`, { cause: error });
   }
 
   protected async _removeDirectoryNameFromSnapshots(directoryName: string, studyId: string) {
