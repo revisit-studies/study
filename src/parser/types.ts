@@ -2278,7 +2278,7 @@ export type FactorAction = 'cross' | 'zip' | 'concat' | 'keep' | 'remove' | 'sam
 export type FactorOption = string | FactorExpression;
 
 /**
- * Combines two or more factors with `"action": "cross"` or `"action": "zip"`. See {@link FactorAction} for the other actions, and the factors guide on [cross](https://revisit.dev/docs/designing-studies/factors/#action-cross), [zip](https://revisit.dev/docs/designing-studies/factors/#action-zip), and [naming output parameters](https://revisit.dev/docs/designing-studies/factors/#naming-output-parameters).
+ * Combines one or more factors with `"action": "cross"` or `"action": "zip"`. See {@link FactorAction} for the other actions, and the factors guide on [cross](https://revisit.dev/docs/designing-studies/factors/#action-cross), [zip](https://revisit.dev/docs/designing-studies/factors/#action-zip), and [naming output parameters](https://revisit.dev/docs/designing-studies/factors/#naming-output-parameters).
  *
  * ## Cross
  *
@@ -2329,7 +2329,7 @@ export type FactorOption = string | FactorExpression;
  *
  * ## Naming Output Parameters
  *
- * The optional `as` array renames the output parameters, with one name per input factor. Each input that `as` renames must give a single parameter. You need `as` when you combine a factor with itself. Without it, the parameters are numbered, so crossing `color` with itself gives conditions such as `{ "color_0": "RED", "color_1": "GREEN" }`. With `as`:
+ * The optional `as` array renames the output parameters, with one name per input factor. Each input that `as` renames must give a single parameter. When you combine a factor with itself, `as` gives the parameters readable names. Without it, they are numbered, so crossing `color` with itself gives conditions such as `{ "color_0": "RED", "color_1": "GREEN" }`. With `as`:
  *
  * ```json
  * "allPairs": {
@@ -2367,7 +2367,7 @@ export interface FactorCombinationExpression {
 }
 
 /**
- * Concatenates the conditions of two or more factors in order (`"action": "concat"`). See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-concat) for more context.
+ * Concatenates the conditions of one or more factors in order (`"action": "concat"`). See {@link FactorAction} for the other actions, and the [factors guide](https://revisit.dev/docs/designing-studies/factors/#action-concat) for more context.
  *
  * For example, given these factors:
  *
@@ -2496,7 +2496,7 @@ export interface FactorKeepRemoveExpressionBase {
   factor: FactorOption;
   /** Parameter values to match. A condition matches if it has every listed parameter with the same value; parameters that are not listed can have any value. */
   condition?: FactorObject;
-  /** Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. */
+  /** Complete conditions to match, as a list or as another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. An item that uses the parameter names from before an `as` rename is matched against the condition's original values instead. */
   items?: FactorObject[] | FactorOption;
 }
 
@@ -2506,7 +2506,7 @@ export interface FactorKeepRemoveExpressionBase {
  * The factor to filter is given in `factor`. Select the conditions to keep with exactly one of:
  *
  * - `condition`: an object of parameter values. A condition matches if it has every listed parameter with the same value. Parameters that are not listed can have any value.
- * - `items`: a list of complete conditions, or another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items.
+ * - `items`: a list of complete conditions, or another factor whose conditions are used. A condition matches only if all of its parameters equal one of the items. An item that uses the parameter names from before an `as` rename is matched against the condition's original values instead.
  *
  * These examples filter the nine Stroop pairs from `allPairs` (see {@link FactorCombinationExpression}):
  *
