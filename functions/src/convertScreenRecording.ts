@@ -8,6 +8,8 @@ import * as fs from 'fs/promises';
 import ffmpeg from 'fluent-ffmpeg';
 
 export const SCREEN_RECORDING_PATH = /^[^/]+\/screenRecording\//;
+// Snapshot folders are named by createSnapshot in src/storage/engines/types.ts.
+const SNAPSHOT_RECORDING_PATH = /^[^/]+-snapshot-\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\/screenRecording\//;
 
 /** Custom metadata key the function writes once an object reaches a terminal state. */
 export const CONVERSION_STATUS_KEY = 'conversionStatus';
@@ -90,7 +92,7 @@ export async function handleScreenRecordingFinalized(
     bucket: bucketName, name: filePath, generation, metadata,
   } = event.data;
 
-  if (!SCREEN_RECORDING_PATH.test(filePath)) return;
+  if (!SCREEN_RECORDING_PATH.test(filePath) || SNAPSHOT_RECORDING_PATH.test(filePath)) return;
 
   // Prevents a re-trigger loop: the converted upload fires onObjectFinalized again.
   if (hasTerminalStatus(metadata)) {

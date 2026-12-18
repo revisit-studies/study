@@ -5,7 +5,9 @@ import { signInAnonymously, signOut } from '@firebase/auth';
 import {
   enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
-import { getBlob, getMetadata, uploadBytes } from 'firebase/storage';
+import {
+  deleteObject, getBlob, getMetadata, listAll, uploadBytes, type UploadMetadata,
+} from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
 import testConfigSimple2 from './testConfigSimple2.json';
@@ -15,7 +17,7 @@ import { gzipText, hash } from '../engines/utils/storageEngineHelpers';
 import { type Sequence } from '../../store/types';
 import { FirebaseStorageEngine } from '../engines/FirebaseStorageEngine';
 import {
-  type StorageEngine, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
+  type ActionResponse, type StorageEngine, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, getBetweenSubjectsCombinationKey, type SequenceAssignment, type StoredUser,
 } from '../engines/types';
 import { filterSequenceByCondition } from '../../utils/handleConditionLogic';
 
@@ -24,11 +26,12 @@ type DocData = Record<string, string | number | boolean | null | object>;
 const firestoreData: Record<string, DocData> = {};
 const SERVER_TS_SENTINEL = { __sentinel: 'serverTimestamp' };
 const DELETE_FIELD_SENTINEL = { __sentinel: 'deleteField' };
+const MOCK_STORAGE_URL = 'https://storage.example.test/';
 const storageObjects: Record<string, string> = {};
 let failConfigActivation = false;
 let failSequenceReads = false;
 let failParticipantReads = false;
-const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string }> = {};
+const storageMetadata: Record<string, { customMetadata?: Record<string, string>; timeCreated?: string; generation?: string }> = {};
 const localStore: Record<string, string | number | object | null> = {};
 const authState: { currentUser: { email: string | null; uid: string } | null } = {
   currentUser: null,
@@ -67,7 +70,7 @@ vi.mock('firebase/storage', () => {
   return {
     getStorage: vi.fn(() => ({})),
     ref: vi.fn((_storage: object, path: string) => makeRef(path)),
-    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: { contentEncoding?: string }) => {
+    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: UploadMetadata) => {
       let text: string;
       if (blob instanceof Uint8Array) {
         // Store what a browser would read back: it decompresses gzip objects itself.
@@ -78,6 +81,7 @@ vi.mock('firebase/storage', () => {
         text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
       }
       storageObjects[refObj.path] = text;
+      storageMetadata[refObj.path] = { customMetadata: metadata?.customMetadata };
       return { ref: refObj };
     }),
     getMetadata: vi.fn((refObj: { path: string }) => {
@@ -98,7 +102,7 @@ vi.mock('firebase/storage', () => {
     }),
     getDownloadURL: vi.fn((refObj: { path: string }) => {
       if (refObj.path in storageObjects) {
-        return Promise.resolve(`mock-storage://${refObj.path}`);
+        return Promise.resolve(`${MOCK_STORAGE_URL}${refObj.path}`);
       }
       return Promise.reject(
         Object.assign(new Error('storage/object-not-found'), { code: 'storage/object-not-found' }),
@@ -106,14 +110,18 @@ vi.mock('firebase/storage', () => {
     }),
     deleteObject: vi.fn((refObj: { path: string }) => {
       delete storageObjects[refObj.path];
+      delete storageMetadata[refObj.path];
       return Promise.resolve();
     }),
     listAll: vi.fn((refObj: { path: string }) => {
       const prefix = refObj.path.endsWith('/') ? refObj.path : `${refObj.path}/`;
-      const items = Object.keys(storageObjects)
-        .filter((k) => k.startsWith(prefix))
-        .map((k) => ({ path: k, fullPath: k }));
-      return Promise.resolve({ items, prefixes: [] });
+      const paths = Object.keys(storageObjects).filter((path) => path.startsWith(prefix));
+      const directories = new Set(paths.flatMap((path) => {
+        const slash = path.indexOf('/', prefix.length);
+        return slash === -1 ? [] : [path.slice(0, slash)];
+      }));
+      const items = paths.filter((path) => !path.slice(prefix.length).includes('/')).map(makeRef);
+      return Promise.resolve({ items, prefixes: [...directories].map(makeRef) });
     }),
     updateMetadata: vi.fn(() => Promise.resolve({})),
   };
@@ -479,9 +487,9 @@ beforeAll(() => {
   const realFetch = globalThis.fetch.bind(globalThis);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const urlStr = url instanceof Request ? url.url : url.toString();
-    if (urlStr.startsWith('mock-storage://')) {
+    if (urlStr.startsWith(MOCK_STORAGE_URL)) {
       // Fresh reads add a cache-busting query parameter.
-      const path = urlStr.slice('mock-storage://'.length).split('?')[0];
+      const path = urlStr.slice(MOCK_STORAGE_URL.length).split('?')[0];
       const data = storageObjects[path] ?? '';
       return new Response(data, { status: 200 });
     }
@@ -3560,6 +3568,272 @@ describe.each([
     expect(restoreResponse.notifications![1].title).toBe('Success!');
     expect(restoreResponse.notifications![1].message).toBe('Successfully restored snapshot to live data.');
     expect(restoreResponse.notifications![1].color).toBe('green');
+  });
+
+  test.each([false, true])('preserves screen recording status through snapshot and restore (archive: %s)', async (archive) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recordings: Record<string, Record<string, string> | undefined> = {
+      'p1_group/intro/converted': { conversionStatus: 'converted' },
+      'p1_group/failed': { conversionStatus: 'failed' },
+      'p1_group/legacy': { converted: 'true' },
+      p1_pending: undefined,
+    };
+    const token = { firebaseStorageDownloadTokens: 'source-token', unrelated: 'source-only' };
+
+    for (const [name, customMetadata] of Object.entries(recordings)) {
+      const path = `${live}/screenRecording/${name}`;
+      storageObjects[path] = name;
+      storageMetadata[path] = { customMetadata: { ...token, ...customMetadata } };
+    }
+    const audioPath = 'audio/control';
+    storageObjects[`${live}/${audioPath}`] = 'audio';
+    storageMetadata[`${live}/${audioPath}`] = { customMetadata: token };
+    const unmanagedPath = 'unmanaged/screenRecording/control';
+    storageObjects[`${live}/${unmanagedPath}`] = 'outside the managed directories';
+
+    const now = new Date();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      expect((await storageEngine.createSnapshot(studyId, archive)).status).toBe('SUCCESS');
+      const [snapshot] = Object.keys(await storageEngine.getSnapshots(studyId));
+      for (const [name, customMetadata] of Object.entries(recordings)) {
+        const relativePath = `screenRecording/${name}`;
+        expect(storageObjects[`${snapshot}/${relativePath}`]).toBe(name);
+        expect(storageMetadata[`${snapshot}/${relativePath}`]?.customMetadata).toEqual(customMetadata);
+        expect(storageObjects[`${live}/${relativePath}`]).toBe(archive ? undefined : name);
+      }
+      expect(storageObjects[`${snapshot}/${audioPath}`]).toBe('audio');
+      expect(storageMetadata[`${snapshot}/${audioPath}`]?.customMetadata).toBeUndefined();
+      expect(storageObjects[`${snapshot}/${unmanagedPath}`]).toBeUndefined();
+      expect(storageObjects[`${live}/${unmanagedPath}`]).toBe('outside the managed directories');
+
+      // Restoring over live data first archives it under a new timestamp.
+      vi.setSystemTime(now.getTime() + 1000);
+      expect((await storageEngine.restoreSnapshot(studyId, snapshot)).status).toBe('SUCCESS');
+      for (const [name, customMetadata] of Object.entries(recordings)) {
+        const restored = `${live}/screenRecording/${name}`;
+        expect(storageObjects[restored]).toBe(name);
+        expect(storageMetadata[restored]?.customMetadata).toEqual(customMetadata);
+      }
+      expect(storageObjects[`${live}/${unmanagedPath}`]).toBe('outside the managed directories');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('copies matching bytes and status if the recording is converted during the download', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recording = `${live}/screenRecording/p1_task1`;
+    storageObjects[recording] = 'raw bytes';
+    storageMetadata[recording] = { generation: '1' };
+
+    const download = vi.mocked(fetch).getMockImplementation()!;
+    await vi.mocked(fetch).withImplementation(async (input, init) => {
+      const response = await download(input, init);
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.startsWith(`${MOCK_STORAGE_URL}${recording}`) && storageMetadata[recording].generation === '1') {
+        storageObjects[recording] = 'converted bytes';
+        storageMetadata[recording] = { generation: '2', customMetadata: { conversionStatus: 'converted' } };
+      }
+      return response;
+    }, async () => {
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+    });
+
+    const [snapshot] = Object.keys(await storageEngine.getSnapshots(studyId));
+    const copied = `${snapshot}/screenRecording/p1_task1`;
+    expect(storageObjects[copied]).toBe('converted bytes');
+    expect(storageMetadata[copied]?.customMetadata).toEqual({ conversionStatus: 'converted' });
+  });
+
+  test.each(['archive', 'restore'])('keeps live data if the recording cannot be copied before %s', async (action) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const recording = `${live}/screenRecording/p1_task1`;
+    const snapshot = `${live}-snapshot-2026-01-01T00:00:00`;
+    const savedRecording = `${snapshot}/screenRecording/p1_task1`;
+    storageObjects[recording] = 'live bytes';
+    storageObjects[savedRecording] = 'snapshot bytes';
+
+    const readMetadata = vi.mocked(getMetadata).getMockImplementation()!;
+    await vi.mocked(getMetadata).withImplementation((reference) => (
+      reference.fullPath === recording ? Promise.reject(new Error('read failed')) : readMetadata(reference)
+    ), async () => {
+      const response = action === 'archive'
+        ? await storageEngine.createSnapshot(studyId, true)
+        : await storageEngine.restoreSnapshot(studyId, snapshot);
+      expect(response.status).toBe('FAILED');
+    });
+
+    expect(storageObjects[recording]).toBe('live bytes');
+    expect(await storageEngine.getSnapshots(studyId)).toEqual({});
+  });
+
+  test('keeps live recordings when a nested directory cannot be listed for the archive', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const folder = `${live}/screenRecording/p1_group`;
+    const recording = `${folder}/intro`;
+    storageObjects[recording] = 'live video';
+
+    const listDirectory = vi.mocked(listAll).getMockImplementation()!;
+    await vi.mocked(listAll).withImplementation((reference) => (
+      reference.fullPath === folder ? Promise.reject(new Error('list failed')) : listDirectory(reference)
+    ), async () => {
+      expect((await storageEngine.createSnapshot(studyId, true)).status).toBe('FAILED');
+    });
+    expect(storageObjects[recording]).toBe('live video');
+    expect(await storageEngine.getSnapshots(studyId)).toEqual({});
+
+    expect((await storageEngine.createSnapshot(studyId, true)).status).toBe('SUCCESS');
+    const [backup] = Object.keys(await storageEngine.getSnapshots(studyId));
+    expect(storageObjects[`${backup}/screenRecording/p1_group/intro`]).toBe('live video');
+    expect(storageObjects[recording]).toBeUndefined();
+  });
+
+  test.each([
+    { action: 'archive', timing: 'before cleanup' },
+    { action: 'archive', timing: 'during cleanup' },
+    { action: 'restore', timing: 'before cleanup' },
+    { action: 'restore', timing: 'during cleanup' },
+  ])('$action preserves unbacked uploads arriving $timing', async ({ action, timing }) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const selected = `${live}-snapshot-2026-01-01T00:00:00`;
+    const selectedFile = '/screenRecording/selected-only';
+    const knownFile = '/configs/backed-up';
+    const lateFiles = ['/root-upload', '/screenRecording/p1_late', '/screenRecording/p1_group/late'];
+    storageObjects[`${live}${knownFile}`] = 'original';
+    storageObjects[`${selected}${selectedFile}`] = 'restore target';
+    firestoreData[`${live}/snapshots`] = { [selected]: { name: selected } };
+
+    const uploadLateFiles = () => {
+      for (const path of lateFiles) storageObjects[`${live}${path}`] = 'new upload';
+    };
+    let response: ActionResponse | undefined;
+    const run = async () => {
+      response = action === 'archive'
+        ? await storageEngine.createSnapshot(studyId, true)
+        : await storageEngine.restoreSnapshot(studyId, selected);
+    };
+
+    const writeDoc = vi.mocked(setDoc).getMockImplementation()!;
+    const remove = vi.mocked(deleteObject).getMockImplementation()!;
+    if (timing === 'before cleanup') {
+      await vi.mocked(setDoc).withImplementation(async (reference, data, options) => {
+        await writeDoc(reference, data, options);
+        if (reference.id === 'snapshots') uploadLateFiles();
+      }, run);
+    } else {
+      await vi.mocked(deleteObject).withImplementation((reference) => {
+        if (reference.fullPath === `${live}${knownFile}`) uploadLateFiles();
+        return remove(reference);
+      }, run);
+    }
+
+    const backup = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => snapshot !== selected)!;
+    expect(storageObjects[`${backup}${knownFile}`]).toBe('original');
+    for (const path of lateFiles) {
+      expect(storageObjects[`${live}${path}`]).toBe('new upload');
+      expect(storageObjects[`${backup}${path}`]).toBeUndefined();
+    }
+    expect(storageObjects[`${live}${selectedFile}`]).toBeUndefined();
+    expect(await storageEngine.getAllSequenceAssignments(studyId)).toHaveLength(1);
+
+    if (action === 'archive') {
+      expect(response).toMatchObject({
+        status: 'SUCCESS',
+        notifications: expect.arrayContaining([
+          expect.objectContaining({ message: expect.stringContaining('were left in live storage'), color: 'red' }),
+        ]),
+      });
+    } else {
+      expect(response).toMatchObject({
+        status: 'FAILED',
+        error: { message: expect.stringContaining('were left in live storage') },
+      });
+    }
+
+    expect((await storageEngine.removeSnapshotOrLive(studyId, studyId)).status).toBe('SUCCESS');
+    for (const path of lateFiles) expect(storageObjects[`${live}${path}`]).toBeUndefined();
+  });
+
+  test.each([false, true])('a different restore clears partial nested media after a failed restore (cleanup fails first: %s)', async (failCleanup) => {
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const answersPath = '/participants/p1_participantData';
+    const recordingPath = '/screenRecording/p1_group/intro';
+    const unreadablePath = '/screenRecording/p2_group/intro';
+    const writeAnswer = (label: string) => {
+      storageObjects[`${live}${answersPath}`] = JSON.stringify({
+        ...participant,
+        answers: { intro: makeStoredAnswer({ assetIdentifier: 'group/intro', answer: { response: label } }) },
+      });
+    };
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      writeAnswer('new answers');
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+      const [second] = Object.keys(await storageEngine.getSnapshots(studyId));
+
+      vi.setSystemTime(new Date('2026-01-01T00:00:01Z'));
+      writeAnswer('old answers');
+      storageObjects[`${live}${recordingPath}`] = 'old video';
+      storageMetadata[`${live}${recordingPath}`] = { customMetadata: { conversionStatus: 'converted' } };
+      storageObjects[`${live}${unreadablePath}`] = 'another video';
+      expect((await storageEngine.createSnapshot(studyId, false)).status).toBe('SUCCESS');
+      const first = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => snapshot !== second)!;
+
+      vi.setSystemTime(new Date('2026-01-01T00:00:02Z'));
+      writeAnswer('original live answers');
+      storageObjects[`${live}${recordingPath}`] = 'original live video';
+      const readMetadata = vi.mocked(getMetadata).getMockImplementation()!;
+      await vi.mocked(getMetadata).withImplementation((reference) => (
+        reference.fullPath === `${first}${unreadablePath}` ? Promise.reject(new Error('read failed')) : readMetadata(reference)
+      ), async () => {
+        expect((await storageEngine.restoreSnapshot(studyId, first)).status).toBe('FAILED');
+      });
+      expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual([]);
+      expect(storageObjects[`${live}${recordingPath}`]).toBe('old video');
+      const originalBackup = Object.keys(await storageEngine.getSnapshots(studyId)).find((snapshot) => (
+        storageObjects[`${snapshot}${recordingPath}`] === 'original live video'
+      ))!;
+      expect(originalBackup).toBeDefined();
+
+      const retryEngine = new TestEngine(true);
+      await retryEngine.connect();
+      await retryEngine.initializeStudyDb(studyId);
+      if (failCleanup) {
+        const remove = vi.mocked(deleteObject).getMockImplementation()!;
+        await vi.mocked(deleteObject).withImplementation((reference) => (
+          reference.fullPath === `${live}${recordingPath}` ? Promise.reject(new Error('delete denied')) : remove(reference)
+        ), async () => {
+          expect(await retryEngine.restoreSnapshot(studyId, second)).toMatchObject({
+            status: 'FAILED',
+            error: { message: 'A backup was created, but the existing live data could not be fully cleared.' },
+          });
+        });
+        expect(await retryEngine.getAllSequenceAssignments(studyId)).toEqual([]);
+        expect(storageObjects[`${live}${recordingPath}`]).toBe('old video');
+        const recoveryBackup = Object.keys(await retryEngine.getSnapshots(studyId)).find((snapshot) => (
+          snapshot !== first && storageObjects[`${snapshot}${recordingPath}`] === 'old video'
+        ));
+        expect(recoveryBackup).toBeDefined();
+      }
+
+      expect((await retryEngine.restoreSnapshot(studyId, second)).status).toBe('SUCCESS');
+      expect((await retryEngine.getAllParticipantsData(studyId))[0]?.answers.intro.answer).toEqual({ response: 'new answers' });
+      expect(await retryEngine.getScreenRecordingUrl('group/intro', 'p1')).toBeNull();
+      expect(storageObjects[`${originalBackup}${recordingPath}`]).toBe('original live video');
+      expect(storageObjects[`${first}${recordingPath}`]).toBe('old video');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // ── initializeStudyDb ───────────────────────────────────────────────────────

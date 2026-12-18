@@ -145,6 +145,16 @@ describe('handleScreenRecordingFinalized', () => {
     expect(sourceFile.download).not.toHaveBeenCalled();
   });
 
+  test('ignores a pending recording copied into a snapshot', async () => {
+    await handleScreenRecordingFinalized(makeEvent({
+      name: 'dev-study-a-snapshot-2026-12-17T12:34:56/screenRecording/p1_task1',
+      metadata: undefined,
+    }));
+
+    expect(admin.storage).not.toHaveBeenCalled();
+    expect(ffmpeg).not.toHaveBeenCalled();
+  });
+
   test.each<Record<string, string>>([
     { conversionStatus: 'converted' },
     { conversionStatus: 'failed' },
@@ -178,6 +188,17 @@ describe('handleScreenRecordingFinalized', () => {
       },
     });
     expect(sourceFile.setMetadata).not.toHaveBeenCalled();
+  });
+
+  test('converts an unmarked live recording even if its study ID contains snapshot', async () => {
+    const name = 'prod-study-snapshot-demo/screenRecording/p1_task1';
+    await handleScreenRecordingFinalized(makeEvent({ name, metadata: undefined }));
+
+    expect(ffmpeg).toHaveBeenCalledOnce();
+    expect(bucket.upload).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ destination: name }),
+    );
   });
 
   test('uses an invocation-unique temp directory and removes it afterwards', async () => {

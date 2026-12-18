@@ -4,7 +4,7 @@ import localforage from 'localforage';
 import { v4 as uuidv4 } from 'uuid';
 import { initializeApp } from 'firebase/app';
 import {
-  deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
+  deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata, type StorageReference,
 } from 'firebase/storage';
 import {
   CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
@@ -17,14 +17,14 @@ import {
   gzipText, isParticipantData, isWebKitBrowser, readStorageText, rebuildSequenceAllocator, retrySequenceAllocation,
 } from './utils/storageEngineHelpers';
 import {
-  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey,
+  assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, SNAPSHOT_DIRECTORY_SUFFIXES,
 } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
 import { StudyConfig } from '../../parser/types';
 import { ParticipantData } from '../types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
-import { isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
+import { CONVERSION_STATUS_KEY, isScreenRecordingPath, isScreenRecordingReady } from './utils/screenRecordingConversion';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
 import {
   LOCK_LEASE_MS, LockHolder, isSameLockHolder, parseLockHolder, startLeaseClock,
@@ -1467,7 +1467,7 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     try {
       const directoryRef = ref(this.storage, directoryPath);
       const directorySnapshot = await listAll(directoryRef);
-      return directorySnapshot.items.length > 0;
+      return directorySnapshot.items.length > 0 || directorySnapshot.prefixes.length > 0;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       if (error.code === 'storage/object-not-found') {
@@ -1478,32 +1478,49 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     }
   }
 
-  protected async _copyDirectory(sourceDir: string, targetDir: string) {
-    try {
-      const sourceDirRef = ref(this.storage, sourceDir);
-      const sourceDirSnapshot = await listAll(sourceDirRef);
+  private async listDirectoryFiles(directory: StorageReference, recursive: boolean): Promise<StorageReference[]> {
+    const { items, prefixes } = await listAll(directory);
+    if (!recursive) return items;
 
-      const copyPromises = sourceDirSnapshot.items.map((fileRef) => {
-        const sourceFilePath = fileRef.fullPath;
-        const targetFilePath = sourceFilePath.replace(sourceDir, targetDir);
-        return this._copyFile(sourceFilePath, targetFilePath);
-      });
-      await Promise.all(copyPromises);
-    } catch (error) {
-      console.error('Error copying file:', error);
-    }
+    const children = await Promise.all(prefixes.map((prefix) => this.listDirectoryFiles(prefix, true)));
+    return [...items, ...children.flat()];
   }
 
-  protected async _deleteDirectory(directoryPath: string) {
-    try {
-      const directoryRef = ref(this.storage, directoryPath);
-      const directorySnapshot = await listAll(directoryRef);
+  protected async _copyDirectory(sourceDir: string, targetDir: string, recursive = false) {
+    const files = await this.listDirectoryFiles(ref(this.storage, sourceDir), recursive);
+    const copies = await Promise.allSettled(files.map((fileRef) => {
+      const targetFilePath = fileRef.fullPath.replace(sourceDir, targetDir);
+      return this._copyFile(fileRef.fullPath, targetFilePath);
+    }));
+    const failure = copies.find((copy) => copy.status === 'rejected');
+    if (failure) throw failure.reason;
+    return files.map((file) => file.fullPath);
+  }
 
-      const deletePromises = directorySnapshot.items.map((fileRef) => deleteObject(fileRef));
-      await Promise.all(deletePromises);
-    } catch (error) {
-      console.error('Error deleting files in directory:', error);
-    }
+  protected async _deleteDirectory(directoryPath: string, recursive = false) {
+    const files = await this.listDirectoryFiles(ref(this.storage, directoryPath), recursive);
+    await this.deleteFiles(files);
+  }
+
+  private async deleteFiles(files: StorageReference[]) {
+    const deletions = await Promise.allSettled(files.map((fileRef) => deleteObject(fileRef)));
+    const failure = deletions.find((deletion) => deletion.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+
+  protected override async _deleteSnapshotStorage(target: string, backedUpPaths?: readonly string[]) {
+    if (!backedUpPaths) return super._deleteSnapshotStorage(target);
+
+    const listLiveFiles = async () => (await Promise.all(SNAPSHOT_DIRECTORY_SUFFIXES.map((suffix) => (
+      this.listDirectoryFiles(ref(this.storage, `${target}${suffix}`), suffix !== '')
+    )))).flat();
+    const backedUp = new Set(backedUpPaths);
+    const files = await listLiveFiles();
+    if (files.some((file) => !backedUp.has(file.fullPath))) return false;
+
+    // Delete the checked paths only. A fresh listing could include uploads that were never backed up.
+    await this.deleteFiles(files);
+    return (await listLiveFiles()).length === 0;
   }
 
   protected async _copyRealtimeData(sourceCollectionName: string, targetCollectionName: string) {
@@ -1634,18 +1651,40 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
   }
 
   private async _copyFile(sourceFilePath: string, targetFilePath: string) {
-    try {
-      const sourceFileRef = ref(this.storage, sourceFilePath);
-      const targetFileRef = ref(this.storage, targetFilePath);
-
+    const sourceFileRef = ref(this.storage, sourceFilePath);
+    const targetFileRef = ref(this.storage, targetFilePath);
+    const isRecording = isScreenRecordingPath(sourceFilePath.slice(sourceFilePath.indexOf('/') + 1));
+    const download = async () => {
       const sourceFileURL = await getDownloadURL(sourceFileRef);
-      const response = await fetch(sourceFileURL);
-      const blob = await response.blob();
+      const response = await (isRecording ? fetchFreshStorageObject(sourceFileURL) : fetch(sourceFileURL));
+      if (!response.ok) throw new Error(`Could not download ${sourceFilePath}: HTTP ${response.status}`);
+      return response.blob();
+    };
 
-      await uploadBytes(targetFileRef, blob);
-    } catch (error) {
-      console.error('Error copying file:', error);
+    if (!isRecording) {
+      await uploadBytes(targetFileRef, await download());
+      return;
     }
+
+    const readRecording = async () => {
+      const { generation: originalGeneration } = await getMetadata(sourceFileRef);
+      const blob = await download();
+      const { generation, customMetadata } = await getMetadata(sourceFileRef);
+      return generation === originalGeneration ? { blob, customMetadata } : undefined;
+    };
+    // Conversion replaces the bytes and status together. Retry if it finished during the download.
+    const recording = await readRecording() ?? await readRecording();
+    if (!recording) throw new Error(`Screen recording changed while copying ${sourceFilePath}`);
+
+    // Only copy the conversion marker. An unmarked recording can be converted after restore.
+    const status = recording.customMetadata?.[CONVERSION_STATUS_KEY];
+    let customMetadata: Record<string, string> | undefined;
+    if (status === 'converted' || status === 'failed') {
+      customMetadata = { [CONVERSION_STATUS_KEY]: status };
+    } else if (recording.customMetadata?.converted === 'true') {
+      customMetadata = { converted: 'true' };
+    }
+    await uploadBytes(targetFileRef, recording.blob, { customMetadata });
   }
 
   // Gets data from the user-management collection based on the inputted string
