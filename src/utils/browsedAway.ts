@@ -15,7 +15,7 @@ export function getBrowsedAwayIntervals({ startTime, endTime, windowEvents }: {
     .filter((event) => (event?.[1] === 'visibility' || event?.[1] === 'visibilityboundary') && event[0] >= startTime && event[0] <= endTime)
     .sort((a, b) => a[0] - b[0]);
   const intervals: { start: number; end: number }[] = [];
-  let hiddenSince = changes[0]?.[2] === 'visible' ? startTime : undefined;
+  let hiddenSince = changes[0]?.[1] === 'visibility' && changes[0][2] === 'visible' ? startTime : undefined;
 
   changes.forEach(([time, , state]) => {
     if (state === 'hidden') {

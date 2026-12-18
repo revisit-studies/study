@@ -8,6 +8,10 @@ export function useWindowVisibilityTracking(windowEvents: WindowEventsRef) {
     };
 
     document.addEventListener('visibilitychange', recordVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', recordVisibilityChange);
+    windowEvents.visibilityAtSubscription = { time: Date.now(), state: document.visibilityState };
+    return () => {
+      document.removeEventListener('visibilitychange', recordVisibilityChange);
+      windowEvents.visibilityAtSubscription = undefined;
+    };
   }, [windowEvents]);
 }

@@ -104,15 +104,20 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [funcIndex, currentStep],
   );
-  const [startTime, initialFocus, hiddenStartedAt] = useMemo(() => {
+  const windowEvents = useWindowEvents();
+  const [startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender] = useMemo(() => {
     const mountedAt = Date.now();
-    return [visitStartedAt ?? mountedAt, document.hasFocus() ? 'focused' : 'blurred', document.visibilityState === 'hidden' ? mountedAt : undefined] as const;
+    return [
+      visitStartedAt ?? mountedAt,
+      document.hasFocus() ? 'focused' : 'blurred',
+      document.visibilityState === 'hidden' ? mountedAt : undefined,
+      windowEvents.visibilityAtSubscription,
+    ] as const;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [funcIndex, currentStep]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const taskStartTime = useMemo(() => visitStartedAt ?? getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
-  const windowEvents = useWindowEvents();
   const getNextStepTiming = useCallback(() => {
     const elapsed = getTaskTime() - taskStartTime;
     const enableAfter = resolvedComponentConfig?.nextButtonEnableTime ?? studyConfig.uiConfig?.nextButtonEnableTime ?? 0;
@@ -288,6 +293,11 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const currentWindowEvents = windowEvents.current.slice();
       const visitWindowEvents = getVisitWindowEvents(currentWindowEvents, startTime, endTime, initialFocus, !!isCapturingTab?.());
       if (hiddenStartedAt !== undefined) {
+        const subscription = windowEvents.visibilityAtSubscription;
+        // The page may already be visible when a listener attaches after the hidden render sample.
+        if (subscription !== visibilitySubscriptionAtRender && subscription?.state === 'visible') {
+          visitWindowEvents.unshift([subscription.time, 'visibilityboundary', 'visible']);
+        }
         // Keep the starting observation even when the browser emits no visibility change during the visit.
         visitWindowEvents.unshift([hiddenStartedAt, 'visibilityboundary', 'hidden']);
         visitWindowEvents.push([endTime, 'visibilityboundary', 'visit-end']);
@@ -453,7 +463,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, hiddenStartedAt, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked(),

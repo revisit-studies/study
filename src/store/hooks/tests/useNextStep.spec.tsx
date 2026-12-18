@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { useLayoutEffect } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import {
   afterEach,
@@ -153,8 +154,9 @@ function HookHarness() {
   return null;
 }
 
-function VisibilityHarness() {
+function VisibilityHarness({ beforeVisibilitySubscription }: { beforeVisibilitySubscription?: () => void } = {}) {
   useWindowVisibilityTracking(mockWindowEvents);
+  useLayoutEffect(() => beforeVisibilitySubscription?.(), [beforeVisibilitySubscription]);
   return <HookHarness />;
 }
 
@@ -233,6 +235,33 @@ describe('useNextStep', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test.each([
+    { stateAtSubscription: 'visible', hiddenUntil: 1100, cleanedDuration: 9900 },
+    { stateAtSubscription: 'hidden', hiddenUntil: 11000, cleanedDuration: 0 },
+  ])('bounds a hidden mount when the listener starts $stateAtSubscription', async ({ stateAtSubscription, hiddenUntil, cleanedDuration }) => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    const updateVisibilityBeforeSubscription = () => {
+      vi.setSystemTime(1100);
+      if (stateAtSubscription === 'visible') {
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    render(<VisibilityHarness beforeVisibilitySubscription={updateVisibilityBeforeSubscription} />);
+
+    vi.setSystemTime(11000);
+    await act(async () => capturedGoToNextStep!(false));
+
+    const [[saved]] = mockSaveTrialAnswer.mock.calls;
+    expect(getBrowsedAwayIntervals(saved)).toEqual([{ start: 1000, end: hiddenUntil }]);
+    expect(getCleanedDuration(saved)).toBe(cleanedDuration);
+    expect(saved.windowEvents.filter((event: [number, string]) => event[1] === 'visibility')).toEqual([]);
   });
 
   test('saves visibility across consecutive timed-out trials without a transition in the middle trial', async () => {
