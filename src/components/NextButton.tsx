@@ -23,6 +23,7 @@ import {
 } from './nextButtonTimeout';
 import { useStartupInteractionBlocked } from './StartupContext';
 import { getNextButtonAlignment, nextButtonJustify } from './nextButtonLayout';
+import { useNextButtonWidth } from './useNextButtonWidth';
 
 type Props = {
   label?: string;
@@ -147,17 +148,22 @@ export function NextButton({
   const previousButtonText = config?.previousButtonText ?? studyConfig.uiConfig.previousButtonText ?? 'Previous';
   const nextButtonAlignment = getNextButtonAlignment(config, studyConfig.uiConfig);
   const componentWidth = config && getComponentContainerStyle(config.type, config.style);
+  const { ref: actionsRef, width: actionsWidth } = useNextButtonWidth(identifier, location);
 
   return (
     <>
       <Group
+        ref={actionsRef}
         className={location === 'sidebar' ? undefined : 'responseBlock-actions'}
         data-alignment={nextButtonAlignment}
         justify={nextButtonJustify[nextButtonAlignment]}
         gap="xs"
         mt="sm"
         wrap="wrap"
-        style={location === 'sidebar' ? undefined : { width: componentWidth?.width, maxWidth: componentWidth?.maxWidth }}
+        style={location === 'sidebar' ? undefined : {
+          width: actionsWidth ?? componentWidth?.width,
+          maxWidth: actionsWidth === undefined ? componentWidth?.maxWidth : '100%',
+        }}
       >
         {config?.previousButton && (
           <PreviousButton

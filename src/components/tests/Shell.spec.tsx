@@ -230,6 +230,7 @@ function setupThemeSession(colorMode: StudyConfig['uiConfig']['colorMode'], save
     getAllConfigsFromHash: vi.fn().mockResolvedValue({ abc123: config }),
     getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
     isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+    getAdmissionModes: vi.fn().mockReturnValue(undefined),
     peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn().mockReturnValue(true),
@@ -246,6 +247,7 @@ function makeStartupEngine() {
     initializeParticipantSession: vi.fn().mockResolvedValue({ ...baseSession, metadata: { ip: '' } }),
     getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
     isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+    getAdmissionModes: vi.fn().mockReturnValue(undefined),
     updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
     peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn().mockReturnValue(true),
@@ -351,6 +353,19 @@ describe('Shell', () => {
       await new Promise((resolve) => { setTimeout(resolve, 20); });
     }
     expect(mockStorageEngine!.updateParticipantMetadata).not.toHaveBeenCalled();
+  });
+
+  test.each([true, false])('follows the modes admission acted on (collection enabled at admission: %s)', async (enabled) => {
+    // A Study Designer changed data collection between Shell's read and admission.
+    setupThemeSession('light');
+    mockStorageEngine!.getModes.mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: !enabled });
+    mockStorageEngine!.getAdmissionModes.mockReturnValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: enabled });
+    const { getByTestId } = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(getByTestId('routing')).toBeDefined());
+    const participantStore = vi.mocked(studyStoreCreator).mock.calls.find((call) => call[6] === baseSession.participantId);
+    expect(participantStore?.[5].dataCollectionEnabled).toBe(enabled);
+    expect(mockStorageEngine!.getParticipantCompletionStatus).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(mockStorageEngine!.getAdmissionModes).toHaveBeenCalledWith(baseSession.participantId);
   });
 
   test('records the phases of a new participant\'s load with the IP in one metadata write', async () => {
@@ -653,6 +668,7 @@ describe('Shell', () => {
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn(() => pendingCompletion),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -778,6 +794,7 @@ describe('Shell', () => {
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -999,6 +1016,7 @@ describe('Shell', () => {
       updateParticipantMetadata: vi.fn().mockResolvedValue(undefined),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -1024,6 +1042,7 @@ describe('Shell', () => {
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -1048,6 +1067,7 @@ describe('Shell', () => {
       initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -1141,6 +1161,7 @@ describe('Shell', () => {
       updateStudyCondition: vi.fn().mockResolvedValue(undefined),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
       isConnected: vi.fn().mockReturnValue(true),
@@ -1165,6 +1186,7 @@ describe('Shell', () => {
       }),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({ differentHash: mockActiveConfig }),
       isConnected: vi.fn().mockReturnValue(true),
@@ -1186,6 +1208,7 @@ describe('Shell', () => {
       getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: true, dataSharingEnabled: true, dataCollectionEnabled: true }),
       getParticipantCompletionStatus: vi.fn().mockResolvedValue(false),
       isNewlyCreatedParticipant: vi.fn().mockReturnValue(false),
+      getAdmissionModes: vi.fn().mockReturnValue(undefined),
       peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
     };
 
