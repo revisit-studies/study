@@ -867,10 +867,14 @@ export abstract class StorageEngine {
 
   /* Snapshots ----------------------------------------------------------- */
   // Gets the snapshot doc for the given studyId.
-  abstract getSnapshots(studyId: string): Promise<SnapshotDocContent>;
+  abstract getSnapshots(studyId: string, strict?: boolean): Promise<SnapshotDocContent>;
 
   // Checks if the storage directory to see if the given path exists.
   protected abstract _directoryExists(path: string): Promise<boolean>;
+
+  protected async _snapshotTargetExists(path: string): Promise<boolean> {
+    return this._directoryExists(path);
+  }
 
   // Firebase can traverse subdirectories and reports the source paths it copied.
   protected abstract _copyDirectory(source: string, target: string, recursive?: boolean): Promise<string[] | void>;
@@ -3292,6 +3296,7 @@ export abstract class StorageEngine {
       if (deleteData) {
         const removal = await this.removeSnapshotData(`${this.collectionPrefix}${studyId}`, studyId, backedUpPaths);
         if (removal.status === 'FAILED') {
+          if (this.getEngine() === 'supabase') return removal;
           notifications.push({ title: removal.error.title, message: removal.error.message, color: 'red' });
         } else {
           notifications.push({ title: 'Success!', message: 'Successfully deleted live data.', color: 'green' });
@@ -3313,12 +3318,12 @@ export abstract class StorageEngine {
 
   private async captureSnapshot(studyId: string, includeUnassignedFiles: boolean): Promise<string[] | null> {
     const sourceName = `${this.collectionPrefix}${studyId}`;
-    const isFirebase = this.getEngine() === 'firebase';
-    // A failed Firebase restore can leave storage objects without sequence assignments.
-    const hasLiveData = this.getEngine() === 'localStorage'
+    const engine = this.getEngine();
+    // A failed cloud restore can leave storage objects without sequence assignments.
+    const hasLiveData = engine === 'localStorage'
       ? await this._directoryExists(`${sourceName}/participants`)
       : (await this.getAllSequenceAssignments(studyId)).length > 0
-        || (isFirebase && includeUnassignedFiles && await this._directoryExists(sourceName));
+        || (includeUnassignedFiles && await this._directoryExists(sourceName));
 
     if (!hasLiveData) {
       console.warn(`Source directory ${sourceName} does not exist.`);
@@ -3329,11 +3334,11 @@ export abstract class StorageEngine {
     const snapshotNameAt = (time: number) => `${sourceName}-snapshot-${new Date(time).toISOString().slice(0, 19)}`;
     let snapshotTime = Date.now();
     let targetName = snapshotNameAt(snapshotTime);
-    if (isFirebase) {
+    if (engine !== 'localStorage') {
       // Preserve both published snapshots and incomplete copies from an earlier attempt.
-      const snapshots = await this.getSnapshots(studyId);
+      const snapshots = await this.getSnapshots(studyId, true);
       // eslint-disable-next-line no-await-in-loop
-      while (Object.hasOwn(snapshots, targetName) || await this._directoryExists(targetName)) {
+      while (Object.hasOwn(snapshots, targetName) || await this._snapshotTargetExists(targetName)) {
         snapshotTime += 1000;
         targetName = snapshotNameAt(snapshotTime);
       }
@@ -3341,7 +3346,7 @@ export abstract class StorageEngine {
     const participantCounts = calculateSnapshotParticipantCounts(await this.getAllParticipantsData(studyId));
 
     let backedUpPaths: string[] = [];
-    if (this.getEngine() === 'localStorage') {
+    if (engine === 'localStorage') {
       await this._copyDirectory(`${sourceName}/`, `${targetName}/`);
     } else {
       backedUpPaths = await this.copySnapshotDirectories(sourceName, targetName);
