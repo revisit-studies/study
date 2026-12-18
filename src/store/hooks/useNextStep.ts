@@ -316,6 +316,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         }
         // Keep the starting observation even when the browser emits no visibility change during the visit.
         visitWindowEvents.unshift([hiddenStartedAt, 'visibilityboundary', 'hidden']);
+      }
+      // A visit that becomes hidden can end before the page becomes visible again.
+      if (hiddenStartedAt !== undefined || visitWindowEvents.some(([, type, state]) => type === 'visibility' && state === 'hidden')) {
         visitWindowEvents.push([endTime, 'visibilityboundary', 'visit-end']);
       }
 
