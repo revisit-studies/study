@@ -867,11 +867,11 @@ export abstract class StorageEngine {
   // Checks if the storage directory to see if the given path exists.
   protected abstract _directoryExists(path: string): Promise<boolean>;
 
-  // Copies a storage directory and all its contents.
-  protected abstract _copyDirectory(source: string, target: string): Promise<void>;
+  // Copies a storage directory. Firebase only traverses subdirectories when requested.
+  protected abstract _copyDirectory(source: string, target: string, recursive?: boolean): Promise<void>;
 
-  // Deletes a storage directory and all its contents.
-  protected abstract _deleteDirectory(path: string): Promise<void>;
+  // Deletes a storage directory. Firebase only traverses subdirectories when requested.
+  protected abstract _deleteDirectory(path: string, recursive?: boolean): Promise<void>;
 
   // Copies the realtime data from the source to the target. This is used by createSnapshot to copy the realtime data associated with a snapshot.
   protected abstract _copyRealtimeData(source: string, target: string): Promise<void>;
@@ -3369,9 +3369,10 @@ export abstract class StorageEngine {
   }
 
   private async copySnapshotDirectories(source: string, target: string) {
+    // Copy root objects, but only traverse the managed subdirectories.
     for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
       // eslint-disable-next-line no-await-in-loop
-      await this._copyDirectory(`${source}${suffix}`, `${target}${suffix}`);
+      await this._copyDirectory(`${source}${suffix}`, `${target}${suffix}`, suffix !== '');
     }
   }
 
@@ -3387,7 +3388,7 @@ export abstract class StorageEngine {
       } else {
         for (const suffix of SNAPSHOT_DIRECTORY_SUFFIXES) {
           // eslint-disable-next-line no-await-in-loop
-          await this._deleteDirectory(`${deletionTarget}${suffix}`);
+          await this._deleteDirectory(`${deletionTarget}${suffix}`, suffix !== '');
         }
         await this._deleteRealtimeData(deletionTarget);
       }

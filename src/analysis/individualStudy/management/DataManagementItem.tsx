@@ -86,9 +86,13 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
       return;
     }
     setSnapshotListLoading(true);
-    const currSnapshots = await storageEngine.getSnapshots(studyId);
-    setSnapshots(currSnapshots);
-    setSnapshotListLoading(false);
+    try {
+      setSnapshots(await storageEngine.getSnapshots(studyId));
+    } catch (error) {
+      console.error('Failed to refresh snapshots', error);
+    } finally {
+      setSnapshotListLoading(false);
+    }
   }, [storageEngine, studyId]);
 
   useEffect(() => {
@@ -208,8 +212,15 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
       await refresh();
       response.notifications?.forEach((notification: RevisitNotification) => showNotification(notification));
     } else {
-      setLoading(false);
       showNotification({ title: response.error.title, message: response.error.message, color: 'red' });
+      // A restore may publish a backup or change live data before it fails.
+      if (action.type === 'restore') {
+        await Promise.all([
+          refreshSnapshots(),
+          refresh().catch((error: unknown) => console.error('Failed to refresh participants after restore', error)),
+        ]);
+      }
+      setLoading(false);
     }
   };
 

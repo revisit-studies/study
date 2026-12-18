@@ -1423,6 +1423,32 @@ describe('ManageView', () => {
     expect(mockStorageEngine!.restoreSnapshot).toHaveBeenCalledWith('test-study', 'test-study-snapshot-2026T01:00');
   });
 
+  test.each([false, true])('DataManagementItem shows the backup and restore error even if participant refresh fails: %s', async (failRefresh) => {
+    const selected = 'test-study-snapshot-2026-06-09T01:00:00';
+    const backup = 'test-study-snapshot-2026-06-10T01:00:00';
+    const initialSnapshots = { [selected]: { name: 'selected snapshot' } };
+    const error = { title: 'Restore failed', message: 'A backup was created before the restore failed.' };
+    mockStorageEngine!.getSnapshots.mockResolvedValueOnce(initialSnapshots).mockResolvedValue({
+      ...initialSnapshots,
+      [backup]: { name: 'recovery backup' },
+    });
+    mockStorageEngine!.restoreSnapshot.mockResolvedValueOnce({ status: 'FAILED', error });
+    const refresh = vi.fn().mockResolvedValue([]);
+    if (failRefresh) refresh.mockRejectedValueOnce(new Error('participant read failed'));
+
+    render(<DataManagementItem studyId="test-study" refresh={refresh} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore snapshot selected snapshot' }));
+    const restore = vi.mocked(openConfirmModal).mock.calls[0][0];
+    await act(async () => { await restore.onConfirm?.(); });
+
+    expect(showNotification).toHaveBeenCalledWith({ ...error, color: 'red' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore snapshot recovery backup' }));
+    const recover = vi.mocked(openConfirmModal).mock.calls[1][0];
+    await act(async () => { await recover.onConfirm?.(); });
+    expect(mockStorageEngine!.restoreSnapshot).toHaveBeenLastCalledWith('test-study', backup);
+  });
+
   test('DataManagementItem snapshotAction shows notification on failure', async () => {
     mockStorageEngine!.createSnapshot.mockResolvedValue({
       status: 'ERROR',

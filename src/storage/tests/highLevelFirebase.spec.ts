@@ -6,7 +6,7 @@ import {
   enableNetwork, Timestamp, runTransaction, getCountFromServer, getDocs, getDoc, getDocFromServer, getDocsFromServer, setDoc,
 } from 'firebase/firestore';
 import {
-  deleteObject, getBlob, getMetadata, uploadBytes, type UploadMetadata,
+  deleteObject, getBlob, getMetadata, listAll, uploadBytes, type UploadMetadata,
 } from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
@@ -3574,10 +3574,10 @@ describe.each([
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
     const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
     const recordings: Record<string, Record<string, string> | undefined> = {
-      converted: { conversionStatus: 'converted' },
-      failed: { conversionStatus: 'failed' },
-      legacy: { converted: 'true' },
-      pending: undefined,
+      'p1_group/intro/converted': { conversionStatus: 'converted' },
+      'p1_group/failed': { conversionStatus: 'failed' },
+      'p1_group/legacy': { converted: 'true' },
+      p1_pending: undefined,
     };
     const token = { firebaseStorageDownloadTokens: 'source-token', unrelated: 'source-only' };
 
@@ -3589,6 +3589,8 @@ describe.each([
     const audioPath = 'audio/control';
     storageObjects[`${live}/${audioPath}`] = 'audio';
     storageMetadata[`${live}/${audioPath}`] = { customMetadata: token };
+    const unmanagedPath = 'unmanaged/screenRecording/control';
+    storageObjects[`${live}/${unmanagedPath}`] = 'outside the managed directories';
 
     const now = new Date();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -3604,6 +3606,8 @@ describe.each([
       }
       expect(storageObjects[`${snapshot}/${audioPath}`]).toBe('audio');
       expect(storageMetadata[`${snapshot}/${audioPath}`]?.customMetadata).toBeUndefined();
+      expect(storageObjects[`${snapshot}/${unmanagedPath}`]).toBeUndefined();
+      expect(storageObjects[`${live}/${unmanagedPath}`]).toBe('outside the managed directories');
 
       // Restoring over live data first archives it under a new timestamp.
       vi.setSystemTime(now.getTime() + 1000);
@@ -3613,6 +3617,7 @@ describe.each([
         expect(storageObjects[restored]).toBe(name);
         expect(storageMetadata[restored]?.customMetadata).toEqual(customMetadata);
       }
+      expect(storageObjects[`${live}/${unmanagedPath}`]).toBe('outside the managed directories');
     } finally {
       vi.useRealTimers();
     }
@@ -3667,16 +3672,38 @@ describe.each([
     expect(await storageEngine.getSnapshots(studyId)).toEqual({});
   });
 
-  test.each([false, true])('a different restore clears partial media after a failed restore (cleanup fails first: %s)', async (failCleanup) => {
+  test('keeps live recordings when a nested directory cannot be listed for the archive', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
+    const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
+    const folder = `${live}/screenRecording/p1_group`;
+    const recording = `${folder}/intro`;
+    storageObjects[recording] = 'live video';
+
+    const listDirectory = vi.mocked(listAll).getMockImplementation()!;
+    await vi.mocked(listAll).withImplementation((reference) => (
+      reference.fullPath === folder ? Promise.reject(new Error('list failed')) : listDirectory(reference)
+    ), async () => {
+      expect((await storageEngine.createSnapshot(studyId, true)).status).toBe('FAILED');
+    });
+    expect(storageObjects[recording]).toBe('live video');
+    expect(await storageEngine.getSnapshots(studyId)).toEqual({});
+
+    expect((await storageEngine.createSnapshot(studyId, true)).status).toBe('SUCCESS');
+    const [backup] = Object.keys(await storageEngine.getSnapshots(studyId));
+    expect(storageObjects[`${backup}/screenRecording/p1_group/intro`]).toBe('live video');
+    expect(storageObjects[recording]).toBeUndefined();
+  });
+
+  test.each([false, true])('a different restore clears partial nested media after a failed restore (cleanup fails first: %s)', async (failCleanup) => {
     const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'p1');
     const live = `${import.meta.env.DEV ? 'dev-' : 'prod-'}${studyId}`;
     const answersPath = '/participants/p1_participantData';
-    const recordingPath = '/screenRecording/p1_intro';
-    const unreadablePath = '/screenRecording/p2_intro';
+    const recordingPath = '/screenRecording/p1_group/intro';
+    const unreadablePath = '/screenRecording/p2_group/intro';
     const writeAnswer = (label: string) => {
       storageObjects[`${live}${answersPath}`] = JSON.stringify({
         ...participant,
-        answers: { intro: makeStoredAnswer({ assetIdentifier: 'intro', answer: { response: label } }) },
+        answers: { intro: makeStoredAnswer({ assetIdentifier: 'group/intro', answer: { response: label } }) },
       });
     };
 
@@ -3734,7 +3761,7 @@ describe.each([
 
       expect((await retryEngine.restoreSnapshot(studyId, second)).status).toBe('SUCCESS');
       expect((await retryEngine.getAllParticipantsData(studyId))[0]?.answers.intro.answer).toEqual({ response: 'new answers' });
-      expect(await retryEngine.getScreenRecordingUrl('intro', 'p1')).toBeNull();
+      expect(await retryEngine.getScreenRecordingUrl('group/intro', 'p1')).toBeNull();
       expect(storageObjects[`${originalBackup}${recordingPath}`]).toBe('original live video');
       expect(storageObjects[`${first}${recordingPath}`]).toBe('old video');
     } finally {

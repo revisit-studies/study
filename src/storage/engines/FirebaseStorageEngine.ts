@@ -4,7 +4,7 @@ import localforage from 'localforage';
 import { v4 as uuidv4 } from 'uuid';
 import { initializeApp } from 'firebase/app';
 import {
-  deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata,
+  deleteObject, getBlob, getDownloadURL, getMetadata, getStorage, ref, uploadBytes, listAll, FirebaseStorage, updateMetadata, type StorageReference,
 } from 'firebase/storage';
 import {
   CollectionReference, DocumentData, Firestore, Query, Transaction, Timestamp, collection, deleteField, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, getCountFromServer, limit, orderBy, query, where,
@@ -1478,11 +1478,17 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     }
   }
 
-  protected async _copyDirectory(sourceDir: string, targetDir: string) {
-    const sourceDirRef = ref(this.storage, sourceDir);
-    const sourceDirSnapshot = await listAll(sourceDirRef);
+  private async listDirectoryFiles(directory: StorageReference, recursive: boolean): Promise<StorageReference[]> {
+    const { items, prefixes } = await listAll(directory);
+    if (!recursive) return items;
 
-    const copies = await Promise.allSettled(sourceDirSnapshot.items.map((fileRef) => {
+    const children = await Promise.all(prefixes.map((prefix) => this.listDirectoryFiles(prefix, true)));
+    return [...items, ...children.flat()];
+  }
+
+  protected async _copyDirectory(sourceDir: string, targetDir: string, recursive = false) {
+    const files = await this.listDirectoryFiles(ref(this.storage, sourceDir), recursive);
+    const copies = await Promise.allSettled(files.map((fileRef) => {
       const targetFilePath = fileRef.fullPath.replace(sourceDir, targetDir);
       return this._copyFile(fileRef.fullPath, targetFilePath);
     }));
@@ -1490,11 +1496,9 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     if (failure) throw failure.reason;
   }
 
-  protected async _deleteDirectory(directoryPath: string) {
-    const directoryRef = ref(this.storage, directoryPath);
-    const directorySnapshot = await listAll(directoryRef);
-
-    const deletions = await Promise.allSettled(directorySnapshot.items.map((fileRef) => deleteObject(fileRef)));
+  protected async _deleteDirectory(directoryPath: string, recursive = false) {
+    const files = await this.listDirectoryFiles(ref(this.storage, directoryPath), recursive);
+    const deletions = await Promise.allSettled(files.map((fileRef) => deleteObject(fileRef)));
     const failure = deletions.find((deletion) => deletion.status === 'rejected');
     if (failure) throw failure.reason;
   }
