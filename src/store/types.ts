@@ -84,6 +84,7 @@ type MouseMoveEvent = [number, 'mousemove', number[]];
 type ResizeEvent = [number, 'resize', number[]];
 type ScrollEvent = [number, 'scroll', number[]];
 type VisibilityEvent = [number, 'visibility', string];
+type VisibilityBoundaryEvent = [number, 'visibilityboundary', 'hidden' | 'visit-end'];
 // Gamepad input is polled rather than delivered as DOM events, so these timestamps
 // mark when the poll observed the change, within one animation frame of the press.
 type GamepadConnectionEvent = [number, 'gamepadconnection', string];
@@ -93,7 +94,7 @@ type GamepadAxisEvent = [number, 'gamepadaxis', number[]];
 /** A change to the participant's recording state. `paused` and `resumed` apply to all recordings, `muted` and `unmuted` to the microphone. Each trial also starts with an event for any state that is already paused or muted. */
 export type RecordingState = 'paused' | 'resumed' | 'muted' | 'unmuted';
 export type RecordingStateEvent = [number, 'recording', RecordingState];
-export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | WindowFocusEvent | TabCaptureEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
+export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | WindowFocusEvent | TabCaptureEvent | InputEvent | ResizeEvent | VisibilityEvent | VisibilityBoundaryEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
 
 export type ValidationStatus = {
   valid: boolean;

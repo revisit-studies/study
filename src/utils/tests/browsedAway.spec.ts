@@ -31,6 +31,13 @@ describe('getBrowsedAwayIntervals', () => {
     expect(getBrowsedAwayIntervals(trial([[5000, 'visibility', 'hidden']]))).toEqual([{ start: 5000, end: 6000 }]);
   });
 
+  test('limits an observed hidden start to its visit when the answer includes a later visit', () => {
+    expect(getBrowsedAwayIntervals(trial([
+      [1000, 'visibilityboundary', 'hidden'],
+      [3000, 'visibilityboundary', 'visit-end'],
+    ]))).toEqual([{ start: 1000, end: 3000 }]);
+  });
+
   test('ignores changes outside the trial, repeats and zero-length stretches', () => {
     expect(getBrowsedAwayIntervals(trial([
       [500, 'visibility', 'hidden'],

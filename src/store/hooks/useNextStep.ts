@@ -104,8 +104,11 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [funcIndex, currentStep],
   );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const [startTime, initialFocus] = useMemo(() => [visitStartedAt ?? Date.now(), document.hasFocus() ? 'focused' : 'blurred'] as const, [funcIndex, currentStep]);
+  const [startTime, initialFocus, hiddenStartedAt] = useMemo(() => {
+    const mountedAt = Date.now();
+    return [visitStartedAt ?? mountedAt, document.hasFocus() ? 'focused' : 'blurred', document.visibilityState === 'hidden' ? mountedAt : undefined] as const;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [funcIndex, currentStep]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const taskStartTime = useMemo(() => visitStartedAt ?? getTaskTime(), [getTaskTime, funcIndex, currentStep]);
 
@@ -284,6 +287,11 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       windowEvents.flushPending?.();
       const currentWindowEvents = windowEvents.current.slice();
       const visitWindowEvents = getVisitWindowEvents(currentWindowEvents, startTime, endTime, initialFocus, !!isCapturingTab?.());
+      if (hiddenStartedAt !== undefined) {
+        // Keep the starting observation even when the browser emits no visibility change during the visit.
+        visitWindowEvents.unshift([hiddenStartedAt, 'visibilityboundary', 'hidden']);
+        visitWindowEvents.push([endTime, 'visibilityboundary', 'visit-end']);
+      }
 
       let committedValues = { ...entryStore };
       let activeAnswers = answers;
@@ -445,7 +453,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, hiddenStartedAt, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked(),
