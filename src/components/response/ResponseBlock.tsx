@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 
 import React, {
-  useEffect, useMemo, useCallback, useRef, useState,
+  useEffect, useMemo, useCallback, useContext, useRef, useState,
 } from 'react';
 import isEqual from 'lodash.isequal';
 import { IconAlertTriangle } from '@tabler/icons-react';
@@ -17,7 +17,7 @@ import {
 } from '../../parser/types';
 import { useCurrentIdentifier, useCurrentStep } from '../../routes/utils';
 import {
-  useStoreDispatch, useStoreSelector, useStoreActions,
+  StudyStoreContext, useStoreDispatch, useStoreSelector, useStoreActions,
 } from '../../store/store';
 
 import { NextButton } from '../NextButton';
@@ -38,7 +38,7 @@ import {
   FeedbackAlert, formatCorrectAnswer, formatTrainingFeedback, getTrainingFeedbackText,
 } from './FeedbackAlert';
 import {
-  CustomResponseField, FormElementProvenance, StoredAnswer, TrrackedProvenance,
+  CheckAnswerState, CustomResponseField, FormElementProvenance, StoredAnswer, TrrackedProvenance,
 } from '../../store/types';
 import { useStudyConfig } from '../../store/hooks/useStudyConfig';
 import { useStoredAnswer } from '../../store/hooks/useStoredAnswer';
@@ -93,6 +93,7 @@ export function ResponseBlock({
   status,
   style,
 }: Props) {
+  const { store } = useContext(StudyStoreContext);
   const globalStoreSubmitting = useStoreSelector((state) => state.globalStoreSubmitting);
   const globalStore = useGlobalStore();
   const storeDispatch = useStoreDispatch();
@@ -307,8 +308,6 @@ export function ResponseBlock({
     restoredCheckAnswerRef.current = { identifier, checkAnswer: savedCheckAnswer };
   }
   const currentCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
-  const storeAnswers = useStoreSelector((state) => state.answers);
-  const dataCollectionEnabled = useStoreSelector((state) => state.modes.dataCollectionEnabled);
   const { storageEngine } = useStorageEngine();
   const attemptsUsed = currentCheckAnswer?.attemptsUsed ?? 0;
   const usedAllAttempts = attemptsUsed >= trainingAttempts && trainingAttempts >= 0;
@@ -965,6 +964,8 @@ export function ResponseBlock({
     }];
   })), [allResponsesWithDefaults, allowFailedTraining, attemptsUsed, checkAnswerResponses, checkAnswerScores, checkedAnswerValues, config, hasCorrectAnswerFeedback, responseStatuses, studyConfig, trainingAttempts]);
   const checkAnswerProvideFeedback = useCallback(() => {
+    if (isAnalysis || identifier.includes('__dynamicLoading')) return false;
+
     if (hasStimulusIssue) {
       revealStimulusErrors();
       return false;
@@ -1095,8 +1096,7 @@ export function ResponseBlock({
       });
     }
 
-    storeDispatch(setCheckAnswerResult({
-      identifier,
+    const checkAnswer: CheckAnswerState = {
       attemptsUsed: newAttemptsUsed,
       correct: allCorrect,
       responses: responseCorrectness,
@@ -1104,9 +1104,36 @@ export function ResponseBlock({
         scores, answerSnapshot: structuredClone(allAnswers), numericalFallbackChecked: true,
       } : {}),
       checkedAnswers: structuredClone(allAnswers),
-    }));
+    };
+    storeDispatch(setCheckAnswerResult({ identifier, ...checkAnswer }));
+
+    // Persist a new attempt here so restoring or revisiting a trial cannot save a draft.
+    const state = store.getState();
+    const stored = state.answers[identifier];
+    if (stored) {
+      const draftAnswer = {
+        ...stored,
+        // Legacy records can lack their internal identifier.
+        identifier,
+        answer: studyConfig.globalVariables !== undefined && stored.endTime > 0
+          ? stored.answer
+          : getPersistedAnswersFromAllLocations(state.trialValidation[identifier], config.response, config.correctAnswer, checkAnswer, globalStore),
+        checkAnswer,
+      };
+      storeDispatch(saveTrialAnswer(draftAnswer));
+      if (state.modes.dataCollectionEnabled && storageEngine) {
+        storageEngine.saveAnswers(store.getState().answers).catch((error) => {
+          console.error('Failed to save Check Answer progress', error);
+          showNotification({
+            title: 'Failed to Save Response',
+            message: 'Your response could not be saved. Please check your connection and try again.',
+            color: 'red',
+          });
+        });
+      }
+    }
     return true;
-  }, [globalStore, allResponsesWithDefaults, attemptsUsed, config, currentCheckAnswer, hasCorrectAnswerFeedback, hasResponseIssues, hasStimulusIssue, identifier, revealResponseErrors, revealStimulusErrors, saveIncorrectAnswer, setCheckAnswerResult, storeDispatch, trialValidation]);
+  }, [globalStore, allResponsesWithDefaults, attemptsUsed, config, currentCheckAnswer, hasCorrectAnswerFeedback, hasResponseIssues, hasStimulusIssue, identifier, isAnalysis, revealResponseErrors, revealStimulusErrors, saveIncorrectAnswer, saveTrialAnswer, setCheckAnswerResult, storageEngine, store, storeDispatch, studyConfig.globalVariables, trialValidation]);
 
   const checkAnswerManually = useCallback(() => {
     if (usedAllAttempts || pendingAutoAdvanceAttemptRef.current !== null || autoAdvanceContinuationDueAtRef.current !== null) return;
@@ -1144,46 +1171,6 @@ export function ResponseBlock({
 
     storeDispatch(setCheckAnswerResult({ identifier, ...savedCheckAnswer }));
   }, [allResponsesWithDefaults, config.correctAnswer, currentCheckAnswer, identifier, isAnalysis, savedCheckAnswer, setCheckAnswerResult, showBtnsInLocation, storeDispatch]);
-
-  useEffect(() => {
-    const storedAnswerForIdentifier = storeAnswers[identifier];
-    const saved = storedAnswerForIdentifier?.checkAnswer;
-    // Dynamic block navigation briefly uses a loading identifier. Never persist
-    // against it, even if a malformed loading record was restored from storage.
-    if (isAnalysis || !showBtnsInLocation || identifier.includes('__dynamicLoading') || currentCheckAnswer === undefined || storedAnswerForIdentifier === undefined
-      || (currentCheckAnswer.attemptsUsed === saved?.attemptsUsed && isEqual(currentCheckAnswer, saved))) {
-      return;
-    }
-
-    const draftAnswer = {
-      ...storedAnswerForIdentifier,
-      // The resolved route key is authoritative for legacy records that were
-      // persisted without their internal identifier.
-      identifier,
-      answer: studyConfig.globalVariables !== undefined && storedAnswerForIdentifier.endTime > 0
-        ? storedAnswerForIdentifier.answer
-        : getPersistedAnswersFromAllLocations(trialValidation[identifier], config.response, config.correctAnswer, currentCheckAnswer, globalStore),
-      checkAnswer: currentCheckAnswer,
-    };
-
-    storeDispatch(saveTrialAnswer(draftAnswer));
-
-    if (dataCollectionEnabled && storageEngine) {
-      storageEngine.saveAnswers({
-        ...storeAnswers,
-        [identifier]: draftAnswer,
-      }).catch((error) => {
-        console.error('Failed to save Check Answer progress', error);
-        showNotification({
-          title: 'Failed to Save Response',
-          message: 'Your response could not be saved. Please check your connection and try again.',
-          color: 'red',
-        });
-      });
-    }
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCheckAnswer, dataCollectionEnabled, identifier, isAnalysis, saveTrialAnswer, showBtnsInLocation, storageEngine, storeAnswers, storeDispatch]);
 
   // If the user has failed the training, wait 5 seconds and redirect to a fail page
   useEffect(() => {

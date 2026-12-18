@@ -19,7 +19,12 @@ import type { CheckAnswerState, Sequence, StoredAnswer } from '../../../store/ty
 import type { REVISIT_MODE } from '../../../storage/engines/types';
 import { studyStoreCreator, StudyStoreContext, useStoreSelector } from '../../../store/store';
 import { useStoredAnswer } from '../../../store/hooks/useStoredAnswer';
+import { useStudyConfig } from '../../../store/hooks/useStudyConfig';
 import { TrialProvenanceBoundary } from '../../../store/hooks/useTrialProvenance';
+import { getActiveGlobalStoreSubmissions } from '../../../store/globalStoreProvenance';
+import { useCurrentStep } from '../../../routes/utils';
+import { encryptIndex } from '../../../utils/encryptDecryptIndex';
+import { PreviousButton } from '../../PreviousButton';
 import { ResponseBlock } from '../ResponseBlock';
 import { generateInitFields, useAnswerField } from '../utils';
 import { makeStoredAnswer } from '../../../tests/utils';
@@ -45,9 +50,10 @@ beforeAll(async () => {
 
 const {
   mockStoredAnswerData, capturedNextButtonProps, capturedSwitcherProps, mockIsAnalysis, mockCurrentIdentifier, mockNavigate, mockSaveAnswers, mockTrrackApply, mockAnswerField, mockCustomResponseModule, mockShowNotification, mockAllowFailedTraining, mockProvideFeedback, mockNextButtonEnableTime,
-  realResponseControls,
+  realResponseControls, mockSaveGlobalStoreSubmission,
 } = vi.hoisted(() => ({
   realResponseControls: { enabled: false },
+  mockSaveGlobalStoreSubmission: vi.fn(async () => {}),
   mockStoredAnswerData: {
     formOrder: { response: ['q1'] } as { response: string[] } | undefined,
     questionOrders: {},
@@ -113,7 +119,11 @@ const {
 vi.mock('../../../utils/notifications', () => ({ showNotification: mockShowNotification }));
 
 vi.mock('../../../storage/storageEngineHooks', () => {
-  const storageEngine = { saveAnswers: mockSaveAnswers, saveProvenance: vi.fn(() => Promise.resolve()) };
+  const storageEngine = {
+    saveAnswers: mockSaveAnswers,
+    saveGlobalStoreSubmission: mockSaveGlobalStoreSubmission,
+    saveProvenance: vi.fn(() => Promise.resolve()),
+  };
   return { useStorageEngine: vi.fn(() => ({ storageEngine })) };
 });
 
@@ -415,6 +425,7 @@ beforeEach(() => {
   mockCurrentIdentifier.value = 'trial1_0';
   mockNavigate.mockClear();
   mockSaveAnswers.mockClear();
+  mockSaveGlobalStoreSubmission.mockClear();
   mockShowNotification.mockClear();
   mockTrrackApply.mockClear();
   mockCustomResponseModule.value = null;
@@ -3063,6 +3074,70 @@ describe('ResponseBlock with saved answers and real controls', () => {
     expect(studyStore.store.getState().trialValidation.trial1_0).toMatchObject({
       sidebar: { initialized: true, valid: true, values: { sidebar: 'saved sidebar' } },
       belowStimulus: { initialized: true, valid: true, values: { below: 'saved below' } },
+    });
+  });
+
+  test('makes no draft writes when Previous returns to a submitted Check Answer trial', async () => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideCheckAnswerButton: false,
+      provideFeedback: true,
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const studyConfig: StudyConfig = {
+      ...storeConfig,
+      globalVariables: {},
+      components: { trial1: config, later: { type: 'questionnaire', response: [] } },
+    };
+    const identifier = 'trial1_0';
+    const sequence: Sequence = { ...storeSequence, components: ['trial1', 'later'] };
+    const studyStore = await studyStoreCreator('test-study', studyConfig, sequence, metadata, {
+      [identifier]: makeStoredAnswer({
+        identifier,
+        componentName: 'trial1',
+        answer: { q1: 'correct' },
+        correctAnswer: config.correctAnswer,
+      }),
+    }, modes, 'p1', false, false);
+    const { store, actions } = studyStore;
+    store.dispatch(actions.updateResponseBlockValidation({
+      identifier, location: 'aboveStimulus', status: true, values: {},
+    }));
+
+    await vi.mocked(useStudyConfig).withImplementation(() => studyConfig, async () => {
+      const trial = withStore(studyStore, <ResponseBlocks config={config} sidebar />);
+      const view = render(trial);
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check Answer' })); });
+      expect(store.getState().checkAnswer[identifier]).toMatchObject({ attemptsUsed: 1, correct: true });
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+      mockSaveAnswers.mockClear();
+
+      await mockNavigate.withImplementation(() => view.unmount(), async () => {
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
+      });
+      expect(mockNavigate).toHaveBeenCalledWith(`/test-study/${encryptIndex(1)}`);
+      expect(mockSaveGlobalStoreSubmission).toHaveBeenCalledTimes(1);
+      const graph = store.getState().globalStoreGraph;
+      const accepted = structuredClone(getActiveGlobalStoreSubmissions(graph)[0].submission.answer);
+      expect(mockSaveAnswers).not.toHaveBeenCalled();
+
+      vi.mocked(useCurrentStep).withImplementation(() => 1, () => {
+        mockCurrentIdentifier.value = 'later_1';
+        const previous = render(withStore(
+          studyStore,
+          <MantineProvider><TrialProvenanceBoundary><PreviousButton /></TrialProvenanceBoundary></MantineProvider>,
+        ));
+        fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+        previous.unmount();
+      });
+      expect(mockNavigate).toHaveBeenLastCalledWith(`/test-study/${encryptIndex(0)}`);
+      mockCurrentIdentifier.value = identifier;
+      render(trial);
+
+      expect(mockSaveAnswers).not.toHaveBeenCalled();
+      expect(store.getState().answers[identifier]).toEqual(accepted);
+      expect(store.getState().globalStoreGraph).toBe(graph);
     });
   });
 
