@@ -36,6 +36,75 @@ test('Next follows a configured stimulus width', async ({ page }) => {
   expect(Math.abs(rightEdges[0] - rightEdges[1])).toBeLessThanOrEqual(1);
 });
 
+for (const alignment of ['left', 'center', 'right'] as const) {
+  test(`Next ${alignment} follows wider questions below a narrow stimulus`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/demo-style/config.json', async (route) => {
+      const result = await route.fetch();
+      const config = await result.json();
+      const component = config.components['markdown-component'];
+      component.style.width = '240px';
+      component.nextButtonAlignment = alignment;
+      component.response = [{
+        id: 'wide-question', type: 'longText', prompt: 'Explain your answer', required: false,
+      }];
+      await route.fulfill({ response: result, json: config });
+    });
+    await page.goto('/demo-style/reviewer-markdown-component');
+    await expect(page.locator('#wide-question textarea')).toBeVisible();
+    const form = page.locator('.responseBlock-belowStimulus');
+    const actions = page.locator('.responseBlock-actions');
+    const next = actions.getByRole('button', { name: 'Next', exact: true });
+    await expect(page.locator('.stimulus')).toHaveCSS('width', '240px');
+    const assertAlignment = async () => {
+      await expect.poll(async () => {
+        const formBounds = (await form.boundingBox())!;
+        const button = (await next.boundingBox())!;
+        if (alignment === 'left') return Math.abs(button.x - formBounds.x);
+        if (alignment === 'right') return Math.abs(button.x + button.width - formBounds.x - formBounds.width);
+        return Math.abs(button.x + button.width / 2 - formBounds.x - formBounds.width / 2);
+      }).toBeLessThanOrEqual(1);
+    };
+    await expect(actions).toHaveCSS('width', '880px');
+    await assertAlignment();
+    await page.addStyleTag({ content: '.responseBlock-belowStimulus { max-width: 1000px; }' });
+    await expect(form).toHaveCSS('width', '1000px');
+    await expect(actions).toHaveCSS('width', '1000px');
+    await assertAlignment();
+    await page.setViewportSize({ width: 760, height: 900 });
+    await assertAlignment();
+    await page.addStyleTag({ content: '.responseBlock-belowStimulus { max-width: 180px; }' });
+    await expect(form).toHaveCSS('width', '180px');
+    await expect(actions).toHaveCSS('width', '240px');
+  });
+}
+
+test('sidebar Next keeps its own width beside a narrow stimulus', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/demo-style/config.json', async (route) => {
+    const result = await route.fetch();
+    const config = await result.json();
+    config.uiConfig.withSidebar = true;
+    const component = config.components['markdown-component'];
+    component.style.width = '240px';
+    component.nextButtonLocation = 'sidebar';
+    component.response = [{
+      id: 'sidebar-question', type: 'longText', prompt: 'Explain your answer', location: 'sidebar', required: false,
+    }];
+    await route.fulfill({ response: result, json: config });
+  });
+  await page.goto('/demo-style/reviewer-markdown-component');
+  const form = page.locator('.responseBlock-sidebar');
+  await expect(form.locator('textarea')).toBeVisible();
+  const next = form.locator('..').getByRole('button', { name: 'Next', exact: true });
+  await expect.poll(async () => {
+    const field = (await form.boundingBox())!;
+    const button = (await next.boundingBox())!;
+    return Math.abs(field.x + field.width - button.x - button.width);
+  }).toBeLessThanOrEqual(1);
+  await expect(page.locator('.responseBlock-actions')).toHaveCount(0);
+});
+
 test('form blocks and stimulus center within the available space and allow study CSS overrides', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/demo-form-elements/reviewer-Form%20Elements');
