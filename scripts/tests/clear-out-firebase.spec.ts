@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 // below are shell functions, so these tests never contact Firebase or gcloud.
 const script = readFileSync(new URL('../clear-out-firebase.sh', import.meta.url), 'utf8')
   .replace(/main "\$@"\s*$/, '');
-const snapshot = 'prod-demo-snapshot-2026-01-01T00:00:00';
+const snapshotSuffix = '-snapshot-2026-01-01T00:00:00';
+const snapshot = `prod-demo${snapshotSuffix}`;
 const bucket = 'gs://revisit-utah.appspot.com';
 const mocks: Record<string, string> = {
   require_commands: 'require_commands() { :; }',
@@ -181,6 +182,30 @@ describe.skipIf(bashTooOld)('Firebase cleanup planning', () => {
       '[start] storage dev-retired',
       '[start] storage prod-retired',
     ]);
+  });
+
+  describe('snapshot study matching', () => {
+    const liveStudy = 'prod-demo-snapshot-comparison';
+    const discovered = ['prod-demo', snapshot, liveStudy, `${snapshot}-extra`, `${liveStudy}${snapshotSuffix}`];
+    const discovery = `
+discover_firestore_collections() { printf '%s\\n' ${discovered.join(' ')}; }
+gcloud() {
+  [[ "$1 $2 $3" == "storage ls ${bucket}/" ]] || return 99;
+  printf '%s\\n' ${discovered.map((name) => `${bucket}/${name}/`).join(' ')};
+}`;
+
+    it.each([
+      { args: "--study 'dem?' --include-snapshots", expected: ['prod-demo', snapshot] },
+      { args: "--study 'dem?'", expected: ['prod-demo'] },
+      { args: "--study 'demo-snapshot-compariso?'", expected: [liveStudy] },
+    ])('plans the matching Firestore collections and storage prefixes for $args', ({ args, expected }) => {
+      const result = run(args, discovery);
+      expect(result.status, result.stderr).toBe(0);
+      expect(targets(result.stdout)).toEqual([
+        ...expected.map((name) => `[start] firestore ${name}`),
+        ...expected.map((name) => `[start] storage ${name}`),
+      ]);
+    });
   });
 
   it('lists every target before asking for confirmation and deletes nothing when declined', () => {

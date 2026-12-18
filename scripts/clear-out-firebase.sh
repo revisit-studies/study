@@ -343,6 +343,19 @@ is_snapshot_name() {
   [[ "$1" == *-snapshot-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ]]
 }
 
+matches_study_target() {
+  local name="$1"
+  local target="$2"
+
+  # Unquoted on purpose: study IDs may be wildcards.
+  if [[ "$name" == $target ]]; then
+    return 0
+  fi
+
+  [[ "$INCLUDE_SNAPSHOTS" -eq 1 ]] && is_snapshot_name "$name" \
+    && [[ "${name%-snapshot-*}" == $target ]]
+}
+
 has_wildcard() {
   [[ "$1" == *[\*\?\[]* ]]
 }
@@ -558,7 +571,6 @@ should_delete_discovered_collection() {
   local collection_name="$1"
   local prefix
   local study_id
-  local target
 
   if [[ "$STUDY_FILTER_SET" -eq 0 && "$collection_name" == "_revisit" ]]; then
     return 0
@@ -575,12 +587,7 @@ should_delete_discovered_collection() {
   for prefix in "${PREFIXES[@]}"; do
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
       for study_id in "${STUDIES[@]}"; do
-        target="${prefix}${study_id}"
-        # Unquoted on purpose: study IDs may be wildcards.
-        if [[ "$collection_name" == $target ]]; then
-          return 0
-        fi
-        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$collection_name" == $target-snapshot-* ]]; then
+        if matches_study_target "$collection_name" "${prefix}${study_id}"; then
           return 0
         fi
       done
@@ -673,7 +680,6 @@ should_delete_storage_prefix() {
   local storage_prefix="$1"
   local prefix
   local study_id
-  local target
 
   [[ -n "$storage_prefix" ]] || return 1
   [[ "$storage_prefix" != "user-management" ]] || return 1
@@ -682,12 +688,7 @@ should_delete_storage_prefix() {
   for prefix in "${PREFIXES[@]}"; do
     if [[ "$STUDY_FILTER_SET" -eq 1 ]]; then
       for study_id in "${STUDIES[@]}"; do
-        target="${prefix}${study_id}"
-        # Unquoted on purpose: study IDs may be wildcards.
-        if [[ "$storage_prefix" == $target ]]; then
-          return 0
-        fi
-        if [[ "$INCLUDE_SNAPSHOTS" -eq 1 && "$storage_prefix" == $target-snapshot-* ]]; then
+        if matches_study_target "$storage_prefix" "${prefix}${study_id}"; then
           return 0
         fi
       done
