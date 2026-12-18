@@ -368,6 +368,9 @@ vi.mock('@supabase/supabase-js', () => {
             return { data: [...names].map((name) => ({ name })), error: null };
           },
           updateMetadata: async (_path: string, _metadata: object) => ({ data: {}, error: null }),
+          createSignedUrl: async (path: string, _expiresIn: number) => (path in storageFiles
+            ? { data: { signedUrl: `https://signed.test/${path}` }, error: null }
+            : { data: null, error: { message: 'Object not found' } }),
         }),
       },
       auth: {
@@ -3204,37 +3207,13 @@ describe.each([
   });
 
   // ── URL getters ──────────────────────────────────────────────────────────────
-  test('_getAudioUrl returns null when audio does not exist', async () => {
-    // _getFromStorage returns {} on error, which is truthy. The real
-    // _getAudioUrl then calls URL.createObjectURL which is unavailable in
-    // Node.  However, _getFromStorage with testing=true wraps the raw mock
-    // string in a Blob and JSON.parse-s it.  For a missing file the mock
-    // download returns { data: null, error: ... }, so _getFromStorage
-    // returns {} (empty object).  Because {} is truthy the method attempts
-    // URL.createObjectURL.  We stub it so the test can proceed.
-    globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock');
+  test('recording URL getters sign the uploaded recording path and return null when it is missing', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    await storageEngine.saveAudioRecording(new Blob(['audio']), 'trial');
 
-    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-    // @ts-expect-error protected
-    const result = await storageEngine._getAudioUrl('missing', 'p1');
-    // _getFromStorage returns {} on error which is truthy, so createObjectURL is called
-    // The important verification is that no unhandled error is thrown.
-    expect(result).toBeDefined();
-
-    // @ts-expect-error cleanup
-    delete globalThis.URL.createObjectURL;
-  });
-
-  test('_getScreenRecordingUrl returns null when recording does not exist', async () => {
-    globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock');
-
-    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-    // @ts-expect-error protected
-    const result = await storageEngine._getScreenRecordingUrl('missing', 'p1');
-    expect(result).toBeDefined();
-
-    // @ts-expect-error cleanup
-    delete globalThis.URL.createObjectURL;
+    expect(await storageEngine.getAudioUrl('trial', participantId))
+      .toBe(`https://signed.test/dev-${studyId}/audio/${participantId}_trial`);
+    expect(await storageEngine.getAudioUrl('missing', participantId)).toBeNull();
   });
 
   // ── _testingReset ────────────────────────────────────────────────────────────

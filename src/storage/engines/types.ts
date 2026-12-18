@@ -405,6 +405,31 @@ export function getLeastServedSequence(
   ));
 }
 
+// Waveform peaks computed from a participant's task audio, cached so replays can skip decoding.
+export interface WaveformPeaks {
+  peaks: number[][]; // One array per channel, values in [-1, 1].
+  duration: number; // Seconds; waveSurfer.load() needs it when peaks are provided.
+}
+
+const WAVEFORM_PEAKS_TYPE = 'waveform.peaks.json';
+
+function getWaveformPeaksPrefix(taskName: string, participantId: string) {
+  return `audio/${participantId}_${taskName}`;
+}
+
+// Cached peaks come from storage, so anything malformed is treated as a cache miss.
+function isValidWaveformPeaks(value: unknown): value is WaveformPeaks {
+  if (!value || typeof value !== 'object') return false;
+  const { peaks, duration } = value as Partial<WaveformPeaks>;
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false;
+  if (!Array.isArray(peaks) || peaks.length === 0) return false;
+  const channelLength = Array.isArray(peaks[0]) ? peaks[0].length : 0;
+  if (channelLength === 0) return false;
+  return peaks.every((channel) => Array.isArray(channel)
+    && channel.length === channelLength
+    && channel.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 1));
+}
+
 export type StorageObjectType = 'sequenceArray' | 'participantData' | 'config' | string;
 export type StorageObject<T extends StorageObjectType> =
   T extends 'sequenceArray'
@@ -421,6 +446,8 @@ export type StorageObject<T extends StorageObjectType> =
   ? ParticipantTags
   : T extends 'tags'
   ? Tag[]
+  : T extends typeof WAVEFORM_PEAKS_TYPE
+  ? WaveformPeaks
   : Blob; // Fallback for any random string
 
 interface CloudStorageEngineError {
@@ -2135,6 +2162,17 @@ export abstract class StorageEngine {
     return emptyTags;
   }
 
+  // Returns cached waveform peaks for a task's audio, or null when none are cached or the cache is invalid.
+  async getWaveformPeaks(taskName: string, participantId: string): Promise<WaveformPeaks | null> {
+    const cached = await this._getFromStorage(getWaveformPeaksPrefix(taskName, participantId), WAVEFORM_PEAKS_TYPE);
+    return isValidWaveformPeaks(cached) ? cached : null;
+  }
+
+  // Caches waveform peaks for a task's audio so later replays can skip decoding it.
+  async saveWaveformPeaks(waveformPeaks: WaveformPeaks, taskName: string, participantId: string) {
+    await this._pushToStorage(getWaveformPeaksPrefix(taskName, participantId), WAVEFORM_PEAKS_TYPE, waveformPeaks);
+  }
+
   async getAllParticipantAndTaskTags(authEmail: string, participantId: string) {
     return this.getParticipantAndTaskTags(authEmail, participantId, true);
   }
@@ -3084,7 +3122,18 @@ export abstract class StorageEngine {
       if (!modes.dataCollectionEnabled) {
         throw new Error('Data collection is disabled for this study');
       }
-      return this.saveAsset('audio', blob, taskName);
+      await this.saveAsset('audio', blob, taskName);
+
+      // New audio makes any cached waveform peaks for this task stale.
+      if (currentParticipantId) {
+        try {
+          await this._deleteFromStorage(getWaveformPeaksPrefix(taskName, currentParticipantId), WAVEFORM_PEAKS_TYPE);
+        } catch (error) {
+          if ((error as { code?: string } | null)?.code !== 'storage/object-not-found') {
+            console.warn(`Failed to clear cached waveform peaks for ${taskName}:`, error);
+          }
+        }
+      }
     });
   }
 
@@ -3095,6 +3144,14 @@ export abstract class StorageEngine {
   ) {
     const url = await this._getScreenRecordingUrl(task, participantId);
     return this.getAsset(url);
+  }
+
+  // Gets a URL the browser can stream the screen recording from, without downloading it first.
+  getScreenRecordingUrl(
+    task: string,
+    participantId: string,
+  ) {
+    return this._getScreenRecordingUrl(task, participantId);
   }
 
   // Saves the video stream to the storage engine. This method is used to save the screen recorded video data from a MediaRecorder stream.
@@ -3121,6 +3178,14 @@ export abstract class StorageEngine {
   ) {
     const url = await this._getWebcamRecordingUrl(task, participantId);
     return this.getAsset(url);
+  }
+
+  // Gets a URL the browser can stream the webcam recording from, without downloading it first.
+  getWebcamRecordingUrl(
+    task: string,
+    participantId: string,
+  ) {
+    return this._getWebcamRecordingUrl(task, participantId);
   }
 
   // Saves the webcam video stream as a separate per-task asset.
