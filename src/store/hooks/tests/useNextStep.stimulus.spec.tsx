@@ -9,6 +9,7 @@ import {
 } from 'vitest';
 import { ReactComponentController } from '../../../controllers/ReactComponentController';
 import { PreviousButton } from '../../../components/PreviousButton';
+import { ResponseBlock } from '../../../components/response/ResponseBlock';
 import type { ReactComponent, StudyConfig } from '../../../parser/types';
 import { useCurrentComponent, useCurrentIdentifier } from '../../../routes/utils';
 import { makeStudyConfig } from '../../../tests/utils';
@@ -75,6 +76,7 @@ function CurrentTrial() {
       <output aria-label="Current trial">{identifier}</output>
       <button type="button" disabled={isNextDisabled} onClick={() => goToNextStep()}>Next</button>
       <PreviousButton />
+      {config?.response.some(({ location }) => location === 'sidebar') && <ResponseBlock key={identifier} config={config} location="sidebar" />}
       {config && <ReactComponentController currentConfig={config} answers={answers} />}
     </>
   );
@@ -89,7 +91,7 @@ async function waitForTrial(iteration: number) {
   });
 }
 
-async function renderStudy(globalVariables?: StudyConfig['globalVariables']) {
+async function renderStudy(globalVariables?: StudyConfig['globalVariables'], responseLocation?: 'sidebar') {
   const config = makeStudyConfig({
     globalVariables,
     components: {
@@ -97,7 +99,7 @@ async function renderStudy(globalVariables?: StudyConfig['globalVariables']) {
         type: 'react-component',
         path: 'choice.tsx',
         response: [{
-          id: 'participantSelections', type: 'reactive', prompt: '', hidden: true,
+          id: 'participantSelections', type: 'reactive', prompt: '', hidden: true, location: responseLocation,
         }],
       },
     },
@@ -184,6 +186,19 @@ test.each([true, false])('saves %s when the study uses global variables', async 
   expect(store.getState().globalStoreError).toBeUndefined();
   expect(mocks.saveGlobalStoreSubmission).toHaveBeenCalledTimes(1);
   expect(mocks.saveGlobalStoreSubmission.mock.calls[0][0]).toMatchObject(saved);
+  expect(mocks.nextTrial).toHaveBeenLastCalledWith(expect.objectContaining({ answers: expect.objectContaining(saved) }));
+});
+
+test.each([true, false])('saves %s over the older copy in a sidebar response', async (correct) => {
+  const { store } = await renderStudy(undefined, 'sidebar');
+  // The sidebar holds its own copy, which only catches up with the stimulus after a render.
+  expect(store.getState().trialValidation[trialId(0)].sidebar.values).toHaveProperty('participantSelections');
+
+  fireEvent.click(screen.getByRole('button', { name: correct ? 'Correct' : 'Incorrect' }));
+  await waitForTrial(1);
+
+  const saved = { [trialId(0)]: expect.objectContaining({ answer: { participantSelections: correct } }) };
+  expect(mocks.saveAnswers).toHaveBeenCalledWith(expect.objectContaining(saved));
   expect(mocks.nextTrial).toHaveBeenLastCalledWith(expect.objectContaining({ answers: expect.objectContaining(saved) }));
 });
 
