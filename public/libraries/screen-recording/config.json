@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/LibraryConfigSchema.json",
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.1.0/src/parser/LibraryConfigSchema.json",
   "description": "Use this optional setup component to explain screen sharing, preview capture, and check the mic when configured. For webcam-only recording, use the webcam-recording library.",
   "components": {
     "screenRecordingPermission": {
