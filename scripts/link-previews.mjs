@@ -43,7 +43,7 @@ export function withPreviewTags(html, { title, description, image }, siteUrl, { 
     ['name', 'twitter:card', 'summary'],
   ].map(([key, name, content]) => `    <meta ${key}="${name}" content="${escapeAttribute(content)}" />`);
   if (canonicalUrl) tags.unshift(`    <link rel="canonical" href="${escapeAttribute(canonicalUrl)}" />`);
-  return html.replace('</head>', `${tags.join('\n')}\n  </head>`);
+  return html.replace('</head>', () => `${tags.join('\n')}\n  </head>`);
 }
 
 /** The raster image to preview for `logoPath`: the logo itself, or the raster file next to an SVG logo. */

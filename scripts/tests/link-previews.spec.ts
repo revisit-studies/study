@@ -26,7 +26,7 @@ const meta = (html: string, name: string) => html.match(new RegExp(`<meta (?:pro
 const canonical = (html: string) => html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
 
 function build(configs: Record<string, [string, string]>, { siteUrl = SITE_URL, noindex = false } = {}) {
-  write('index.html', '<html><head><title>ReVISit</title></head><body></body></html>');
+  write('index.html', '<html><head><title>ReVISit</title></head><body><div id="root"></div></body></html>');
   write('global.json', JSON.stringify({
     configsList: Object.keys(configs),
     configs: Object.fromEntries(Object.entries(configs).map(([id, [file]]) => [id, { path: file }])),
@@ -58,15 +58,28 @@ describe('writeLinkPreviews', () => {
 
   it('writes a page per study with its title and raster logo, from JSON or YAML', () => {
     build({
-      'logo-study': ['logo-study/config.json', JSON.stringify({ studyMetadata: { title: 'Bars & "lines"' }, uiConfig: { logoPath: 'logo-study/assets/logo.PNG' } })],
+      'logo-study': ['logo-study/config.json', JSON.stringify({ studyMetadata: { title: 'Bars & "lines" <chart>' }, uiConfig: { logoPath: 'logo-study/assets/logo.PNG' } })],
       'yaml-study': ['yaml-study/config.yaml', 'studyMetadata:\n  title: From YAML\nuiConfig:\n  logoPath: yaml-study/logo.jpg\n'],
     });
     const html = read('logo-study/index.html');
-    expect(meta(html, 'og:title')).toBe('Bars &amp; &quot;lines&quot;');
+    expect(meta(html, 'og:title')).toBe('Bars &amp; &quot;lines&quot; &lt;chart&gt;');
     expect(meta(html, 'og:image')).toBe(`${SITE_URL}logo-study/assets/logo.PNG`);
     expect(meta(html, 'og:description')).toBeUndefined();
     expect(html.match(/og:title/g)).toHaveLength(1);
     expect(meta(read('yaml-study/index.html'), 'og:title')).toBe('From YAML');
+  });
+
+  it.each([
+    ['Choosing between $$ and luxury', 'Choosing between $$ and luxury'],
+    ['Compare $5 and $10', 'Compare $5 and $10'],
+    ["How many $'s are there?", "How many $'s are there?"],
+    ['Compare $& and luxury', 'Compare $&amp; and luxury'],
+    ['Compare $` and luxury', 'Compare $` and luxury'],
+  ])('preserves the title %j and a single application root', (title, escapedTitle) => {
+    build({ literal: ['literal/config.json', JSON.stringify({ studyMetadata: { title } })] });
+    const html = read('literal/index.html');
+    expect(html.match(/id="root"/g)).toHaveLength(1);
+    expect(meta(html, 'og:title')).toBe(escapedTitle);
   });
 
   it('uses the site logo when the study logo is an SVG without a raster copy', () => {
