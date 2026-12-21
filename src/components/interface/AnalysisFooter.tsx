@@ -38,6 +38,6 @@ export function AnalysisFooter({ setHasAudio }: {setHasAudio: (b: boolean) => vo
   const saveProvenance = useCallback((prov: any) => storeDispatch(saveAnalysisState({ ...prov, identifier })), [identifier, storeDispatch, saveAnalysisState]);
 
   return (
-    <ThinkAloudFooter replayAnswers={answers} key={`${participantId}-${identifier}`} storageEngine={storageEngine} setHasAudio={setHasAudio} studyId={studyId || ''} currentTrial={identifier} isReplay visibleParticipants={allParticipants || []} rawTranscript={null} currentShownTranscription={null} width={3000} onTimeUpdate={() => {}} saveProvenance={saveProvenance} />
+    <ThinkAloudFooter replayAnswers={answers} key={`${participantId}-${identifier}`} storageEngine={storageEngine} setHasAudio={setHasAudio} studyId={studyId || ''} currentTrial={identifier} isReplay visibleParticipants={allParticipants || []} rawTranscript={null} currentShownTranscription={null} onTimeUpdate={() => {}} saveProvenance={saveProvenance} />
   );
 }

@@ -7,7 +7,8 @@ import {
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { useResizeObserver, useThrottledCallback } from '@mantine/hooks';
+import { useResizeObserver } from '@mantine/hooks';
+import throttle from 'lodash.throttle';
 import { WaveForm, WaveSurfer } from 'wavesurfer-react';
 import * as d3 from 'd3';
 import {
@@ -35,7 +36,8 @@ import { getReplaySelection } from './provenanceReplay';
 import { getReplayIntervals } from './replayIntervals';
 import { ReplayIntervalLegend, ReplayIntervalMarks } from './ReplayIntervalMarks';
 
-const margin = {
+/** Horizontal inset of the timeline; rows drawn under it must use the same margins to line up. */
+export const timelineMargin = {
   left: 20, top: 0, right: 20, bottom: 0,
 };
 
@@ -177,7 +179,14 @@ export function AudioProvenanceVis({
       setTime(startTime + n);
     }
   }, [setTime, startTime]);
-  const throttledUpdatePlayTime = useThrottledCallback(updatePlayTime, 100);
+  // Not Mantine's useThrottledCallback: StrictMode's effect replay cancels its pending timer and
+  // leaves it ignoring every later call. lodash's cancel() resets the throttle instead.
+  const throttledUpdatePlayTime = useMemo<(
+(n: number) => void) & { cancel: () => void }>(
+    () => throttle(updatePlayTime, 100),
+    [updatePlayTime],
+    );
+  useEffect(() => () => throttledUpdatePlayTime.cancel(), [throttledUpdatePlayTime]);
   // Replay seeks must reach the provenance state immediately. The throttled
   // path is useful for live audio rendering, but can drop an intermediate
   // seek while the analysis component is still applying the previous one.
@@ -434,7 +443,7 @@ export function AudioProvenanceVis({
     if (!answers[taskName]?.startTime || !answers[taskName]?.endTime) {
       return null;
     }
-    const scale = d3.scaleLinear([margin.left, width - margin.right]).domain([0, duration]).clamp(true);
+    const scale = d3.scaleLinear([timelineMargin.left, width - timelineMargin.right]).domain([0, duration]).clamp(true);
 
     return scale;
   }, [answers, taskName, duration, width]);
@@ -446,7 +455,7 @@ export function AudioProvenanceVis({
 
         {hasLoadableTask
           ? (
-            <Box pos="relative" ml={margin.left} mr={margin.right}>
+            <Box pos="relative" ml={timelineMargin.left} mr={timelineMargin.right}>
               <Box
                 ref={waveSurferDiv}
                 style={{
@@ -470,9 +479,9 @@ export function AudioProvenanceVis({
               trialName={taskName}
               currentNode={currentGlobalNode?.name || ''}
               provenanceGraph={provenanceGraph}
-              width={waveSurferWidth || (width - margin.left - margin.right)}
+              width={waveSurferWidth || (width - timelineMargin.left - timelineMargin.right)}
               height={provenanceHeight}
-              margin={margin}
+              margin={timelineMargin}
               startTime={answers[taskName]?.startTime}
             />
           ) : null}
@@ -494,7 +503,7 @@ export function AudioProvenanceVis({
         {xScale && hasLoadableTask && duration > 0 ? (
           // The replay footer has a fixed height, so the legend sits in the gap above the playback controls without taking space.
           <Box pos="relative" h={0}>
-            <Box pos="absolute" top={2} left={margin.left}>
+            <Box pos="absolute" top={2} left={timelineMargin.left}>
               <ReplayIntervalLegend intervals={replayIntervals} hasAudio={analysisHasAudio} />
             </Box>
           </Box>
