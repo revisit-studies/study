@@ -1557,6 +1557,7 @@ export function ResponseBlock({
           location={location}
           onNext={handleNextClick}
           hideNextButton={hideNextButton}
+          ignoreRepeatedPointerClicks={!!config.hideNextButton && needsConditionalNext && hasCorrectAnswerFeedback && !!config.hideCheckAnswerButton}
           onCheckAnswer={!isAnalysis && hasCorrectAnswerFeedback && !disabledAttempts ? checkAnswerManually : undefined}
           checkAnswer={hasCorrectAnswerFeedback && !config.hideCheckAnswerButton ? (
             <Button

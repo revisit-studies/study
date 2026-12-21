@@ -3147,6 +3147,53 @@ describe('ResponseBlock with saved answers and real controls', () => {
     });
   });
 
+  test.each([false, true])('grades a fallback Next double-click once with global variables=%s', async (usesGlobalStore) => {
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      nextOnEnter: false,
+      provideFeedback: true,
+      trainingAttempts: 3,
+      response: [{
+        id: 'q1', type: 'shortText', prompt: 'Entry', default: 'no',
+      }, {
+        id: 'q2',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+        visibleIf: { responseId: 'q1', comparison: 'equals', value: 'yes' },
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'yes' }],
+    };
+    const studyConfig: StudyConfig = {
+      ...storeConfig,
+      components: { trial1: config },
+      ...(usesGlobalStore ? { globalVariables: {} } : {}),
+    };
+    const identifier = 'trial1_0';
+    const studyStore = await studyStoreCreator('test-study', studyConfig, storeSequence, metadata, {
+      [identifier]: makeStoredAnswer({ identifier, componentName: 'trial1', correctAnswer: config.correctAnswer }),
+    }, modes, 'p1', false, false);
+    await vi.mocked(useStudyConfig).withImplementation(() => studyConfig, async () => {
+      render(withStore(studyStore, <ResponseBlocks config={config} />));
+      expect(screen.queryByRole('radio')).toBeNull();
+      const next = screen.getByRole('button', { name: 'Next' });
+      fireEvent.click(next, { detail: 1 });
+      fireEvent.click(next, { detail: 2 });
+
+      expect(studyStore.store.getState().checkAnswer[identifier].attemptsUsed).toBe(1);
+      expect(incorrectCount(studyStore.store)).toBe(1);
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(next, { detail: 0 });
+      expect(studyStore.store.getState().checkAnswer[identifier].attemptsUsed).toBe(2);
+      expect(incorrectCount(studyStore.store)).toBe(2);
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+  });
+
   test.each([
     {
       trainingAttempts: -1, allowFailedTraining: false, retryChoice: 'correct', sidebar: true,
