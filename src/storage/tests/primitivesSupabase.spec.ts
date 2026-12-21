@@ -246,21 +246,21 @@ vi.mock('@supabase/supabase-js', () => {
             return { data: { path }, error: null };
           },
           remove: async (paths: string[]) => {
-            paths.forEach((p) => {
-              delete storageFiles[p];
-              // Also cascade-delete files under directory prefix
-              const prefix = `${p}/`;
-              Object.keys(storageFiles)
-                .filter((k) => k.startsWith(prefix))
-                .forEach((k) => { delete storageFiles[k]; });
-            });
-            return { data: paths, error: null };
+            const deleted = paths.filter((path) => Object.hasOwn(storageFiles, path));
+            deleted.forEach((path) => { delete storageFiles[path]; });
+            return { data: deleted.map((name) => ({ name })), error: null };
           },
-          list: async (path: string, _opts?: object) => {
+          list: async (path: string, { offset = 0, limit = 100 } = {}) => {
             const prefix = path.endsWith('/') ? path : `${path}/`;
             const keys = Object.keys(storageFiles).filter((k) => k.startsWith(prefix));
             const names = new Set(keys.map((k) => k.slice(prefix.length).split('/')[0]));
-            return { data: [...names].map((name) => ({ name })), error: null };
+            return {
+              data: [...names].sort().slice(offset, offset + limit).map((name) => ({
+                name,
+                id: Object.hasOwn(storageFiles, `${prefix}${name}`) ? `${prefix}${name}` : null,
+              })),
+              error: null,
+            };
           },
           updateMetadata: async (_path: string, _metadata: object) => ({ data: {}, error: null }),
         }),
@@ -475,6 +475,27 @@ describe.each([
     expect((await storageEngine.getModes(studyId)).dataCollectionEnabled).toBe(false);
     expect((await storageEngine.getStageData(studyId)).allStages)
       .toContainEqual(expect.objectContaining({ stageName: 'Pilot', maxParticipants: 7 }));
+  });
+
+  test('stage lookup keeps the stage saved after its initial settings read', async () => {
+    const designer = new SupabaseStorageEngine(true);
+    await designer.connect();
+    await designer.initializeStudyDb(studyId);
+    const readModes = storageEngine.getModes.bind(storageEngine);
+    const stageRead = vi.spyOn(storageEngine, 'getModes').mockImplementationOnce(async (id) => {
+      const snapshot = await readModes(id);
+      expect(snapshot.stage).toBeUndefined();
+      await designer.setCurrentStage(studyId, 'LIVE');
+      return snapshot;
+    });
+
+    try {
+      const stageData = await storageEngine.getStageData(studyId);
+      expect(stageData.currentStage.stageName).toBe('LIVE');
+      expect((await designer.getModes(studyId)).stage).toEqual(stageData);
+    } finally {
+      stageRead.mockRestore();
+    }
   });
 
   test('stores a study-scoped disconnect setting after administrator verification', async () => {
@@ -730,18 +751,29 @@ describe.each([
     expect(targetDeleted).toBe(false);
   });
 
-  test('_copyRealtimeData copies realtime data', async () => {
+  test.each([1, 1001])('_copyRealtimeData copies all %i assignments', async (assignmentCount) => {
     const targetId = 'test-realtime-copy';
     // @ts-expect-error using protected value for testing
     const source = `${storageEngine.collectionPrefix}${studyId}`;
     // @ts-expect-error using protected value for testing
     const target = `${storageEngine.collectionPrefix}test-realtime-copy`;
 
-    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const participant = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const first = revisitRows.find((row) => row.studyId === source && row.docId === `sequenceAssignment_${participant.participantId}`)!;
+    for (let index = 1; index < assignmentCount; index += 1) {
+      const participantId = `additional-${index.toString().padStart(4, '0')}`;
+      revisitRows.push({
+        ...first,
+        docId: `sequenceAssignment_${participantId}`,
+        data: {
+          ...first.data as object, participantId, sequenceIndex: index, creationIndex: index,
+        },
+      });
+    }
 
     const sourceSequenceAssignments1 = await storageEngine.getAllSequenceAssignments(studyId);
     expect(sourceSequenceAssignments1).toBeDefined();
-    expect(sourceSequenceAssignments1.length).toEqual(1);
+    expect(sourceSequenceAssignments1).toHaveLength(assignmentCount);
 
     let targetSequenceAssignments = await storageEngine.getAllSequenceAssignments(targetId);
     expect(targetSequenceAssignments).toBeDefined();
@@ -752,12 +784,11 @@ describe.each([
 
     const sourceSequenceAssignments2 = await storageEngine.getAllSequenceAssignments(studyId);
     expect(sourceSequenceAssignments2).toBeDefined();
-    expect(sourceSequenceAssignments2.length).toEqual(1);
+    expect(sourceSequenceAssignments2).toEqual(sourceSequenceAssignments1);
 
     targetSequenceAssignments = await storageEngine.getAllSequenceAssignments(targetId);
     expect(targetSequenceAssignments).toBeDefined();
-    expect(targetSequenceAssignments.length).toEqual(1);
-    expect(targetSequenceAssignments[0].participantId).toBe(sourceSequenceAssignments2[0].participantId);
+    expect(targetSequenceAssignments).toEqual(sourceSequenceAssignments2);
 
     // @ts-expect-error using protected method for testing
     await storageEngine._deleteRealtimeData(target);

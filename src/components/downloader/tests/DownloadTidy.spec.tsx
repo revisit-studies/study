@@ -7,12 +7,29 @@ import {
 } from 'vitest';
 import { createGlobalStoreSubmission } from '../../../store/globalStoreProvenance';
 import { DownloadTidy, getTableData } from '../DownloadTidy';
-import type { StudyConfig } from '../../../parser/types';
+import type { Answer, StudyConfig } from '../../../parser/types';
 import type { StorageEngine } from '../../../storage/engines/types';
 import type { ParticipantDataWithStatus } from '../../../storage/types';
 import type { StoredAnswer } from '../../../store/types';
 import testConfigSimple from '../../../storage/tests/testConfigSimple.json';
 import { generateSequenceArray } from '../../../utils/handleRandomSequences';
+import { StudyModuleLoadError } from '../../../utils/studyModules';
+import type * as StudyModules from '../../../utils/studyModules';
+
+// Study code loads for real unless a test makes the next load fail.
+const studyModuleMocks = vi.hoisted(() => ({ failNext: null as Error | null }));
+vi.mock('../../../utils/studyModules', async (importOriginal) => {
+  const actual = await importOriginal() as typeof StudyModules;
+  return {
+    ...actual,
+    ensureStudyConfigModules: async (...args: Parameters<typeof actual.ensureStudyConfigModules>) => {
+      const failure = studyModuleMocks.failNext;
+      studyModuleMocks.failNext = null;
+      if (failure) throw failure;
+      return actual.ensureStudyConfigModules(...args);
+    },
+  };
+});
 
 const storageEngineHookMock = vi.hoisted(() => ({
   storageEngine: undefined as StorageEngine | undefined,
@@ -240,7 +257,12 @@ describe('getTableData', () => {
 
   test.each([
     [{ id: 'response', acceptableAnswers: ['saved option'] }, JSON.stringify(['saved option'])],
-    [{ id: 'response', acceptableLow: 0, acceptableHigh: 5 }, JSON.stringify({ acceptableLow: 0, acceptableHigh: 5 })],
+    [
+      {
+        id: 'response', answer: 3, acceptableLow: 0, acceptableHigh: 5,
+      },
+      JSON.stringify({ answer: 3, acceptableLow: 0, acceptableHigh: 5 }),
+    ],
   ])('uses a saved answer rule instead of a configured exact answer: %j', async (savedRule, expected) => {
     const configWithExactAnswer = {
       ...configWithComponentMetadata,
@@ -257,6 +279,12 @@ describe('getTableData', () => {
     const tableData = await getTableData(['correctAnswer'], [participant], makeStorageEngine({ 'hash-1': configWithExactAnswer }), 'test-study');
 
     expect(tableData.rows[0].correctAnswer).toBe(expected);
+  });
+
+  test('stops instead of exporting wrong scores when a scorer fails to download', async () => {
+    studyModuleMocks.failNext = new StudyModuleLoadError(['my-study/assets/Score.ts']);
+    await expect(getTableData(['correctAnswer'], [makeParticipant()], makeStorageEngine({ 'hash-1': configWithComponentMetadata }), 'test-study'))
+      .rejects.toThrow(StudyModuleLoadError);
   });
 
   test('falls back to the stored config when a legacy answer omits correctAnswer', async () => {
@@ -523,6 +551,33 @@ describe('getTableData', () => {
     expect(tableData.rows.find((row) => row.responseId === 'windowEvents')).toBeUndefined();
   });
 
+  test.each([false, true])('exports focus duration and flags visibility-based timing during tab capture (sampled: %s)', async (sampled) => {
+    const participant = makeParticipant();
+    participant.answers.testComponent_0 = {
+      ...participant.answers.testComponent_0,
+      startTime: 100,
+      endTime: 300,
+      windowEvents: [
+        [100, 'windowfocus', 'focused'],
+        ...(sampled ? [[120, 'windowfocus', 'sampling'] satisfies StoredAnswer['windowEvents'][number]] : []),
+        [150, 'windowfocus', 'blurred'],
+        [200, 'windowfocus', 'focused'],
+        [300, 'tabcapture', 'browser'],
+        [300, 'windowfocus', 'visit-end'],
+      ],
+    };
+    const table = await getTableData(
+      ['duration', 'cleanedDuration', 'cleanedDurationStatus', 'outOfFocusDuration', 'outOfFocusDurationStatus'],
+      [participant],
+      makeStorageEngine({ 'hash-1': configSimple }),
+      'test-study',
+    );
+    expect(table.rows[0]).toEqual(expect.objectContaining({
+      duration: 200, cleanedDuration: -1, cleanedDurationStatus: 'tab capture', outOfFocusDuration: 50,
+    }));
+    expect(table.rows[0].outOfFocusDurationStatus).toBe(sampled ? 'estimated' : undefined);
+  });
+
   test('exports empty answer rows and selected window event counts', async () => {
     const participant = makeParticipant({
       answers: {
@@ -585,6 +640,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
@@ -620,6 +676,7 @@ describe('getTableData', () => {
         gamepadbuttondown: 0,
         gamepadbuttonup: 0,
         gamepadaxis: 0,
+        recording: 0,
       }),
     }));
   });
@@ -739,6 +796,121 @@ describe('DownloadTidy', () => {
     cleanup();
     storageEngineHookMock.storageEngine = undefined;
     vi.clearAllMocks();
+  });
+
+  test('downloads the effective correct answers and the recorded answers and scores', async () => {
+    const configuredRules: Answer[] = [{ id: 'response', answer: 4 }, { id: 'other', answer: 8 }];
+    const config: StudyConfig = {
+      ...configWithComponentMetadata,
+      components: {
+        testComponent: {
+          ...configWithComponentMetadata.components.testComponent,
+          correctAnswer: configuredRules,
+        },
+      },
+    };
+    const firstOverride = { id: 'response', answer: 5 };
+    const overrides = {
+      absent: undefined,
+      empty: [],
+      partial: [firstOverride],
+      populated: [firstOverride, { id: 'other', answer: 9 }],
+    };
+    const participants = Object.entries(overrides).map(([participantId, correctAnswer]) => {
+      const participant = makeParticipant({ participantId });
+      const trial = participant.answers.testComponent_0;
+      if (correctAnswer === undefined) delete (trial as Partial<StoredAnswer>).correctAnswer;
+      else trial.correctAnswer = correctAnswer;
+      trial.answer = { response: 3, other: 7 };
+      trial.checkAnswer = {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { response: true, other: false },
+        scores: { response: 1, other: 0.5 },
+        answerSnapshot: { ...trial.answer },
+      };
+      return participant;
+    });
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': config });
+    const downloadClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      render(
+        <MantineProvider>
+          <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={participants} studyId="test-study" />
+        </MantineProvider>,
+      );
+      const downloadButton = screen.getByRole('button', { name: 'Download' });
+      await waitFor(() => expect(downloadButton).toHaveProperty('disabled', false));
+      fireEvent.click(downloadButton);
+      await waitFor(() => expect(downloadClick).toHaveBeenCalledTimes(1));
+
+      const anchor = downloadClick.mock.contexts[0] as HTMLAnchorElement;
+      const [header, ...rows] = decodeURIComponent(anchor.href.split(',')[1]).split('\n');
+      const columns = ['participantId', 'responseId', 'answer', 'score', 'correctAnswer'].map((column) => header.split(',').indexOf(column));
+      expect(rows.map((row) => {
+        const cells = row.split(',');
+        return columns.map((index) => cells[index]);
+      })).toEqual([
+        ['"absent"', '"response"', '"3"', '"100%"', '"4"'],
+        ['"absent"', '"other"', '"7"', '"50%"', '"8"'],
+        ['"empty"', '"response"', '"3"', '"100%"', '""'],
+        ['"empty"', '"other"', '"7"', '"50%"', '""'],
+        ['"partial"', '"response"', '"3"', '"100%"', '"5"'],
+        ['"partial"', '"other"', '"7"', '"50%"', '""'],
+        ['"populated"', '"response"', '"3"', '"100%"', '"5"'],
+        ['"populated"', '"other"', '"7"', '"50%"', '"9"'],
+      ]);
+    } finally {
+      downloadClick.mockRestore();
+    }
+  });
+
+  test('explains optional fields on hover and keyboard focus without changing selection', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.mouseEnter(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Adds the time from the start to the end of each task, in milliseconds (1,000 milliseconds = 1 second).');
+    fireEvent.mouseLeave(durationButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    const eventsButton = screen.getByRole('button', { name: 'windowEvents' });
+    fireEvent.focus(eventsButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Adds a separate row for each task containing counts of recorded activity');
+    await waitFor(() => expect(within(document.body.querySelector('tbody')!).getByText('response')).not.toBeNull());
+    expect(within(document.body.querySelector('tbody')!).queryByText('windowEvents')).toBeNull();
+    fireEvent.blur(eventsButton);
+  });
+
+  test('replaces a focused tooltip when another field is hovered and closes on leaving', async () => {
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': configSimple });
+    render(
+      <MantineProvider>
+        <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={[makeParticipant()]} studyId="test-study" />
+      </MantineProvider>,
+    );
+
+    const durationButton = screen.getByRole('button', { name: 'duration' });
+    fireEvent.focus(durationButton);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('start to the end of each task');
+
+    const answerButton = screen.getByRole('button', { name: 'answer' });
+    fireEvent.mouseEnter(answerButton);
+    await waitFor(() => {
+      const tooltips = screen.getAllByRole('tooltip');
+      expect(tooltips).toHaveLength(1);
+      expect(tooltips[0].textContent).toContain('participant’s answer to each question');
+      expect(window.getComputedStyle(tooltips[0]).pointerEvents).toBe('none');
+    });
+
+    fireEvent.mouseLeave(answerButton);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.blur(durationButton);
   });
 
   test('regression: previews generated object-valued factor parameters', async () => {

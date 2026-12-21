@@ -105,7 +105,7 @@ export function AppAside() {
             mt={1}
           />
         </Flex>
-        <Flex direction="row" justify="space-between" align="center" mt="xs" opacity={0.7}>
+        <Flex direction="row" justify="space-between" align="center" mt="xs">
           <Text size="sm">
             Study Status:
             {' '}
@@ -135,7 +135,7 @@ export function AppAside() {
             )}
             {hasWebcamRecording && (
               <Tooltip label="Webcam recording enabled" withinPortal position="bottom">
-                <IconCamera size={16} color="orange" />
+                <IconCamera size={16} color="var(--mantine-color-orange-text)" />
               </Tooltip>
             )}
             {modes?.dataSharingEnabled
@@ -212,11 +212,27 @@ export function AppAside() {
             </Tabs.List>
           </Box>
 
-          <Tabs.Panel value="participant" style={{ flex: 1, overflow: 'hidden' }}>
+          <Tabs.Panel
+            value="participant"
+            style={{
+              flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            }}
+          >
             <StepsPanel globalGraph={globalGraph} participantSequence={sequence} participantAnswers={answers} studyConfig={studyConfig} />
           </Tabs.Panel>
-          <Tabs.Panel value="allTrials" style={{ flex: 1, overflow: 'hidden' }}>
-            <StepsPanel participantAnswers={{}} studyConfig={studyConfig} />
+          <Tabs.Panel
+            value="allTrials"
+            style={{
+              flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            }}
+          >
+            <StepsPanel
+              globalGraph={globalGraph}
+              participantAnswers={{}}
+              activeParticipantSequence={sequence}
+              activeParticipantAnswers={answers}
+              studyConfig={studyConfig}
+            />
           </Tabs.Panel>
         </Tabs>
       </AppShell.Section>

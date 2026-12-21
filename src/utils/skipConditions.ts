@@ -9,11 +9,9 @@ import { compareResponseValues, hasResponseScorer, isResponseScorerUnavailable }
 import { componentAnswersAreCorrect } from './componentCorrectness';
 import { findBlockForStep, findIndexOfBlock } from './getSequenceFlatMap';
 import { studyComponentToIndividualComponent } from './handleComponentInheritance';
-import { parseTrialOrder } from './parseTrialOrder';
+import { compareTrialPositions, parseTrialOrder, type TrialPosition } from './parseTrialOrder';
 
-export type SkipEvaluationAnswer = Pick<StoredAnswer, 'answer' | 'timedOut'>
-  & Partial<Pick<StoredAnswer, 'componentName' | 'trialOrder' | 'checkAnswer' | 'correctAnswer'>>
-  & { store?: GlobalStoreValues };
+export type SkipEvaluationAnswer = Pick<StoredAnswer, 'answer' | 'timedOut' | 'trialOrder' | 'componentName'> & { checkAnswer?: CheckAnswerState; correctAnswer?: StoredAnswer['correctAnswer']; store?: GlobalStoreValues };
 
 export type SkipConditionWithExtents = SkipConditions[number] & {
   firstIndex: number;
@@ -51,17 +49,13 @@ export function areComponentAnswersCorrect(
   );
 }
 
-function getSkipAnswerComponentName(identifier: string, answer: Pick<SkipEvaluationAnswer, 'componentName'>) {
-  return answer.componentName || identifier.slice(0, identifier.lastIndexOf('_'));
-}
-
 export function getSkipConditionCorrectAnswers(
-  componentsToCheck: Array<[string, Pick<SkipEvaluationAnswer, 'answer' | 'componentName' | 'checkAnswer' | 'correctAnswer' | 'store'>]>,
+  componentsToCheck: Pick<SkipEvaluationAnswer, 'answer' | 'componentName' | 'checkAnswer' | 'correctAnswer' | 'store'>[],
   studyConfig: StudyConfig,
 ) {
-  return componentsToCheck.map(([identifier, responseObj]) => areComponentAnswersCorrect(
+  return componentsToCheck.map((responseObj) => areComponentAnswersCorrect(
     responseObj.answer,
-    studyConfig.components[getSkipAnswerComponentName(identifier, responseObj)],
+    studyConfig.components[responseObj.componentName],
     studyConfig,
     responseObj.checkAnswer,
     responseObj.correctAnswer,
@@ -69,48 +63,44 @@ export function getSkipConditionCorrectAnswers(
   ));
 }
 
-export function getStoredAnswersForSkipEvaluation(
-  answers: Record<string, StoredAnswer>,
-  through?: { step: number; funcIndex: number | null },
-) {
+export function getStoredAnswersForSkipEvaluation(answers: Record<string, StoredAnswer>, through?: TrialPosition) {
   return Object.entries(answers).reduce<Record<string, SkipEvaluationAnswer>>((acc, [key, responseObj]) => {
-    if (responseObj.timedOut) return acc;
-    if (through) {
-      const order = parseTrialOrder(responseObj.trialOrder);
-      if (responseObj.endTime < 0 || order.step === null || order.step > through.step
-        || (order.step === through.step && (order.funcIndex ?? -1) > (through.funcIndex ?? -1))) return acc;
+    const { step, funcIndex } = parseTrialOrder(responseObj.trialOrder);
+    if (responseObj.endTime > 0 && !responseObj.timedOut && step !== null
+      && (!through || compareTrialPositions({ step, funcIndex: funcIndex ?? undefined }, through) <= 0)) {
+      acc[key] = {
+        answer: responseObj.answer,
+        timedOut: false,
+        trialOrder: responseObj.trialOrder,
+        componentName: responseObj.componentName,
+        checkAnswer: responseObj.checkAnswer,
+        correctAnswer: responseObj.correctAnswer,
+        store: responseObj.globalStoreEntry,
+      };
     }
-
-    acc[key] = {
-      answer: responseObj.answer,
-      timedOut: false,
-      componentName: responseObj.componentName,
-      trialOrder: responseObj.trialOrder,
-      checkAnswer: responseObj.checkAnswer,
-      correctAnswer: responseObj.correctAnswer,
-      store: responseObj.globalStoreEntry,
-    };
     return acc;
   }, {});
 }
 
-function getConditionTargetIndex(
+/** Resolves a forward skip target; a repeated component or block resolves to its next occurrence. */
+export function getConditionTargetIndex(
   condition: SkipConditions[number],
   sequence: Sequence,
   flatSequence: string[],
-  currentStep: number,
+  triggeringStep: number,
 ) {
   if (condition.to === 'end') {
-    const endIndex = flatSequence.indexOf('end', currentStep + 1);
-    return endIndex === -1 ? flatSequence.length : endIndex;
+    const endIndex = flatSequence.indexOf('end');
+    const targetIndex = endIndex === -1 ? flatSequence.length : endIndex;
+    return targetIndex > triggeringStep ? targetIndex : null;
   }
 
-  const targetComponentIndex = flatSequence.indexOf(condition.to, currentStep + 1);
+  const targetComponentIndex = flatSequence.indexOf(condition.to, triggeringStep + 1);
   if (targetComponentIndex !== -1) {
     return targetComponentIndex;
   }
 
-  const targetBlockIndex = findIndexOfBlock(sequence, condition.to, currentStep);
+  const targetBlockIndex = findIndexOfBlock(sequence, condition.to, triggeringStep + 1);
   return targetBlockIndex === -1 ? null : targetBlockIndex;
 }
 
@@ -123,38 +113,28 @@ export function conditionIsTriggered(
   if (condition.check === 'globalVariable') {
     return Object.hasOwn(store, condition.variable) && compareResponseValues(store[condition.variable], condition.value, condition.comparison);
   }
-  const validationCandidates = Object.entries(answersForSkipEvaluation).reduce<Record<string, SkipEvaluationAnswer>>((acc, [key, responseObj]) => {
-    const storedStep = parseTrialOrder(responseObj.trialOrder).step;
-    const componentIndex = storedStep ?? parseTrialOrder(key.slice(key.lastIndexOf('_') + 1)).step;
-    if (componentIndex !== null && componentIndex >= condition.firstIndex && componentIndex <= condition.lastIndex) {
-      acc[key] = responseObj;
-    }
-    return acc;
-  }, {});
-
-  const componentsToCheck = condition.check !== 'block'
-    ? Object.entries(validationCandidates).filter(([key, answer]) => getSkipAnswerComponentName(key, answer) === condition.name)
-    : Object.entries(validationCandidates);
+  const componentsToCheck = Object.values(answersForSkipEvaluation).filter((answer) => {
+    const { step } = parseTrialOrder(answer.trialOrder);
+    return !answer.timedOut && step !== null && step >= condition.firstIndex && step <= condition.lastIndex
+      && (condition.check === 'block' || answer.componentName === condition.name);
+  });
 
   if (componentsToCheck.length === 0) {
     return false;
   }
-  if (componentsToCheck.some(([_, responseObj]) => !responseObj)) {
-    throw new Error(`There are components with missing response objects for the skip condition: ${JSON.stringify(condition, null, 2)}`);
-  }
 
   if (condition.check === 'response') {
-    const [, response] = componentsToCheck[0];
+    const [response] = componentsToCheck;
     return condition.comparison === 'equal'
       ? condition.value === response.answer[condition.responseId]
       : condition.value !== response.answer[condition.responseId];
   }
 
   if (condition.check === 'responses') {
-    const [componentId, response] = componentsToCheck[0];
+    const [response] = componentsToCheck;
     return areComponentAnswersCorrect(
       response.answer,
-      studyConfig.components[getSkipAnswerComponentName(componentId, response)],
+      studyConfig.components[response.componentName],
       studyConfig,
       response.checkAnswer,
       response.correctAnswer,
@@ -174,28 +154,17 @@ export function conditionIsTriggered(
     || (condition.condition === 'numIncorrect' && numIncorrect === condition.value);
 }
 
-export function getNextTrialOrder({
-  currentStep, funcIndex, sequence, flatSequence, studyConfig, answers, store,
-}: {
-  currentStep: number;
-  funcIndex: number | null;
-  sequence: Sequence;
-  flatSequence: string[];
-  studyConfig: StudyConfig;
-  answers: Record<string, SkipEvaluationAnswer>;
-  store: GlobalStoreValues;
-}): { step: number; funcIndex: number | null } {
-  const next = funcIndex === null
-    ? { step: currentStep + 1, funcIndex: null }
-    : { step: currentStep, funcIndex: funcIndex + 1 };
-  const blocks = findBlockForStep(sequence, currentStep) ?? [];
-  for (const { currentBlock, firstIndex } of blocks) {
-    for (const condition of currentBlock.skip ?? []) {
-      if (conditionIsTriggered({ ...condition, firstIndex, lastIndex: currentStep }, answers, studyConfig, store)) {
-        const target = getConditionTargetIndex(condition, sequence, flatSequence, currentStep);
-        return target === null ? next : { step: target, funcIndex: null };
-      }
-    }
-  }
-  return next;
+/** Returns where the first triggered skip condition sends a submitted step, or null to continue in order. */
+export function getSkipTargetStep(
+  step: number,
+  sequence: Sequence,
+  flatSequence: string[],
+  answersForSkipEvaluation: Record<string, SkipEvaluationAnswer>,
+  studyConfig: StudyConfig,
+  store?: GlobalStoreValues,
+) {
+  const triggered = (findBlockForStep(sequence, step) ?? [])
+    .flatMap((block) => (block.currentBlock.skip ?? []).map((condition) => ({ ...condition, firstIndex: block.firstIndex, lastIndex: step })))
+    .find((condition) => conditionIsTriggered(condition, answersForSkipEvaluation, studyConfig, store));
+  return triggered ? getConditionTargetIndex(triggered, sequence, flatSequence, step) : null;
 }

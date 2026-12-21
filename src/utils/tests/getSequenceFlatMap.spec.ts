@@ -118,6 +118,13 @@ describe('findIndexOfBlock', () => {
     const root = seq(['a', inner, 'b']);
     expect(findIndexOfBlock(root, 'inner')).toBe(1);
   });
+
+  test('returns the first matching block at or after the start index', () => {
+    const repeated = (orderPath: string) => seq(['x'], { id: 'repeated', orderPath });
+    const root = seq([repeated('r-0'), 'a', repeated('r-2')]);
+    expect(findIndexOfBlock(root, 'repeated', 1)).toBe(2);
+    expect(findIndexOfBlock(root, 'repeated', 3)).toBe(-1);
+  });
 });
 
 describe('addPathToComponentBlock', () => {
@@ -136,6 +143,21 @@ describe('addPathToComponentBlock', () => {
     };
     const result = addPathToComponentBlock(dyn, 'dyn-path');
     expect(result).toHaveProperty('orderPath', 'dyn-path');
+  });
+
+  test('lists every generated trial of a sampled factor block so unselected trials can show as excluded', () => {
+    const plan = {
+      type: 'factor-runtime-plan',
+      id: 'sampled',
+      order: 'random',
+      components: [],
+      factor: 'pick',
+      factors: {},
+      conditionComponents: { a: ['trial-a', 'shared'], b: ['trial-b', 'shared'], c: ['trial-c'] },
+    } as unknown as ComponentBlock;
+    expect(addPathToComponentBlock(plan, 'root-1')).toMatchObject({
+      id: 'sampled', orderPath: 'root-1', components: ['trial-a', 'shared', 'trial-b', 'trial-c'],
+    });
   });
 });
 

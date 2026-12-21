@@ -5,6 +5,7 @@ import { CustomResponseField } from '../../store/types';
 import { ErrorBoundary } from '../../controllers/ErrorBoundary';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { getCustomResponseModule } from './customResponseModules';
+import { useStudyModules } from '../../utils/studyModules';
 
 export function CustomResponseInput({
   response,
@@ -25,6 +26,7 @@ export function CustomResponseInput({
 }) {
   const studyConfig = useStudyConfig();
   const isAnalysis = useIsAnalysis();
+  useStudyModules();
   const ResponseComponent = getCustomResponseModule(response)?.default || null;
 
   if (!ResponseComponent) {

@@ -66,6 +66,20 @@ async function hasInProgressSession(engine: StorageEngine, studyId: string, requ
   return !persistedAssignment || persistedAssignment.completed === null;
 }
 
+/**
+ * Forgets this browser's participant in every store selectStudyStorageEngine resumes from,
+ * so the next participant route starts a new participant instead of resuming another session.
+ */
+export async function clearStoredParticipantIds(configured: StorageEngine, studyId: string) {
+  const engines = [configured];
+  if (isCloudStorageEngine(configured)) {
+    const local = new LocalStorageEngine();
+    await local.connect();
+    engines.push(local);
+  }
+  await Promise.all(engines.map((engine) => engine.clearCurrentParticipantId(studyId)));
+}
+
 export async function selectStudyStorageEngine(
   configured: StorageEngine,
   studyId: string,
@@ -74,24 +88,30 @@ export async function selectStudyStorageEngine(
 ) {
   if (!isCloudStorageEngine(configured)) return configured;
 
-  const disconnected = await configured.getStorageDisconnected(studyId);
-  if (!participantRoute && !disconnected) return configured;
+  if (!participantRoute) {
+    const disconnected = await configured.getStorageDisconnected(studyId);
+    if (!disconnected) return configured;
+    const local = new LocalStorageEngine();
+    await local.connect();
+    if (!await local.hasStoredModes(studyId)) {
+      await local.initializeModesFrom(studyId, await configured.getModes(studyId));
+    }
+    return local;
+  }
 
   const local = new LocalStorageEngine();
-  await local.connect();
   const initializeLocalModes = async () => {
     if (!await local.hasStoredModes(studyId)) {
       await local.initializeModesFrom(studyId, await configured.getModes(studyId));
     }
   };
-  if (!participantRoute) {
-    if (disconnected) await initializeLocalModes();
-    return disconnected ? local : configured;
-  }
 
-  const [cloudSession, localSession] = await Promise.all([
+  // Participant routes always check both sessions, so read the disconnected
+  // flag and the cloud session together rather than one after the other.
+  const [disconnected, cloudSession, localSession] = await Promise.all([
+    configured.getStorageDisconnected(studyId),
     hasInProgressSession(configured, studyId, requestedParticipantId),
-    hasInProgressSession(local, studyId, requestedParticipantId),
+    local.connect().then(() => hasInProgressSession(local, studyId, requestedParticipantId)),
   ]);
   const sessionKey = `revisit-storage-${studyId}`;
   const previousEngine = window.sessionStorage.getItem(sessionKey);

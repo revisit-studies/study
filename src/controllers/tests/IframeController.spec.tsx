@@ -25,8 +25,6 @@ vi.mock('../../store/hooks/useGlobalStore', () => ({
   },
 }));
 
-vi.mock('../../components/interface/RestorationWarning', () => ({ RestorationWarning: () => null }));
-
 const mockRetained = vi.hoisted(() => ({ graph: undefined as unknown }));
 vi.mock('../../store/hooks/useTrialProvenance', () => ({ useTrialProvenance: () => mockRetained.graph }));
 
@@ -70,6 +68,11 @@ vi.mock('../../store/store', () => ({
     answers: {},
   }),
   useFlatSequence: () => [],
+}));
+
+const mockFactors = vi.hoisted(() => ({ color: ['RED', 'BLUE'] }));
+vi.mock('../../store/hooks/useStudyConfig', () => ({
+  useStudyConfig: () => ({ uiConfig: {}, factors: mockFactors }),
 }));
 
 vi.mock('../../utils/Prefix', () => ({
@@ -401,19 +404,26 @@ describe('IframeController', () => {
     expect(mockUpdateResponseBlockValidation).not.toHaveBeenCalled();
   });
 
-  test('sends STUDY_DATA when a WINDOW_READY message arrives and parameters are set', async () => {
+  test('sends STUDY_DATA with factor definitions separate from configured parameters', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(
       '11111111-2222-3333-4444-555555555555' as `${string}-${string}-${string}-${string}-${string}`,
     );
     const websiteWithParams: WebsiteComponent = {
-      type: 'website', path: 'https://example.com', parameters: { key: 'val' }, response: [],
+      type: 'website', path: 'https://example.com', parameters: { factor_definitions: 'configured' }, response: [],
     };
     render(<IframeController currentConfig={websiteWithParams} answers={{}} />);
+    const frameWindow = document.querySelector('iframe')!.contentWindow!;
+    const postMessage = vi.spyOn(frameWindow, 'postMessage');
     window.dispatchEvent(new MessageEvent('message', {
-      source: document.querySelector('iframe')!.contentWindow,
+      source: frameWindow,
       data: { iframeId: '11111111-2222-3333-4444-555555555555', type: '@REVISIT_COMMS/WINDOW_READY' },
     }));
-    // sendMessage called with STUDY_DATA; ref.current.contentWindow.postMessage fires
+
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: '@REVISIT_COMMS/STUDY_DATA',
+      message: { factor_definitions: 'configured' },
+      factorDefinitions: mockFactors,
+    }), '*');
   });
 
   test('renders iframe with the original src for an http path', () => {

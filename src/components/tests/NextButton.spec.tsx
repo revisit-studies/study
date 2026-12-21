@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ContextType, ReactNode } from 'react';
 import * as Mantine from '@mantine/core';
 import * as ReactRouter from 'react-router';
 import { Provider } from 'react-redux';
@@ -13,6 +13,7 @@ import type { ImageComponent, IndividualComponent } from '../../parser/types';
 import { NextButton } from '../NextButton';
 import { ImageController } from '../../controllers/ImageController';
 import { useNextStep } from '../../store/hooks/useNextStep';
+import { RecordingContext } from '../../store/hooks/useRecording';
 import { useStudyConfig } from '../../store/hooks/useStudyConfig';
 import { WindowEventsContext } from '../../store/hooks/useWindowEvents';
 import { StudyStoreContext, studyStoreCreator } from '../../store/store';
@@ -24,6 +25,7 @@ import { StartupInteractionProvider } from '../StartupContext';
 
 let mockIsNextDisabled = false;
 let mockIdentifier = 'intro_0';
+let mockVisitStartedAt: number | undefined;
 const mockGoToNextStep = vi.fn();
 const mockNavigate = vi.fn();
 const mockStorageEngine = makeStorageEngine();
@@ -82,8 +84,8 @@ vi.mock('../PreviousButton', () => ({
 
 vi.mock('@mantine/core', async () => ({
   ...await vi.importActual<typeof Mantine>('@mantine/core'),
-  Alert: ({ children, title }: { children: ReactNode; title?: ReactNode }) => (
-    <div role="alert">
+  Alert: ({ children, title, color }: { children: ReactNode; title?: ReactNode; color?: string }) => (
+    <div role="alert" data-color={color}>
       <div>{title}</div>
       {children}
     </div>
@@ -115,11 +117,17 @@ vi.mock('@tabler/icons-react', () => ({
 
 describe('NextButton', () => {
   beforeEach(() => {
-    vi.mocked(useNextStep).mockImplementation(() => ({ isNextDisabled: mockIsNextDisabled, goToNextStep: mockGoToNextStep }));
+    vi.mocked(useNextStep).mockImplementation(() => ({
+      isNextDisabled: mockIsNextDisabled,
+      goToNextStep: mockGoToNextStep,
+      getNextStepTiming: () => ({ eligible: true, retryAfterMs: undefined }),
+      visitStartedAt: mockVisitStartedAt,
+    }));
     vi.mocked(useStudyConfig).mockImplementation(() => makeStudyConfig({ uiConfig: mockStudyConfig.uiConfig }));
     vi.mocked(ReactRouter.useNavigate).mockReturnValue(mockNavigate);
     mockIsNextDisabled = false;
     mockIdentifier = 'intro_0';
+    mockVisitStartedAt = undefined;
     mockNavigate.mockReset();
     mockStudyConfig = {
       uiConfig: {
@@ -149,6 +157,52 @@ describe('NextButton', () => {
   test('renders button with custom label', () => {
     const html = renderToStaticMarkup(<NextButton label="Continue" onNext={vi.fn()} />);
     expect(html).toContain('Continue');
+  });
+
+  test('allows Enter to advance when the Next button is hidden and nextOnEnter is enabled', () => {
+    mockStudyConfig.uiConfig.nextOnEnter = true;
+    const onNext = vi.fn();
+    const { queryByRole } = render(<NextButton hideNextButton onNext={onNext} />);
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    expect(queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps Enter available for a visible Check Answer control when Next is hidden', async () => {
+    const onNext = vi.fn();
+    const onCheckAnswer = vi.fn();
+    mockStudyConfig.uiConfig.nextOnEnter = true;
+    const checkAnswer = <button type="button" onClick={onCheckAnswer}>Check Answer</button>;
+    const { getByRole } = render(
+      <NextButton hideNextButton checkAnswer={checkAnswer} onCheckAnswer={onCheckAnswer} onNext={onNext} />,
+    );
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    expect(getByRole('button', { name: 'Check Answer' })).toBeTruthy();
+    expect(onCheckAnswer).toHaveBeenCalledTimes(1);
+    expect(onNext).not.toHaveBeenCalled();
+  });
+
+  test('does not trigger Check Answer from Enter when nextOnEnter is disabled', () => {
+    const onCheckAnswer = vi.fn();
+    mockStudyConfig.uiConfig.nextOnEnter = true;
+    const checkAnswer = <button type="button" onClick={onCheckAnswer}>Check Answer</button>;
+    render(
+      <NextButton
+        config={{ type: 'questionnaire', response: [], nextOnEnter: false }}
+        hideNextButton
+        checkAnswer={checkAnswer}
+        onCheckAnswer={onCheckAnswer}
+        onNext={vi.fn()}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    expect(onCheckAnswer).not.toHaveBeenCalled();
   });
 
   test('does not render PreviousButton when config.previousButton is false', () => {
@@ -282,6 +336,20 @@ describe('NextButton', () => {
     expect(screen.getByText('Please wait')).toBeDefined();
   });
 
+  test('counts the enable time from when the startup preview appeared', async () => {
+    mockStudyConfig = {
+      uiConfig: {
+        ...mockStudyConfig.uiConfig,
+        nextButtonEnableTime: 5000,
+      },
+    };
+    mockVisitStartedAt = Date.now() - 6000;
+    await act(async () => {
+      render(<NextButton onNext={vi.fn()} />);
+    });
+    expect(screen.queryByText('Please wait')).toBeNull();
+  });
+
   test('does not show "Please wait" alert when no enable time is configured', async () => {
     await act(async () => {
       render(<NextButton onNext={vi.fn()} />);
@@ -301,6 +369,7 @@ describe('NextButton', () => {
       render(<NextButton onNext={vi.fn()} />);
     });
     expect(screen.getByText('Next button disables soon')).toBeDefined();
+    expect(screen.getByRole('alert').getAttribute('data-color')).toBe('orange');
   });
 
   test('shows "Next button disabled" alert when timer has passed disableTime', async () => {
@@ -481,6 +550,49 @@ describe('NextButton', () => {
     });
     await act(async () => { fireEvent.keyDown(window, { key: 'Enter' }); });
     expect(onNext).not.toHaveBeenCalled();
+  });
+
+  test.each(['reject', 'auto-advance'])('defers %s until the active task deadline after microphone recovery', (deadline) => {
+    vi.useFakeTimers();
+    mockStudyConfig.uiConfig.timeoutReject = deadline === 'reject';
+    const config: IndividualComponent = {
+      type: 'questionnaire',
+      response: [],
+      nextButtonDisableTime: deadline === 'reject' ? 1000 : undefined,
+      nextButtonAutoAdvanceTime: deadline === 'auto-advance' ? 1000 : undefined,
+    };
+    let pausedAt: number | undefined;
+    let pausedMs = 0;
+    const getTaskTime = () => (pausedAt ?? Date.now()) - pausedMs;
+    const trial = (waiting: boolean) => (
+      <RecordingContext.Provider value={{ isWaitingForAudioRecording: waiting, getTaskTime } as ContextType<typeof RecordingContext>}>
+        <NextButton config={config} onNext={vi.fn()} />
+      </RecordingContext.Provider>
+    );
+    const { rerender } = render(trial(false));
+    act(() => { vi.advanceTimersByTime(400); });
+
+    pausedAt = Date.now();
+    mockIsNextDisabled = true;
+    rerender(trial(true));
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockGoToNextStep).not.toHaveBeenCalled();
+
+    pausedMs += Date.now() - pausedAt;
+    pausedAt = undefined;
+    mockIsNextDisabled = false;
+    rerender(trial(false));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockGoToNextStep).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(100); });
+    if (deadline === 'reject') {
+      expect(mockNavigate).toHaveBeenCalledExactlyOnceWith('./../__timedOut');
+    } else {
+      expect(mockGoToNextStep).toHaveBeenCalledExactlyOnceWith(false);
+    }
   });
 
   test('resets auto-advance state when the current identifier changes', async () => {

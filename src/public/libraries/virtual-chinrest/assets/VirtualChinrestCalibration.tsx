@@ -187,11 +187,11 @@ export default function VirtualChinrestCalibration({
       </div>
 
       {isCalibrationComplete && (
-      <div style={{ textAlign: 'center', color: 'green' }}>
+      <Text ta="center" c="green">
         Calibration Complete - Pixels per MM:
         {' '}
         {pixelsPerMM?.toFixed(2)}
-      </div>
+      </Text>
       )}
       {/* Text warning for moving the slider */}
       {

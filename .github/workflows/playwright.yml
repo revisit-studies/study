@@ -25,7 +25,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
+          # Release PRs always run the full suite. Keep the path filter for dev.
+          if [[ "$GITHUB_BASE_REF" != main ]] && git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
             'index.html' \
             '.github/workflows/playwright.yml' \
             'package.json' \
@@ -43,7 +44,7 @@ jobs:
 
   chromium-fast:
     needs: changes
-    if: needs.changes.outputs.run_tests == 'true' && github.base_ref != 'main'
+    if: needs.changes.outputs.run_tests == 'true'
     name: 🧪 Chromium shard ${{ matrix.shard }}/4${{ contains(github.event.pull_request.labels.*.name, 'ci-stress') && format(' (run {0}/10)', matrix.repetition) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -97,7 +98,6 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
       PW_CI_REPORTER: dot
       PW_CI_WORKERS: 1
-      PW_INCLUDE_SLOW: 1
     steps:
       - uses: actions/checkout@v7
 
@@ -125,5 +125,29 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: yarn playwright install --with-deps --only-shell chromium
 
+      # MVNV was removed from Pages for size. Load only its study and test
+      # from the last revision before removal, keeping the PR's app and helpers.
+      - name: Check out the archived MVNV example
+        uses: actions/checkout@v7
+        with:
+          ref: d2172a389b6324374f0db59b54a9b9fd6eb81c94
+          path: .mvnv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /public/example-mvnv/
+            /public/global.json
+            /tests/example-mvnv.spec.ts
+
+      - name: Register MVNV for this job only
+        run: |
+          mv .mvnv/public/example-mvnv public/
+          mv .mvnv/tests/example-mvnv.spec.ts tests/
+          jq --slurpfile original .mvnv/public/global.json '
+            .configsList += ["example-mvnv"] |
+            .configs["example-mvnv"] = $original[0].configs["example-mvnv"]
+          ' public/global.json > .mvnv/global.json
+          mv .mvnv/global.json public/global.json
+
       - name: Run full MVNV journey
-        run: yarn test --project=chromium --grep '@slow-mvnv'
+        run: yarn test tests/example-mvnv.spec.ts --project=chromium --grep '@slow-mvnv'

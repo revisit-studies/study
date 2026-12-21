@@ -43,5 +43,5 @@ Every entry becomes its own node in the trial's provenance graph. Each node keep
  * [The CodeMirror Extension](https://github.com/revisit-studies/study/blob/main/src/public/demo-codemirror/assets/trrackCodeMirror.ts)
 
 ## Relevant documentation:
- * [Designing a React Stimulus](https://revisit.dev/docs/designing-studies/react-stimulus/)
+ * [React](https://revisit.dev/docs/designing-studies/react-stimulus/)
  * [Provenance Tracking](https://revisit.dev/docs/designing-studies/provenance-tracking/)

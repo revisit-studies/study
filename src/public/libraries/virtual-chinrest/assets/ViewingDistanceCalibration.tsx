@@ -1,5 +1,5 @@
 import {
-  useState, useRef, useEffect, useCallback, useMemo,
+  useState, useRef, useEffect, useCallback, useContext, useMemo,
 } from 'react';
 import { useStudyState } from '../../../../store/hooks/useStudyState';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../../../store/types';
 import { useStoreSelector } from '../../../../store/store';
 import { useIsAnalysis } from '../../../../store/hooks/useIsAnalysis';
+import { RecordingContext } from '../../../../store/hooks/useRecording';
 import { useStoredAnswer } from '../../../../store/hooks/useStoredAnswer';
 import { parseTrialOrder } from '../../../../utils/parseTrialOrder';
 
@@ -129,6 +130,7 @@ export default function ViewingDistanceCalibration({
   const animationFrameRef = useRef<number | null>(null);
   const { blindspotAngle } = parameters;
   const isAnalysis = useIsAnalysis();
+  const isMicrophoneBlocked = useContext(RecordingContext)?.isMicrophoneBlocked;
 
   const ans = useStoreSelector((state) => state.answers);
   const cardSizeAnswer = findPreviousCardSizeAnswer(ans, currentAnswer?.trialOrder);
@@ -206,15 +208,15 @@ export default function ViewingDistanceCalibration({
     animationFrameRef.current = requestAnimationFrame(animateBall);
   }, [ballPositions, pixelsPerMM]);
 
-  const stopTracking = () => {
+  const stopTracking = useCallback(() => {
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
     }
     setIsTracking(false);
-  };
+  }, []);
 
   useEffect(() => {
-    if (!isAnalysis && viewingDistance !== null && ballPositions.length === 5) {
+    if (!isMicrophoneBlocked && !isAnalysis && viewingDistance !== null && ballPositions.length === 5) {
       setAnswer({
         status: true,
         answers: {
@@ -225,14 +227,19 @@ export default function ViewingDistanceCalibration({
         },
       });
     }
-  }, [isAnalysis, viewingDistance, ballPositions, setAnswer]);
+  }, [isAnalysis, isMicrophoneBlocked, viewingDistance, ballPositions, setAnswer]);
 
   useEffect(() => {
-    const handleKeyPress = (event: KeyboardEvent) => {
-      if (isAnalysis) {
-        return;
+    if (isAnalysis) return undefined;
+    if (isMicrophoneBlocked) {
+      if (isTracking) {
+        stopTracking();
+        resetBall();
       }
+      return undefined;
+    }
 
+    const handleKeyPress = (event: KeyboardEvent) => {
       if (event.code === 'Space') {
         event.preventDefault();
 
@@ -268,8 +275,10 @@ export default function ViewingDistanceCalibration({
     ballPositions,
     calculateViewingDistance,
     isAnalysis,
+    isMicrophoneBlocked,
     isTracking,
     startBlindspotTracking,
+    stopTracking,
     trrack,
   ]);
 

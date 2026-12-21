@@ -43,9 +43,10 @@ export class LocalStorageEngine extends StorageEngine {
     return storedObject;
   }
 
-  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>) {
+  protected async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>, studyId?: string) {
+    const studyIdToUse = studyId ?? this.studyId;
     await this.verifyStudyDatabase();
-    const storageKey = `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`;
+    const storageKey = `${this.collectionPrefix}${studyIdToUse}/${prefix}_${type}`;
     await this.studyDatabase.setItem(storageKey, objectToUpload);
   }
 
@@ -224,8 +225,8 @@ export class LocalStorageEngine extends StorageEngine {
     return sequenceAssignments[participantId] || null;
   }
 
-  protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>) {
-    const scopedLockKey = `${this.collectionPrefix}${this.studyId}:${lockKey}`;
+  protected async _runWithLock<T>(lockKey: string, operation: () => Promise<T>, studyId = this.studyId) {
+    const scopedLockKey = `${this.collectionPrefix}${studyId}:${lockKey}`;
     const previousLock = LocalStorageEngine.lockChains.get(scopedLockKey) ?? Promise.resolve();
     let releaseLock: (() => void) | undefined;
     const currentLock = new Promise<void>((resolve) => {
@@ -434,7 +435,7 @@ export class LocalStorageEngine extends StorageEngine {
       const defaults = { ...LocalStorageEngine.defaultModes };
       await this.studyDatabase.setItem(`${this.collectionPrefix}${studyId}/modes`, defaults);
       return defaults;
-    });
+    }, studyId);
   }
 
   private static readonly defaultModes: Record<REVISIT_MODE, boolean> = {
@@ -448,8 +449,7 @@ export class LocalStorageEngine extends StorageEngine {
     return modes ? cleanupModes(modes as Record<string, boolean>) as RuntimeStudySettings : null;
   }
 
-  // Runs while `_updateModesFields` holds the settings lock, which `getModes`
-  // would wait on when it creates the defaults.
+  // Reads settings without reacquiring the settings lock.
   protected async _readModesForUpdate(studyId: string): Promise<RuntimeStudySettings> {
     return await this.readStoredModes(studyId) ?? { ...LocalStorageEngine.defaultModes };
   }
@@ -460,7 +460,7 @@ export class LocalStorageEngine extends StorageEngine {
       if (!await this.studyDatabase.getItem(key)) {
         await this.studyDatabase.setItem(key, modes);
       }
-    });
+    }, studyId);
   }
 
   async hasStoredModes(studyId: string) {
@@ -532,6 +532,7 @@ export class LocalStorageEngine extends StorageEngine {
     if (!studyId) {
       throw new Error('Study ID is required for reset');
     }
+    await this.configRepair;
     // Clear the entire study database
     const keys = await this.studyDatabase.keys();
     const studyKeys = keys.filter((key) => key.startsWith(`${this.collectionPrefix}${studyId}/`));

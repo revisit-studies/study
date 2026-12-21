@@ -138,7 +138,7 @@ describe('ScreenRecordingReplay', () => {
   test('covers url=null path when participantId is provided', async () => {
     // isAnalysis=true, storageEngine returns null URL → dispatches setAnalysisHasScreenRecording(false)
     mockIsAnalysis = true;
-    mockStorageEngine = { getScreenRecording: vi.fn().mockResolvedValue(null) };
+    mockStorageEngine = { getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: null, pending: false }) };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     await act(async () => { render(<ScreenRecordingReplay />); });
     expect(mockDispatch).toHaveBeenCalled();
@@ -147,38 +147,96 @@ describe('ScreenRecordingReplay', () => {
   test('sets hasScreenRecording true when URL is returned', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue(null),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     await act(async () => { render(<ScreenRecordingReplay />); });
     expect(mockDispatch).toHaveBeenCalledWith(mockSetAnalysisHasScreenRecording(true));
   });
 
+  test('reports a known pending screen recording without enabling playback', async () => {
+    mockIsAnalysis = true;
+    mockSearchParams = new URLSearchParams({ participantId: 'p1' });
+    mockStorageEngine = {
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: null, pending: true }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
+    };
+    const reportPending = vi.fn();
+
+    await act(async () => render(<ScreenRecordingReplay onScreenRecordingPending={reportPending} />));
+
+    expect(reportPending).toHaveBeenCalledWith(true);
+    expect(mockSetAnalysisCanPlayScreenRecording).toHaveBeenLastCalledWith(false);
+  });
+
+  test('ignores a pending lookup that finishes after switching participants', async () => {
+    mockIsAnalysis = true;
+    mockSearchParams = new URLSearchParams({ participantId: 'p1' });
+    let resolvePrevious!: (recording: { url: null; pending: boolean }) => void;
+    mockStorageEngine = {
+      getScreenRecordingLookup: vi.fn()
+        .mockImplementationOnce(() => new Promise((resolve) => { resolvePrevious = resolve; }))
+        .mockResolvedValue({ url: 'http://example.com/current.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
+    };
+    const reportPending = vi.fn();
+    const view = render(<ScreenRecordingReplay onScreenRecordingPending={reportPending} />);
+
+    mockSearchParams = new URLSearchParams({ participantId: 'p2' });
+    view.rerender(<ScreenRecordingReplay onScreenRecordingPending={reportPending} />);
+    await waitFor(() => expect(view.container.querySelector('video')?.src).toBe('http://example.com/current.mp4'));
+
+    await act(async () => { resolvePrevious({ url: null, pending: true }); });
+    expect(reportPending).not.toHaveBeenCalledWith(true);
+    expect(view.container.querySelector('video')?.src).toBe('http://example.com/current.mp4');
+  });
+
   test('does not clear the replay mount gate while recordings are loading', async () => {
     mockIsAnalysis = true;
-    let resolveScreen!: (url: string | null) => void;
+    let resolveScreen!: (recording: { url: null; pending: boolean }) => void;
     mockStorageEngine = {
-      getScreenRecording: vi.fn(() => new Promise<string | null>((resolve) => { resolveScreen = resolve; })),
-      getWebcamRecording: vi.fn().mockResolvedValue(null),
+      getScreenRecordingLookup: vi.fn(() => new Promise<{ url: null; pending: boolean }>((resolve) => { resolveScreen = resolve; })),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
 
     await act(async () => { render(<ScreenRecordingReplay />); });
     expect(mockSetAnalysisCanPlayScreenRecording).not.toHaveBeenCalled();
 
-    await act(async () => { resolveScreen(null); });
+    await act(async () => { resolveScreen({ url: null, pending: false }); });
   });
 
-  // Error-path tests (missing participantId, getScreenRecording rejection) omitted
-  // because the component re-throws in the catch block, producing unhandled promise
-  // rejections that vitest flags as test instability.
+  test('does not load recordings without a participant ID', async () => {
+    mockIsAnalysis = true;
+    mockStorageEngine = {
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
+    };
+    await act(async () => { render(<ScreenRecordingReplay />); });
+    expect(mockStorageEngine.getScreenRecordingLookup).not.toHaveBeenCalled();
+    expect(mockSetAnalysisCanPlayScreenRecording).toHaveBeenCalledWith(false);
+  });
+
+  test('treats a failed screen recording URL lookup as no recording', async () => {
+    mockIsAnalysis = true;
+    mockStorageEngine = {
+      getScreenRecordingLookup: vi.fn().mockRejectedValue(new Error('network error')),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
+    };
+    mockSearchParams = new URLSearchParams({ participantId: 'p1' });
+    const reportPending = vi.fn();
+    await act(async () => { render(<ScreenRecordingReplay onScreenRecordingPending={reportPending} />); });
+    expect(reportPending).toHaveBeenLastCalledWith(false);
+    expect(mockSetAnalysisHasScreenRecording).toHaveBeenLastCalledWith(false);
+    expect(mockSetAnalysisCanPlayScreenRecording).toHaveBeenCalledWith(false);
+  });
 
   test('sets video src and calls updateReplayRef when videoRef.current exists', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue(null),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue(null),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const { container } = await act(async () => render(<ScreenRecordingReplay />));
@@ -190,8 +248,8 @@ describe('ScreenRecordingReplay', () => {
   test('loads a webcam recording when no screen recording exists', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue(null),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: null, pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const { container } = await act(async () => render(<ScreenRecordingReplay />));
@@ -203,8 +261,8 @@ describe('ScreenRecordingReplay', () => {
   test('renders a movable webcam-only overlay', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue(null),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: null, pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const view = await act(async () => render(<ScreenRecordingReplay webcamOnly />));
@@ -219,8 +277,8 @@ describe('ScreenRecordingReplay', () => {
     mockIsAnalysis = true;
     mockReplayLayout = 'picture-in-picture';
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const view = await act(async () => render(<ScreenRecordingReplay />));
@@ -233,8 +291,8 @@ describe('ScreenRecordingReplay', () => {
   test('keeps the webcam source when switching replay layouts', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const view = await act(async () => render(<ScreenRecordingReplay />));
@@ -257,8 +315,8 @@ describe('ScreenRecordingReplay', () => {
     mockIsAnalysis = true;
     mockReplayLayout = 'webcam-top';
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const view = await act(async () => render(<ScreenRecordingReplay />));
@@ -273,8 +331,8 @@ describe('ScreenRecordingReplay', () => {
   test('offers replay layout controls when both recordings exist', async () => {
     mockIsAnalysis = true;
     mockStorageEngine = {
-      getScreenRecording: vi.fn().mockResolvedValue('http://example.com/video.mp4'),
-      getWebcamRecording: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
+      getScreenRecordingLookup: vi.fn().mockResolvedValue({ url: 'http://example.com/video.mp4', pending: false }),
+      getWebcamRecordingUrl: vi.fn().mockResolvedValue('http://example.com/webcam.webm'),
     };
     mockSearchParams = new URLSearchParams({ participantId: 'p1' });
     const view = await act(async () => render(<ScreenRecordingReplay />));
@@ -312,8 +370,8 @@ test('historical replay loads the recordings referenced by that accepted submiss
   mockIsAnalysis = true;
   mockAssetIdentifier = 'component1__global_7';
   mockSearchParams = new URLSearchParams('participantId=p1');
-  mockStorageEngine = { getScreenRecording: vi.fn(async () => null), getWebcamRecording: vi.fn(async () => null) };
+  mockStorageEngine = { getScreenRecordingLookup: vi.fn(async () => ({ url: null, pending: false })), getWebcamRecordingUrl: vi.fn(async () => null) };
   render(<ScreenRecordingReplay />);
-  await waitFor(() => expect(mockStorageEngine!.getScreenRecording).toHaveBeenCalledWith('component1__global_7', 'p1'));
-  expect(mockStorageEngine.getWebcamRecording).toHaveBeenCalledWith('component1__global_7', 'p1');
+  await waitFor(() => expect(mockStorageEngine!.getScreenRecordingLookup).toHaveBeenCalledWith('component1__global_7', 'p1'));
+  expect(mockStorageEngine.getWebcamRecordingUrl).toHaveBeenCalledWith('component1__global_7', 'p1');
 });

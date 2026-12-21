@@ -1,9 +1,14 @@
-@keyframes blink {
-  0% {  }
-  50% { background: var(--mantine-color-red-6); color: var(--mantine-color-white); }
-  100% {  }
+/* Keep Help and Study actions in view when the status badges need more room. */
+.recordingStatuses {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
-.micBlink {
-  animation: blink 2s linear infinite;
+.recordingStatuses > * {
+  flex-shrink: 0;
+}
+
+.recordingStatuses:empty {
+  display: none;
 }

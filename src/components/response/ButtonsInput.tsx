@@ -4,7 +4,9 @@ import {
 import {
   IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp,
 } from '@tabler/icons-react';
-import React, { useMemo, useRef } from 'react';
+import React, {
+  useEffect, useMemo, useRef, useState,
+} from 'react';
 import ClearSelectionButton from './ClearSelectionButton';
 import { ButtonsResponse, ParsedStringOption } from '../../parser/types';
 import classes from './css/ButtonsInput.module.css';
@@ -13,6 +15,8 @@ import { InputLabel } from './InputLabel';
 import { OptionLabel } from './OptionLabel';
 import { parseStringOptions } from '../../utils/stringOptions';
 import { KeyMapper } from './KeyMapper';
+import { getButtonRowSizes } from './buttonLayout';
+import { onLateStyles } from './lateStyles';
 
 const renderSymbol = (symbol: string) => (
   <span
@@ -88,6 +92,8 @@ export function ButtonsInput({
   response,
   disabled,
   answer,
+  previousAnswer,
+  responseLocked = false,
   error,
   index,
   enumerateQuestions,
@@ -95,11 +101,14 @@ export function ButtonsInput({
   response: ButtonsResponse;
   disabled: boolean;
   answer: { value?: string; onChange?: (value: string, source?: 'keyboard' | 'click') => void };
+  previousAnswer?: Record<string, unknown>;
+  responseLocked?: boolean;
   error?: string | null;
   index: number;
   enumerateQuestions: boolean;
 }) {
   const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const buttonsRef = useRef<HTMLDivElement>(null);
   const {
     prompt,
     required,
@@ -108,6 +117,11 @@ export function ButtonsInput({
     infoText,
     hideKeyVisual = false,
   } = response;
+  const selectedValue = answer?.value
+    || (response.allowResponseChange === false && responseLocked
+      ? previousAnswer?.[response.id] as string | undefined
+      : '');
+  const isResponseLocked = response.allowResponseChange === false && responseLocked;
 
   const storedAnswer = useStoredAnswer();
   const optionOrders: Record<string, ParsedStringOption[]> = useMemo(() => storedAnswer?.optionOrders ?? {}, [storedAnswer]);
@@ -116,6 +130,100 @@ export function ButtonsInput({
     () => parseStringOptions(optionOrders[response.id] || options),
     [optionOrders, options, response.id],
   );
+  const [buttonRows, setButtonRows] = useState<number[]>([1]);
+  const buttonColumns = Math.max(...buttonRows);
+  const [minimumButtonWidth, setMinimumButtonWidth] = useState(48);
+  const [buttonGap, setButtonGap] = useState('var(--mantine-spacing-xl)');
+
+  useEffect(() => {
+    const container = buttonsRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return undefined;
+
+    const updateRows = () => {
+      const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-button-option]'));
+      if (buttons.length < 2) {
+        setButtonRows([Math.max(1, buttons.length)]);
+        return;
+      }
+      const grid = container.querySelector<HTMLElement>('[data-button-grid]');
+      if (!grid) return;
+      const containerStyle = getComputedStyle(container);
+      const availableWidth = container.clientWidth
+        - Number.parseFloat(containerStyle.paddingLeft)
+        - Number.parseFloat(containerStyle.paddingRight);
+      const previousColumnGap = grid.style.columnGap;
+      const previousRowGap = grid.style.rowGap;
+      const previousColumns = grid.style.gridTemplateColumns;
+      const previousWidth = grid.style.width;
+      const previousStyles = buttons.map((button) => ({
+        width: button.style.width,
+        minWidth: button.style.minWidth,
+        gridColumn: button.style.gridColumn,
+        gridRow: button.style.gridRow,
+      }));
+      grid.style.columnGap = 'var(--mantine-spacing-xl)';
+      const regularGap = Number.parseFloat(getComputedStyle(grid).columnGap) || 0;
+      grid.style.columnGap = 'var(--mantine-spacing-xs)';
+      const compactGap = Number.parseFloat(getComputedStyle(grid).columnGap) || 0;
+      grid.style.gridTemplateColumns = `repeat(${buttons.length}, max-content)`;
+      grid.style.width = 'max-content';
+      buttons.forEach((button) => {
+        button.style.width = 'max-content';
+        button.style.minWidth = '0';
+        button.style.gridColumn = '';
+        button.style.gridRow = '';
+      });
+      const optionWidths = buttons.map((button) => button.getBoundingClientRect().width);
+      buttons.forEach((button, buttonIndex) => {
+        button.style.width = previousStyles[buttonIndex].width;
+        button.style.minWidth = previousStyles[buttonIndex].minWidth;
+        button.style.gridColumn = previousStyles[buttonIndex].gridColumn;
+        button.style.gridRow = previousStyles[buttonIndex].gridRow;
+      });
+      grid.style.gridTemplateColumns = previousColumns;
+      grid.style.width = previousWidth;
+      grid.style.columnGap = previousColumnGap;
+      grid.style.rowGap = previousRowGap;
+      const keyMinimumWidths = buttons.map((button) => {
+        const keyIndicator = button.querySelector<HTMLElement>('[data-key-indicator]');
+        if (!keyIndicator) return 50;
+        const icon = keyIndicator.querySelector('svg');
+        return 50 + 21 + (icon?.getBoundingClientRect().width ?? 0);
+      });
+      const nextMinimumWidth = Math.max(...keyMinimumWidths);
+      const rowsWithRegularGap = getButtonRowSizes(optionWidths, availableWidth, regularGap, nextMinimumWidth);
+      const rowsWithCompactGap = getButtonRowSizes(optionWidths, availableWidth, compactGap, nextMinimumWidth);
+      const fitsWithRegularGap = rowsWithRegularGap.length === 1;
+      const nextButtonRows = fitsWithRegularGap ? rowsWithRegularGap : rowsWithCompactGap;
+      const nextButtonGap = fitsWithRegularGap ? 'var(--mantine-spacing-xl)' : 'var(--mantine-spacing-xs)';
+      setMinimumButtonWidth(nextMinimumWidth);
+      setButtonRows(nextButtonRows);
+      setButtonGap(nextButtonGap);
+    };
+
+    const observer = new ResizeObserver(updateRows);
+    observer.observe(container);
+    updateRows();
+    // Fonts and stylesheets can widen labels without resizing the container.
+    const removeLateStyleListeners = onLateStyles(updateRows);
+    return () => {
+      observer.disconnect();
+      removeLateStyleListeners();
+    };
+  }, [orderedOptions]);
+
+  const buttonPositions: { row: number; column: number; offsetHalfColumn: boolean }[] = [];
+  buttonRows.forEach((rowSize, row) => {
+    const columnDifference = buttonColumns - rowSize;
+    const rowOffset = Math.floor(columnDifference / 2);
+    for (let column = 0; column < rowSize; column += 1) {
+      buttonPositions.push({
+        row: row + 1,
+        column: rowOffset + column + 1,
+        offsetHalfColumn: columnDifference % 2 === 1,
+      });
+    }
+  });
 
   const handleValueChange = (value: string, source: 'keyboard' | 'click' = 'click') => {
     answer?.onChange?.(value, source);
@@ -142,13 +250,13 @@ export function ButtonsInput({
           enumerateQuestions={enumerateQuestions}
           infoText={infoText}
           clearSelectionButton={(
-            <ClearSelectionButton onClick={() => handleValueChange('')} disabled={disabled} visible={!!answer?.value} />
+            <ClearSelectionButton onClick={() => handleValueChange('')} disabled={disabled || isResponseLocked} visible={!!selectedValue} />
           )}
         />
       )}
       description={secondaryText}
       key={response.id}
-      value={answer?.value}
+      value={selectedValue}
       onChange={(value) => handleValueChange(value, 'click')}
       error={error}
       errorProps={{ c: required ? 'red' : 'orange', fz: 'sm', mt: 'xs' }}
@@ -158,82 +266,122 @@ export function ButtonsInput({
         options={orderedOptions}
         onSelect={(val, source) => handleValueChange(val, source ?? 'keyboard')}
         onArrowNavigation={startArrowNavigation}
-        disabled={disabled}
+        disabled={disabled || isResponseLocked}
       />
-      <Flex justify="space-between" align="center" gap="xl" mt="xs" p="4px">
-        {orderedOptions.map((radio, idx) => {
-          const hasKeyVisual = !hideKeyVisual && Boolean(radio.key);
-
-          return (
-            <Radio.Card
-              key={`radio-${idx}`}
-              value={radio.value}
-              disabled={disabled}
-              ref={(node) => {
-                if (node) {
-                  optionRefs.current[radio.value] = node;
-                } else {
-                  delete optionRefs.current[radio.value];
-                }
-              }}
-              className={classes.root}
-              style={{
-                overflow: 'hidden',
-                padding: 0,
-              }}
-            >
-              <div
+      <div
+        ref={buttonsRef}
+        data-button-scroll-region
+        style={{
+          width: '100%',
+          minWidth: 0,
+          padding: '4px',
+          boxSizing: 'border-box',
+          marginTop: 'var(--mantine-spacing-xs)',
+          overflowX: 'auto',
+        }}
+      >
+        <div
+          data-button-grid
+          style={{
+            display: 'grid',
+            width: '100%',
+            gridTemplateColumns: `repeat(${buttonColumns}, minmax(${minimumButtonWidth}px, 1fr))`,
+            columnGap: buttonGap,
+            rowGap: '18px',
+          }}
+        >
+          {orderedOptions.map((radio, idx) => {
+            const hasKeyVisual = !hideKeyVisual && Boolean(radio.key);
+            const position = buttonPositions[idx];
+            return (
+              <Radio.Card
+                key={`radio-${idx}`}
+                value={radio.value}
+                disabled={disabled || isResponseLocked}
+                ref={(node) => {
+                  if (node) {
+                    optionRefs.current[radio.value] = node;
+                  } else {
+                    delete optionRefs.current[radio.value];
+                  }
+                }}
+                className={classes.root}
+                data-button-option
                 style={{
-                  display: 'flex',
-                  alignItems: 'stretch',
-                  minHeight: 'var(--response-button-min-height)',
+                  width: '100%',
+                  overflow: 'hidden',
+                  padding: 0,
+                  minWidth: `${minimumButtonWidth}px`,
+                  gridColumn: position?.column,
+                  gridRow: position?.row,
+                  transform: position?.offsetHalfColumn
+                    ? `translateX(calc((100% + ${buttonGap}) / 2))`
+                    : undefined,
                 }}
               >
-                <Flex
-                  align="center"
-                  justify="center"
-                  gap="xs"
-                  style={{ flex: 1, padding: '6px 12px' }}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'row',
+                    alignItems: 'stretch',
+                    minHeight: 'var(--response-button-min-height)',
+                  }}
                 >
-                  <OptionLabel label={radio.label} infoText={radio.infoText} button fw={700} />
-                </Flex>
-
-                {hasKeyVisual && (
                   <Flex
                     align="center"
                     justify="center"
+                    gap="xs"
                     style={{
-                      flexShrink: 0,
-                      alignSelf: 'stretch',
+                      flex: 1,
+                      minWidth: 24,
+                      padding: '6px 12px',
                     }}
                   >
-                    <Kbd
-                      size="xs"
-                      aria-hidden="true"
+                    <OptionLabel label={radio.label} infoText={radio.infoText} button fw={700} />
+                  </Flex>
+
+                  {hasKeyVisual && (
+                    <Flex
+                      align="center"
+                      justify="center"
+                      data-key-indicator
                       style={{
-                        color: 'inherit',
-                        boxShadow: 'none',
-                        border: 'none',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        padding: '0 10px',
+                        flexShrink: 1,
+                        minWidth: 0,
+                        maxWidth: 'calc(100% - 48px)',
                         alignSelf: 'stretch',
-                        display: 'flex',
-                        alignItems: 'center',
-                        borderRadius: 0,
-                        borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
-                        backgroundColor: 'rgba(0, 0, 0, 0.08)',
                       }}
                     >
-                      {formatKeyForDisplay(radio.key as never)}
-                    </Kbd>
-                  </Flex>
-                )}
-              </div>
-            </Radio.Card>
-          );
-        })}
-      </Flex>
+                      <Kbd
+                        size="xs"
+                        aria-hidden="true"
+                        style={{
+                          color: 'inherit',
+                          boxShadow: 'none',
+                          border: 'none',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          padding: '0 10px',
+                          alignSelf: 'stretch',
+                          display: 'flex',
+                          alignItems: 'center',
+                          borderRadius: 0,
+                          borderLeft: '1px solid rgba(255, 255, 255, 0.25)',
+                          backgroundColor: 'rgba(0, 0, 0, 0.08)',
+                        }}
+                      >
+                        <span style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+                          {formatKeyForDisplay(radio.key as never)}
+                        </span>
+                      </Kbd>
+                    </Flex>
+                  )}
+                </div>
+              </Radio.Card>
+            );
+          })}
+        </div>
+      </div>
     </Radio.Group>
   );
 }

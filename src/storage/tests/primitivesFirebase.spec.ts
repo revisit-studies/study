@@ -12,6 +12,7 @@ import {
 import { getDoc, setDoc } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider } from '@firebase/app-check';
 
+import { updateMetadata } from 'firebase/storage';
 import { type ParticipantMetadata, type StudyConfig } from '../../parser/types';
 import testConfigSimple from './testConfigSimple.json';
 import { generateSequenceArray } from '../../utils/handleRandomSequences';
@@ -63,8 +64,16 @@ vi.mock('firebase/storage', () => {
   return {
     getStorage: vi.fn(() => ({})),
     ref: vi.fn((_storage: object, path: string) => makeRef(path)),
-    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | object) => {
-      const text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
+    uploadBytes: vi.fn(async (refObj: { path: string }, blob: Blob | Uint8Array | object, metadata?: { contentEncoding?: string }) => {
+      let text: string;
+      if (blob instanceof Uint8Array) {
+        // Store what a browser would read back: it decompresses gzip objects itself.
+        text = metadata?.contentEncoding === 'gzip'
+          ? await new Response(new Response(blob.slice()).body!.pipeThrough(new DecompressionStream('gzip'))).text()
+          : new TextDecoder().decode(blob);
+      } else {
+        text = blob instanceof Blob ? await blob.text() : JSON.stringify(blob);
+      }
       storageObjects[refObj.path] = text;
       return { ref: refObj };
     }),
@@ -335,6 +344,7 @@ vi.mock('firebase/firestore', () => {
     doc: vi.fn(mockDoc),
     setDoc: vi.fn(mockSetDoc),
     getDoc: vi.fn(mockGetDoc),
+    getDocFromServer: vi.fn(mockGetDoc),
     getDocs: vi.fn(mockGetDocs),
     getDocsFromServer: vi.fn(mockGetDocs),
     FieldPath: class { constructor(public key: string) {} },
@@ -490,6 +500,13 @@ describe.each([
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  test('_cacheStorageObject skips screen recordings that may still be converted', async () => {
+    vi.mocked(updateMetadata).mockClear();
+    // @ts-expect-error using protected method for testing
+    await storageEngine._cacheStorageObject('screenRecording/p1', 'task1');
+    expect(updateMetadata).not.toHaveBeenCalled();
   });
 
   test('_getCurrentConfigHash and _setCurrentConfigHash work correctly', async () => {

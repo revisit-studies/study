@@ -4,7 +4,7 @@ import type { ConfigureTrrackOptions, Trrack } from '@trrack/core';
 import type { GetInputPropsReturnType } from '@mantine/form/lib/types';
 import type { GlobalStoreGraph, GlobalStoreProvenanceState } from './globalStoreProvenance';
 import type {
-  GlobalStoreValues, Answer, ComponentBlock, ConfigResponseBlockLocation, CustomResponse, InterruptionBlock, JsonValue, ParsedStringOption, ParticipantData, ResponseBlockLocation, SkipConditions, StudyConfig, ValueOf,
+  GlobalStoreValues, Answer, ComponentBlock, ConfigResponseBlockLocation, CustomResponse, Factor, InterruptionBlock, JsonValue, ParsedStringOption, ParticipantData, ResponseBlockLocation, SkipConditions, StudyConfig, ValueOf,
 } from '../parser/types';
 import { type REVISIT_MODE } from '../storage/engines/types';
 import type { StimulusIssueReason } from '../components/response/stimulusErrors';
@@ -23,6 +23,38 @@ export interface ParticipantMetadata {
   ip: string | null;
   /** The effective color mode chosen when participation starts, retained for resume and replay. Absent in older data. */
   colorMode?: 'light' | 'dark';
+  /** How long the load that created the participant took. Later loads are not recorded. Absent in older data. */
+  loadTiming?: ParticipantLoadTiming;
+}
+
+/**
+ * The phases of one study load. Each `...Ms` value is milliseconds since the
+ * page began loading (performance.now()), so the gaps between them are the
+ * time each phase took.
+ */
+export interface ParticipantLoadTiming {
+  /** When the load finished, as epoch milliseconds. */
+  recordedAt: number;
+  /** Retries after a failed startup; 0 for the first attempt. */
+  attempt: number;
+  /** The HTML was parsed and the app's scripts had run. */
+  documentLoadedMs?: number;
+  /** The study config was fetched and parsed. */
+  configLoadedMs?: number;
+  /** The storage engine was connected and signed in. */
+  storageReadyMs: number;
+  /** The study's database was initialized. */
+  studyDatabaseReadyMs: number;
+  /** The config was saved, or found already saved. */
+  configSavedMs: number;
+  /** The sequence array was loaded or created. Absent when the load finished first: a returning participant does not wait for it. */
+  sequenceArrayLoadedMs?: number;
+  /** The participant was created or resumed. */
+  participantJoinedMs: number;
+  /** The first trial could be shown. */
+  readyMs: number;
+  /** The browser's estimate of the connection (navigator.connection.effectiveType), when it reports one. */
+  connection?: string;
 }
 
 export type ProvenanceTraversalEvent = {
@@ -40,6 +72,9 @@ export type ProvenanceLocation = ResponseBlockLocation | 'globalStore';
 
 // timestamp, event type, event data
 type FocusEvent = [number, 'focus', string];
+export type WindowFocusState = 'focused' | 'blurred';
+type WindowFocusEvent = [number, 'windowfocus', WindowFocusState | 'visit-end' | 'sampling', 'estimated'?];
+type TabCaptureEvent = [number, 'tabcapture', 'browser'];
 type InputEvent = [number, 'input', string];
 type KeydownEvent = [number, 'keydown', string];
 type KeyupEvent = [number, 'keyup', string];
@@ -49,13 +84,17 @@ type MouseMoveEvent = [number, 'mousemove', number[]];
 type ResizeEvent = [number, 'resize', number[]];
 type ScrollEvent = [number, 'scroll', number[]];
 type VisibilityEvent = [number, 'visibility', string];
+type VisibilityBoundaryEvent = [number, 'visibilityboundary', DocumentVisibilityState | 'visit-end'];
 // Gamepad input is polled rather than delivered as DOM events, so these timestamps
 // mark when the poll observed the change, within one animation frame of the press.
 type GamepadConnectionEvent = [number, 'gamepadconnection', string];
 type GamepadButtonDownEvent = [number, 'gamepadbuttondown', string];
 type GamepadButtonUpEvent = [number, 'gamepadbuttonup', string];
 type GamepadAxisEvent = [number, 'gamepadaxis', number[]];
-export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent;
+/** A change to the participant's recording state. `paused` and `resumed` apply to all recordings, `muted` and `unmuted` to the microphone. Each trial also starts with an event for any state that is already paused or muted. */
+export type RecordingState = 'paused' | 'resumed' | 'muted' | 'unmuted';
+export type RecordingStateEvent = [number, 'recording', RecordingState];
+export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | WindowFocusEvent | TabCaptureEvent | InputEvent | ResizeEvent | VisibilityEvent | VisibilityBoundaryEvent | GamepadConnectionEvent | GamepadButtonDownEvent | GamepadButtonUpEvent | GamepadAxisEvent | RecordingStateEvent;
 
 export type ValidationStatus = {
   valid: boolean;
@@ -78,6 +117,8 @@ export type TrialValidation = Record<
     provenanceGraph: StoredProvenance;
   }
 >;
+
+export type EntireScreenVerification = 'browser-verified' | 'participant-confirmed';
 
 /**
  * The StoredAnswer object is a data structure describing the participant's interaction with an individual component. It is the data structure used as values of the `answers` object of {@link ParticipantData}. The general structure for this is below:
@@ -105,6 +146,8 @@ export interface StoredAnswer {
   globalStoreEntry?: GlobalStoreValues;
   /** Recording/transcription key for this accepted entry. Legacy records use identifier. */
   assetIdentifier?: string;
+  /** How the entire-monitor share for this trial's recording was verified. */
+  entireScreenVerification?: EntireScreenVerification;
   /** Object whose keys are the "id"s in the Response list of the component in the StudyConfig and whose value is the inputted value from the participant. */
   answer: Record<string, JsonValue>;
   identifier: string;
@@ -118,7 +161,7 @@ export interface StoredAnswer {
   /** Time that the user ended interaction with the component in epoch milliseconds. */
   endTime: number;
   /**
-   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll, visibility, gamepadconnection, gamepadbuttondown, gamepadbuttonup or gamepadaxis), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. Below is an example of the windowEvents list.
+   * A list containing the time (in epoch milliseconds), the event type, and its data. The `windowfocus` events describe document focus during tab capture, with a `visit-end` marker closing each tracked visit. A `sampling` marker and optional `estimated` value identify focus measurements taken by polling. A `tabcapture` event marks potential gaps in visibility tracking.
    *
    * ```json
    * "windowEvents": [
@@ -226,6 +269,8 @@ export interface StimulusParams<T, S = never> {
   globalVariables: Readonly<GlobalStoreValues>;
   registerGlobalStoreUpdater: RegisterGlobalStoreUpdater;
   parameters: T;
+  /** Full factor definitions by name. The study runner always supplies this prop. */
+  factorDefinitions?: Readonly<Record<string, Factor>>;
   provenanceState?: S;
   answers: ParticipantData['answers'];
   /** Creates a managed Trrack instance whose complete traversal history is automatically captured by reVISit. */
@@ -290,6 +335,7 @@ export interface Sequence {
 
 export type FormElementProvenance = {
   form: StoredAnswer['answer'];
+  selectedButtonResponses?: string[];
   showResponseErrors?: boolean;
   interactionSource?: 'keyboard' | 'click';
 };
@@ -312,6 +358,10 @@ export interface StoreState {
   alertModal: AlertModalState;
   trialValidation: TrialValidation;
   responseSubmitAttempted: Record<string, boolean>;
+  buttonAutoAdvancePending: Record<string, { responseId: string; dueAt: number } | undefined>;
+  buttonAutoAdvanceContinuationOwner: Record<string, { responseId: string; location: ResponseBlockLocation; dueAt: number } | undefined>;
+  buttonAutoAdvanceGradeError: Record<string, string | undefined>;
+  buttonSelectionIds: Record<string, string[] | undefined>;
   stimulusSubmitAttempted: Record<string, boolean>;
   checkAnswer: Record<string, CheckAnswerState>;
   reactiveAnswers: Record<string, ValueOf<StoredAnswer['answer']>>;

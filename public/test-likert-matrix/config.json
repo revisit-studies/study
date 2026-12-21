@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-02-23",
-    "description": "A test of Likert and matrix responses.",
+    "description": "A test of Likert and matrix responses. Learn more about [forms and responses](https://revisit.dev/docs/designing-studies/forms/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -20,7 +20,7 @@
     "autoDownloadStudy": false,
     "withSidebar": false,
     "urlParticipantIdParam": "PROLIFIC_PID",
-    "studyEndMsg": "**Thank you for completing the study. You may click this link and return to Prolific**: [yourProlificLink](yourProlificLink)"
+    "studyEndMsg": "**Thank you for completing the study.** [Return to Prolific](https://app.prolific.com/)"
   },
   "sequence": {
     "order": "fixed",

@@ -38,4 +38,4 @@ you have in your budget at the end of 48 days.
  * [The Config](https://github.com/revisit-studies/study/blob/main/public/demo-image/config.json)
 
 ## Relevant documentation:
- * [Designing Image/Video Stimuli](https://revisit.dev/docs/designing-studies/image-video-stimulus/)
+ * [Images and Videos](https://revisit.dev/docs/designing-studies/image-video-stimulus/)

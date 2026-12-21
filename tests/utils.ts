@@ -83,22 +83,29 @@ export async function resetClientStudyState(page: Page) {
   });
 }
 
+/** Turns on the landing page's opt-in Tutorials and Tests sections (hidden by default) before the page loads. */
+export async function showOptionalLandingSections(page: Page) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('revisit-landing-show-tutorials', 'true');
+    window.localStorage.setItem('revisit-landing-show-tests', 'true');
+  });
+}
+
 export async function openStudyFromLanding(
   page: Page,
   sectionLabel: string,
   cardTitle: StudyTitleMatcher | StudyTitleMatcher[],
 ) {
+  await showOptionalLandingSections(page);
   await page.goto('/');
 
   const matchers = Array.isArray(cardTitle) ? cardTitle : [cardTitle];
-  const section = page.getByLabel(sectionLabel);
-  if (!(await section.isVisible().catch(() => false))) {
-    await page.getByRole('tab', { name: sectionLabel, exact: true }).click();
-  }
+  // Each landing-page tab is a labeled section; all of them are on the page at once.
+  const section = page.getByRole('region', { name: sectionLabel, exact: true });
   await expect(section).toBeVisible();
 
   for (const matcher of matchers) {
-    const studyCard = section.locator('div').filter({ hasText: matcher }).first();
+    const studyCard = section.locator('.mantine-Card-root').filter({ hasText: matcher }).first();
     if (await studyCard.isVisible().catch(() => false)) {
       await studyCard.getByText('Go to Study').click();
       return;
@@ -106,6 +113,16 @@ export async function openStudyFromLanding(
   }
 
   throw new Error(`Could not find study card in "${sectionLabel}" for matchers: ${matchers.map(String).join(', ')}`);
+}
+
+/**
+ * Waits for a newly opened study's live first step. The startup preview shows the same
+ * content at the bare study path, and React replaces its `<main>` once startup finishes,
+ * so DOM changes or URL reads made before then are lost or stale. The live trial renders
+ * only after startup finishes, and only on the step route.
+ */
+export async function waitForLiveFirstStep(page: Page) {
+  await expect(page.getByRole('main').locator('[data-trial-identifier]')).toBeAttached();
 }
 
 export async function nextClick(page: Page, timeout = 10000) {
@@ -151,17 +168,20 @@ export async function nextClick(page: Page, timeout = 10000) {
   throw new Error('Timed out clicking Next button');
 }
 
-export async function advanceStudyStep(page: Page, advance = () => nextClick(page)) {
+export async function advanceStudyStep(page: Page, advance = () => nextClick(page), destination?: Locator) {
+  const currentTrial = () => page.getByRole('main').evaluate((main) => main.querySelector('[data-trial-identifier]')?.getAttribute('data-trial-identifier') ?? null);
   const previousPath = new URL(page.url()).pathname;
-  const previousMain = await page.getByRole('main').elementHandle();
+  const previousTrial = destination ? undefined : await currentTrial();
   await advance();
   await page.waitForURL((url) => url.pathname !== previousPath, { waitUntil: 'commit', timeout: 30000 });
   await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
-  if (previousMain) {
-    await expect.poll(() => previousMain.evaluate((node) => node.isConnected), { timeout: 30000 }).toBe(false);
-    await previousMain.dispose();
+  if (!destination) {
+    await expect.poll(async () => {
+      const renderedTrial = await currentTrial();
+      return renderedTrial !== null && renderedTrial !== previousTrial;
+    }, { timeout: 30000 }).toBe(true);
   }
-  await expect(page.getByRole('main')).toBeVisible({ timeout: 30000 });
+  await expect(destination ?? page.getByRole('main')).toBeVisible({ timeout: 30000 });
 }
 
 export async function moveRankingItem(
@@ -346,4 +366,14 @@ export async function seekReplay(
   if (waitForAppliedState) {
     await expect.poll(waitForAppliedState, { timeout: 15000 }).toBe(true);
   }
+}
+
+export async function disableDevelopmentMode(page: Page, id: string) {
+  await page.goto(`/analysis/stats/${id}/manage`);
+  const developmentMode = page.getByRole('switch', { name: 'Development Mode', exact: true });
+  await expect(developmentMode).toBeChecked();
+  await page.locator('label').filter({ has: developmentMode }).click();
+  await expect(developmentMode).not.toBeChecked();
+  await page.reload();
+  await expect(developmentMode).not.toBeChecked();
 }

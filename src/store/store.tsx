@@ -187,6 +187,10 @@ export async function studyStoreCreator(
     alertModal: initialAlertModal ?? { show: false, message: '', title: '' },
     trialValidation: Object.keys(answers).length > 0 ? allValid : emptyValidation,
     responseSubmitAttempted: {},
+    buttonAutoAdvancePending: {},
+    buttonAutoAdvanceContinuationOwner: {},
+    buttonAutoAdvanceGradeError: {},
+    buttonSelectionIds: {},
     stimulusSubmitAttempted: {},
     checkAnswer: {},
     reactiveAnswers: {},
@@ -247,6 +251,10 @@ export async function studyStoreCreator(
           delete state.checkAnswer[id];
           delete state.responseSubmitAttempted[id];
           delete state.stimulusSubmitAttempted[id];
+          delete state.buttonAutoAdvancePending[id];
+          delete state.buttonAutoAdvanceContinuationOwner[id];
+          delete state.buttonAutoAdvanceGradeError[id];
+          delete state.buttonSelectionIds[id];
           const validation = state.trialValidation[id];
           if (validation) {
             ['aboveStimulus', 'belowStimulus', 'sidebar', 'stimulus'].forEach((location) => {
@@ -326,6 +334,10 @@ export async function studyStoreCreator(
           },
         };
       },
+      // Applies the study's modes to the startup preview store once they are known.
+      setModes: (state, action: PayloadAction<Record<REVISIT_MODE, boolean>>) => {
+        state.modes = action.payload;
+      },
       toggleStudyBrowser: (state) => {
         state.showStudyBrowser = !state.showStudyBrowser;
       },
@@ -370,6 +382,33 @@ export async function studyStoreCreator(
           delete state.matrixAnswers[id];
           delete state.rankingAnswers[id];
         });
+      },
+      setButtonAutoAdvancePending: (state, { payload }: PayloadAction<{ identifier: string; responseId: string; dueAt: number }>) => {
+        state.buttonAutoAdvancePending[payload.identifier] = { responseId: payload.responseId, dueAt: payload.dueAt };
+        delete state.buttonAutoAdvanceGradeError[payload.identifier];
+      },
+      clearButtonAutoAdvancePending: (state, { payload }: PayloadAction<string>) => {
+        delete state.buttonAutoAdvancePending[payload];
+      },
+      setButtonAutoAdvanceContinuationOwner: (state, { payload }: PayloadAction<{ identifier: string; responseId: string; location: ResponseBlockLocation; dueAt: number }>) => {
+        state.buttonAutoAdvanceContinuationOwner[payload.identifier] = { responseId: payload.responseId, location: payload.location, dueAt: payload.dueAt };
+      },
+      clearButtonAutoAdvanceContinuationOwner: (state, { payload }: PayloadAction<string>) => {
+        delete state.buttonAutoAdvanceContinuationOwner[payload];
+      },
+      setButtonAutoAdvanceGradeError: (state, { payload }: PayloadAction<{ identifier: string; responseId: string }>) => {
+        state.buttonAutoAdvanceGradeError[payload.identifier] = payload.responseId;
+      },
+      setButtonSelection: (state, { payload }: PayloadAction<{ identifier: string; responseId: string; selected: boolean }>) => {
+        const selectedIds = new Set(state.buttonSelectionIds[payload.identifier] ?? []);
+        if (payload.selected) selectedIds.add(payload.responseId);
+        else {
+          selectedIds.delete(payload.responseId);
+          if (state.buttonAutoAdvanceGradeError[payload.identifier] === payload.responseId) {
+            delete state.buttonAutoAdvanceGradeError[payload.identifier];
+          }
+        }
+        state.buttonSelectionIds[payload.identifier] = [...selectedIds];
       },
       setMatrixAnswersRadio: (state, action: PayloadAction<{ questionKey: string, responseId: string, val: string } | null>) => {
         if (action.payload) {
@@ -529,6 +568,7 @@ export async function studyStoreCreator(
       setCheckAnswerResult(state, { payload }: PayloadAction<{ identifier: string } & CheckAnswerState>) {
         const { identifier, ...checkAnswer } = payload;
         state.checkAnswer[identifier] = checkAnswer;
+        delete state.buttonAutoAdvanceGradeError[identifier];
       },
       saveTrialAnswer(state, { payload }: PayloadAction<{ identifier: string } & StoredAnswer>) {
         state.answers[payload.identifier] = { ...payload };
@@ -575,6 +615,26 @@ export async function studyStoreCreator(
         Object.keys(state.checkAnswer).forEach((key) => {
           if (matchesDeletedIteration(key)) {
             delete state.checkAnswer[key];
+          }
+        });
+        Object.keys(state.buttonAutoAdvancePending).forEach((key) => {
+          if (matchesDeletedIteration(key)) {
+            delete state.buttonAutoAdvancePending[key];
+          }
+        });
+        Object.keys(state.buttonAutoAdvanceContinuationOwner).forEach((key) => {
+          if (matchesDeletedIteration(key)) {
+            delete state.buttonAutoAdvanceContinuationOwner[key];
+          }
+        });
+        Object.keys(state.buttonAutoAdvanceGradeError).forEach((key) => {
+          if (matchesDeletedIteration(key)) {
+            delete state.buttonAutoAdvanceGradeError[key];
+          }
+        });
+        Object.keys(state.buttonSelectionIds).forEach((key) => {
+          if (matchesDeletedIteration(key)) {
+            delete state.buttonSelectionIds[key];
           }
         });
 

@@ -14,6 +14,8 @@ import { getComponentAnswerStatus } from '../../../utils/componentCorrectness';
 import { getCorrectAnswerDisplayValue } from '../../../utils/correctAnswer';
 import { parseConditionParam } from '../../../utils/handleConditionLogic';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
+import { getBrowsedAwayIntervals } from '../../../utils/browsedAway';
+import { getWindowFocusIntervals } from '../../../utils/windowFocus';
 import {
   compareReplayAnswerEntries,
   orderedReplayAnswerEntries,
@@ -257,38 +259,28 @@ export function AllTasksTimeline({
 
   // Find entries of someone browsing away. Show them
   const browsedAway = useMemo(() => {
-    if (timelineMode === 'uniform') {
-      return [];
-    }
+    if (timelineMode === 'uniform') return [];
+    return Object.entries(participantData.answers || {}).flatMap(([identifier, answer]) => (
+      getBrowsedAwayIntervals(answer).map(({ start, end }, index) => (
+        <Tooltip withinPortal key={`${identifier}-away-${index}`} label="Browsed away">
+          <rect x={xScale(start)} width={Math.max(0, xScale(end) - xScale(start))} y={maxHeight - 5} height={10} />
+        </Tooltip>
+      ))
+    ));
+  }, [xScale, maxHeight, participantData.answers, timelineMode]);
 
-    const sortedEntries = Object.entries(participantData.answers || {}).sort((a, b) => a[1].startTime - b[1].startTime);
-
-    return sortedEntries.map((entry) => {
-      const [, answer] = entry;
-
-      const browsedAwayList: [number, number][] = [];
-      let currentBrowsedAway: [number, number] = [-1, -1];
-      let currentState: 'visible' | 'hidden' = 'visible';
-      if (answer.windowEvents) {
-        for (let i = 0; i < answer.windowEvents.length; i += 1) {
-          if (answer.windowEvents[i][1] === 'visibility') {
-            if (answer.windowEvents[i][2] === 'hidden' && currentState === 'visible') {
-              currentBrowsedAway = [answer.windowEvents[i][0], -1];
-              currentState = 'hidden';
-            } else if (answer.windowEvents[i][2] === 'visible' && currentState === 'hidden') {
-              currentBrowsedAway[1] = answer.windowEvents[i][0];
-              browsedAwayList.push(currentBrowsedAway);
-              currentBrowsedAway = [-1, -1];
-              currentState = 'visible';
-            }
-          }
-        }
-      }
-
-      return (
-        browsedAwayList.map((browse, i) => <Tooltip withinPortal key={i} label="Browsed away"><rect x={xScale(browse[0])} width={Math.max(0, xScale(browse[1]) - xScale(browse[0]))} y={maxHeight - 5} height={10} /></Tooltip>)
-      );
-    });
+  const outOfFocus = useMemo(() => {
+    if (timelineMode === 'uniform') return [];
+    return Object.entries(participantData.answers || {}).flatMap(([identifier, answer]) => (
+      getWindowFocusIntervals(answer.windowEvents).map(({ start, end, estimated }, index) => {
+        const label = estimated ? 'Study out of focus (estimated)' : 'Study out of focus';
+        return (
+          <Tooltip withinPortal key={`${identifier}-focus-${index}`} label={label}>
+            <rect aria-label={label} x={xScale(start)} width={Math.max(0, xScale(end) - xScale(start))} y={maxHeight - 12} height={5} fill="var(--mantine-color-blue-filled)" />
+          </Tooltip>
+        );
+      })
+    ));
   }, [xScale, maxHeight, participantData.answers, timelineMode]);
 
   const hoveredTask = tasks.find((task) => task.identifier === hoveredTaskIdentifier);
@@ -332,6 +324,7 @@ export function AllTasksTimeline({
         {tasks.map((t) => t.line)}
         {tasks.filter((t) => t.identifier !== hoveredTaskIdentifier).map((t) => t.label)}
         {browsedAway}
+        {outOfFocus}
         {hoveredTask?.label}
       </svg>
     </Box>

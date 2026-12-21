@@ -15,6 +15,7 @@ import {
 } from '@trrack/core';
 import WaveSurferType from 'wavesurfer.js';
 import { useStorageEngine } from '../../storage/storageEngineHooks';
+import type { WaveformPeaks } from '../../storage/engines/types';
 import { TaskProvenanceTimeline } from './TaskProvenanceTimeline';
 import { useIsAnalysis } from '../../store/hooks/useIsAnalysis';
 import { Timer } from './Timer';
@@ -26,13 +27,20 @@ import { parseTrialOrder } from '../../utils/parseTrialOrder';
 import { useUpdateProvenance } from './useUpdateProvenance';
 import { useReplayContext } from '../../store/hooks/useReplay';
 import { syncChannel, syncEmitter } from '../../utils/syncReplay';
-import type { ProvenanceLocation, StoredProvenance } from '../../store/types';
+import type {
+  ProvenanceLocation, StoredProvenance,
+} from '../../store/types';
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../store/provenance';
 import { getReplaySelection } from './provenanceReplay';
+import { getReplayIntervals } from './replayIntervals';
+import { ReplayIntervalLegend, ReplayIntervalMarks } from './ReplayIntervalMarks';
 
 const margin = {
   left: 20, top: 0, right: 20, bottom: 0,
 };
+
+const waveformHeight = 50;
+const provenanceHeight = 25;
 
 function safe<T>(p: Promise<T>): Promise<T | null> {
   return p.catch(() => null);
@@ -82,8 +90,14 @@ export function AudioProvenanceVis({
   const [ref, { width }] = useResizeObserver();
   const [waveSurferWidth, setWaveSurferWidth] = useState<number>(0);
 
-  const assetIdentifier = answers[taskName]?.assetIdentifier ?? taskName;
-  const startTime = useMemo(() => answers[taskName]?.startTime || 0, [answers, taskName]);
+  const trialAnswer = answers[taskName];
+  const assetIdentifier = trialAnswer?.assetIdentifier ?? taskName;
+  const startTime = trialAnswer?.startTime ?? 0;
+  const trialLength = trialAnswer ? trialAnswer.endTime - trialAnswer.startTime : -1;
+  const trialDuration = trialLength > -1 ? trialLength / 1000 : 0;
+  const replayIntervals = useMemo(() => getReplayIntervals(trialAnswer), [trialAnswer]);
+  // Mutes are drawn on the audio row, so only the other stretches need the provenance row.
+  const hasProvenanceRowIntervals = replayIntervals.some(({ kind }) => kind !== 'mute');
 
   const [currentNode, setCurrentNode] = useState<string | null>(null);
   const [currentResponseNodes, setCurrentResponseNodes] = useState<Record<ProvenanceLocation, string | undefined>>({
@@ -301,10 +315,8 @@ export function AudioProvenanceVis({
   }, [taskName, playTime, setTimeString, startTime, duration]);
 
   useEffect(() => {
-    // eslint-disable-next-line no-unsafe-optional-chaining
-    const length = answers[taskName]?.endTime - answers[taskName]?.startTime;
-    setDuration(length > -1 ? length / 1000 : 0);
-  }, [analysisHasAudio, answers, taskName, setDuration]);
+    setDuration(trialDuration);
+  }, [analysisHasAudio, answers, taskName, trialDuration, setDuration]);
 
   const isAnalysis = useIsAnalysis();
   const theme = useMantineTheme();
@@ -336,29 +348,53 @@ export function AudioProvenanceVis({
             throw new Error('Participant ID is required to load audio');
           }
 
-          const [audioUrl, screenUrl] = await Promise.all([
-            safe(storageEngine.getAudio(assetIdentifier, participantId)),
-            safe(storageEngine.getScreenRecording(assetIdentifier, participantId)),
+          // Audio is saved as its own file. Recordings made before October 2025 kept the
+          // microphone track only inside the screen recording, so fall back to it.
+          const loadAudioUrl = async () => (await safe(storageEngine.getAudioUrl(assetIdentifier, participantId)))
+            ?? safe(storageEngine.getScreenRecordingUrl(assetIdentifier, participantId));
+          const [audioUrl, cachedPeaks] = await Promise.all([
+            loadAudioUrl(),
+            safe(storageEngine.getWaveformPeaks(assetIdentifier, participantId)),
           ]);
-          const loadedUrls = [audioUrl, screenUrl]
-            .filter((url): url is string => !!url && url.startsWith('blob:'));
+          // Local storage serves blob URLs, which must be released; cloud storage serves direct URLs.
+          const loadedUrls = audioUrl?.startsWith('blob:') ? [audioUrl] : [];
           if (loadGeneration !== analysisLoadGeneration.current) {
             loadedUrls.forEach((url) => URL.revokeObjectURL(url));
             return;
           }
           loadedAnalysisUrls.current = loadedUrls;
 
-          const url = screenUrl ?? audioUrl ?? null;
-          const hasAudioSource = !!(screenUrl ?? audioUrl);
-
-          if (!url) {
+          if (!audioUrl) {
             setAnalysisHasAudio(false);
             setWaveSurferLoading(false);
             wavesurfer.current?.empty();
             return;
           }
 
-          await waveSurfer.load(url!, undefined, duration);
+          const decodeAndCachePeaks = async () => {
+            // The replay context duration may still be zero at mount. Supplying the
+            // saved duration avoids waiting indefinitely for browser media metadata.
+            await waveSurfer.load(audioUrl, undefined, trialDuration);
+            if (loadGeneration !== analysisLoadGeneration.current) return;
+            const peaks: WaveformPeaks = {
+              peaks: waveSurfer.exportPeaks({ maxLength: 5000, precision: 100 }),
+              duration: waveSurfer.getDuration(),
+            };
+            storageEngine.saveWaveformPeaks(peaks, assetIdentifier, participantId)
+              .catch((error) => console.warn('Failed to cache waveform peaks:', error));
+          };
+
+          if (cachedPeaks) {
+            try {
+              // With peaks provided, WaveSurfer streams the audio instead of downloading and decoding it.
+              await waveSurfer.load(audioUrl, cachedPeaks.peaks, cachedPeaks.duration);
+            } catch (error) {
+              console.warn('Failed to load cached waveform peaks; decoding audio instead:', error);
+              await decodeAndCachePeaks();
+            }
+          } else {
+            await decodeAndCachePeaks();
+          }
           if (loadGeneration !== analysisLoadGeneration.current) {
             loadedUrls.forEach((loadedUrl) => URL.revokeObjectURL(loadedUrl));
             return;
@@ -369,7 +405,7 @@ export function AudioProvenanceVis({
           updateReplayRef();
 
           setWaveSurferWidth(waveSurfer.getWidth());
-          setAnalysisHasAudio(hasAudioSource);
+          setAnalysisHasAudio(true);
           waveSurfer.seekTo(0);
           waveSurfer.on('redrawcomplete', () => setWaveSurferWidth(waveSurfer.getWidth()));
         } catch (error: unknown) {
@@ -391,6 +427,8 @@ export function AudioProvenanceVis({
       }
     },
   );
+
+  const timerHeight = (analysisHasAudio ? 49 : 0) + provenanceHeight;
 
   const xScale = useMemo(() => {
     if (!answers[taskName]?.startTime || !answers[taskName]?.endTime) {
@@ -417,14 +455,15 @@ export function AudioProvenanceVis({
                 display={analysisHasAudio ? 'block' : 'none'}
                 id="waveformDiv"
               >
-                <WaveSurfer backend="MediaElement" onMount={handleWSMount} plugins={[]} container="#waveformDiv" height={50} {...waveColors} barHeight={0} cursorColor="rgba(0, 0, 0, 0)">
-                  <WaveForm id="waveform" height={50} />
+                <WaveSurfer backend="MediaElement" onMount={handleWSMount} plugins={[]} container="#waveformDiv" height={waveformHeight} {...waveColors} barHeight={0} cursorColor="rgba(0, 0, 0, 0)">
+                  <WaveForm id="waveform" height={waveformHeight} />
                 </WaveSurfer>
               </Box>
             </Box>
           ) : null}
 
-        {xScale && taskName && provenanceGraph
+        {/* Show the provenance row for paused, browsed-away and out-of-focus stretches even when the trial has no provenance. */}
+        {xScale && taskName && (provenanceGraph || hasProvenanceRowIntervals)
           ? (
             <TaskProvenanceTimeline
               xScale={xScale}
@@ -432,14 +471,33 @@ export function AudioProvenanceVis({
               currentNode={currentGlobalNode?.name || ''}
               provenanceGraph={provenanceGraph}
               width={waveSurferWidth || (width - margin.left - margin.right)}
-              height={25}
+              height={provenanceHeight}
               margin={margin}
               startTime={answers[taskName]?.startTime}
             />
           ) : null}
 
         {xScale ? (
-          <Timer height={(analysisHasAudio ? 49 : 0) + 25} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime} />
+          <Timer height={timerHeight} width={width} xScale={xScale} debounceUpdateTimer={_setPlayTime}>
+            {hasLoadableTask && duration > 0 && (
+              <ReplayIntervalMarks
+                intervals={replayIntervals}
+                xScale={xScale}
+                height={timerHeight}
+                audioHeight={analysisHasAudio ? waveformHeight : 0}
+                provenanceHeight={provenanceHeight}
+              />
+            )}
+          </Timer>
+        ) : null}
+
+        {xScale && hasLoadableTask && duration > 0 ? (
+          // The replay footer has a fixed height, so the legend sits in the gap above the playback controls without taking space.
+          <Box pos="relative" h={0}>
+            <Box pos="absolute" top={2} left={margin.left}>
+              <ReplayIntervalLegend intervals={replayIntervals} hasAudio={analysisHasAudio} />
+            </Box>
+          </Box>
         ) : null}
       </Stack>
     </Group>

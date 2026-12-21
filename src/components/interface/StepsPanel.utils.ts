@@ -4,10 +4,7 @@ import type { ParticipantData, SkipConditions, StudyConfig } from '../../parser/
 import type { Sequence, StoredAnswer } from '../../store/types';
 import { getSequenceFlatMap } from '../../utils/getSequenceFlatMap';
 import { parseTrialOrder } from '../../utils/parseTrialOrder';
-import {
-  getNextTrialOrder,
-  getStoredAnswersForSkipEvaluation,
-} from '../../utils/skipConditions';
+import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../../utils/skipConditions';
 
 export function formatFactorLevel(value: unknown): string {
   if (value !== null && typeof value === 'object') {
@@ -95,7 +92,7 @@ export function getSkipConditionSummariesForBlock(sequence: Sequence) {
     .map(formatSkipConditionSummary);
 }
 
-function getCompletedTopLevelAnswers(participantAnswers: ParticipantData['answers']) {
+function getCompletedTrials(participantAnswers: ParticipantData['answers']) {
   return Object.entries(participantAnswers)
     .map(([identifier, answer]) => {
       const { step, funcIndex } = parseTrialOrder(answer.trialOrder);
@@ -110,9 +107,9 @@ function getCompletedTopLevelAnswers(participantAnswers: ParticipantData['answer
       identifier: string;
       answer: StoredAnswer;
       step: number;
-      funcIndex: null;
-    } => entry.step !== null && entry.funcIndex === null && entry.answer.endTime > -1 && !entry.answer.timedOut)
-    .sort((a, b) => a.step - b.step);
+      funcIndex: number | null;
+    } => entry.step !== null && entry.answer.endTime > 0)
+    .sort((a, b) => a.step - b.step || (a.funcIndex ?? -1) - (b.funcIndex ?? -1));
 }
 
 export function getSkippedTrialOrders(
@@ -125,17 +122,13 @@ export function getSkippedTrialOrders(
   const skippedTrialOrders = new Set<number>();
   const flatSequence = getSequenceFlatMap(sequence);
 
-  getCompletedTopLevelAnswers(participantAnswers).forEach(({ step, identifier }) => {
-    const { step: nextStep } = getNextTrialOrder({
-      currentStep: step,
-      funcIndex: null,
-      sequence,
-      flatSequence,
-      studyConfig,
-      answers: getStoredAnswersForSkipEvaluation(participantAnswers, { step, funcIndex: null }),
-      store: accepted.find(({ submission }) => submission.answer.identifier === identifier)?.values ?? {},
-    });
-    for (let skippedIndex = step + 1; skippedIndex < nextStep; skippedIndex += 1) {
+  getCompletedTrials(participantAnswers).forEach(({ step, funcIndex, identifier }) => {
+    const answers = getStoredAnswersForSkipEvaluation(participantAnswers, { step, funcIndex: funcIndex ?? undefined });
+    const values = accepted.find(({ submission }) => submission.answer.identifier === identifier)?.values;
+    const targetIndex = getSkipTargetStep(step, sequence, flatSequence, answers, studyConfig, values);
+    if (targetIndex === null) return;
+
+    for (let skippedIndex = step + 1; skippedIndex < targetIndex; skippedIndex += 1) {
       skippedTrialOrders.add(skippedIndex);
     }
   });

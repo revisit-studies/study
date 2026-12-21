@@ -4,10 +4,12 @@
   "entryPoints": [
     "src/parser/types.ts"
   ],
-  "projectDocuments": ["typedocDocuments/*.md"],
+  "projectDocuments": [
+    "typedocDocuments/*.md"
+  ],
   "alwaysCreateEntryPointModule": false,
   "plugin": [
-    "typedoc-plugin-markdown",
+    "typedoc-plugin-markdown"
   ],
   "name": "Modules",
   "githubPages": false,

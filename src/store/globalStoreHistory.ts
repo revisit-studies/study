@@ -28,7 +28,7 @@ export function projectHistoricalGlobalStore(graph: GlobalStoreGraph, nodeId: st
   Object.entries(currentAnswers).forEach(([identifier, answer]) => {
     if (parseTrialOrder(answer.trialOrder).funcIndex !== null) return;
     answers[identifier] = {
-      ...answer, globalStoreEntry: undefined, assetIdentifier: undefined, answer: {}, startTime: 0, endTime: -1, windowEvents: [], checkAnswer: undefined,
+      ...answer, globalStoreEntry: undefined, assetIdentifier: undefined, entireScreenVerification: undefined, answer: {}, startTime: 0, endTime: -1, windowEvents: [], checkAnswer: undefined,
     };
   });
   getActiveGlobalStoreSubmissions(historicalGraph).forEach(({ submission }) => {

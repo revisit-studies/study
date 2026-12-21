@@ -37,7 +37,7 @@ vi.mock('@tabler/icons-react', () => ({
     'aria-label'?: string;
     color?: string;
   }) => <span aria-label={ariaLabel} data-color={color}>icon-check</span>,
-  IconCamera: () => <span>icon-camera</span>,
+  IconCamera: ({ color }: { color: string }) => <span data-color={color}>icon-camera</span>,
   IconMicrophone: () => <span>icon-microphone</span>,
   IconProgress: () => <span>icon-progress</span>,
   IconX: () => <span>icon-x</span>,
@@ -172,7 +172,7 @@ describe('SingleTask', () => {
     const html = renderToStaticMarkup(
       <svg><SingleTask {...baseProps} hasWebcamRecording /></svg>,
     );
-    expect(html).toContain('icon-camera');
+    expect(html).toContain('data-color="var(--mantine-color-orange-text)">icon-camera');
   });
 
   test('shows progress icon when incomplete', () => {
@@ -390,6 +390,28 @@ describe('AllTasksTimeline', () => {
     );
 
     expect(html).toContain('width:136px');
+    expect(html).not.toContain('Browsed away');
+  });
+
+  test('labels a tab-captured visit as out of focus when the study stays visible', () => {
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeAnswer({
+          windowEvents: [
+            [t0, 'windowfocus', 'focused'],
+            [t0, 'tabcapture', 'browser'],
+            [t0 + 1000, 'windowfocus', 'blurred'],
+            [t0 + 2000, 'windowfocus', 'focused'],
+            [t0 + 4000, 'windowfocus', 'blurred', 'estimated'],
+            [t0 + 6000, 'windowfocus', 'focused'],
+            [t0 + 10_000, 'windowfocus', 'visit-end'],
+          ],
+        }),
+      },
+    });
+    const html = renderToStaticMarkup(<AllTasksTimeline participantData={participant} width={600} studyId="test-study" studyConfig={emptyConfig} maxLength={undefined} />);
+    expect(html).toContain('aria-label="Study out of focus"');
+    expect(html).toContain('aria-label="Study out of focus (estimated)"');
     expect(html).not.toContain('Browsed away');
   });
 

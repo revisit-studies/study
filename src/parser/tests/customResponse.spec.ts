@@ -32,7 +32,7 @@ function createBaseStudyConfig() {
             id: 'custom-response-demo',
             prompt: 'Custom response prompt',
             type: 'custom',
-            path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+            path: 'test-response-functions/assets/ChartChoiceCard.tsx',
             parameters: {
               minimumConfidence: 70,
             },
@@ -78,7 +78,7 @@ describe('custom parser support', () => {
           id: 'guess',
           type: 'custom',
           prompt: 'Guess',
-          path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+          path: 'test-response-functions/assets/ChartChoiceCard.tsx',
           default: { chartType: 'Bar', confidence: 80 },
         }],
       },
@@ -100,7 +100,7 @@ describe('custom parser support', () => {
     expect(parsed.errors).toEqual([]);
     expect(response).toMatchObject({
       type: 'custom',
-      path: 'demo-form-elements/assets/CustomResponseCard.tsx',
+      path: 'test-response-functions/assets/ChartChoiceCard.tsx',
       parameters: {
         minimumConfidence: 70,
       },

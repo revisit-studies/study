@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import videoConfig from '../public/demo-video/config.json' with { type: 'json' };
-import { nextClick, openStudyFromLanding, resetClientStudyState } from './utils';
+import {
+  advanceStudyStep, nextClick, openStudyFromLanding, resetClientStudyState,
+} from './utils';
 
 const missingVideos = {
   missingInternal: {
@@ -11,9 +13,28 @@ const missingVideos = {
   },
 } as const;
 
-test('forceCompletion video enables Next after video end', async ({ page }) => {
+test('video without forceCompletion uses standard controls and allows advancing before playback', async ({ page }) => {
   await resetClientStudyState(page);
-  await openStudyFromLanding(page, 'Demo Studies', 'Video as a Stimulus');
+  await page.route('**/demo-video/config.json', (route) => route.fulfill({
+    json: {
+      ...videoConfig,
+      components: {
+        ...videoConfig.components,
+        internal: { type: 'video', path: videoConfig.components.internal.path, response: [] },
+      },
+      sequence: { order: 'fixed', components: ['internal', 'introduction'] },
+    },
+  }));
+  await openStudyFromLanding(page, 'Snippets', 'Video as a Stimulus');
+
+  await expect(page.locator('.plyr__controls [data-plyr="play"]')).toBeVisible();
+  await expect(page.locator('.plyr__control--overlaid')).toHaveCount(0);
+  await advanceStudyStep(page, undefined, page.getByText(/example study.*video stimulus/i));
+});
+
+test('forceCompletion video allows advancing after video end', async ({ page }) => {
+  await resetClientStudyState(page);
+  await openStudyFromLanding(page, 'Snippets', 'Video as a Stimulus');
 
   await expect(page.getByText(/example study.*video stimulus/i)).toBeVisible();
   await nextClick(page);
@@ -22,6 +43,7 @@ test('forceCompletion video enables Next after video end', async ({ page }) => {
   const nextButton = page.getByRole('button', { name: 'Next', exact: true });
 
   await expect(video).toBeVisible();
+  await expect(page.locator('.plyr__control--overlaid')).toBeVisible();
   await expect(nextButton).toBeEnabled();
   await nextButton.click();
   await expect(page.getByText(/please finish the video to continue/i)).toBeVisible();
@@ -30,8 +52,8 @@ test('forceCompletion video enables Next after video end', async ({ page }) => {
     videoNode.dispatchEvent(new Event('ended', { bubbles: true }));
   });
 
-  await expect(nextButton).toBeEnabled();
   await expect(page.getByText(/please finish the video to continue/i)).not.toBeVisible();
+  await advanceStudyStep(page);
 });
 
 for (const componentName of ['missingInternal', 'missingExternal'] as const) {
@@ -50,7 +72,7 @@ for (const componentName of ['missingInternal', 'missingExternal'] as const) {
     }));
     await page.route('**/demo-video/assets/london.mp4', (route) => route.fulfill({ status: 404, body: 'Not found' }));
 
-    await openStudyFromLanding(page, 'Demo Studies', 'Video as a Stimulus');
+    await openStudyFromLanding(page, 'Snippets', 'Video as a Stimulus');
 
     const nextButton = page.getByRole('button', { name: 'Next', exact: true });
     const missingAsset = page.getByText(`${missingVideos[componentName].path} not found.`, { exact: true });

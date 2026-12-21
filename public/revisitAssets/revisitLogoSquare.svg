@@ -1,14 +1,14 @@
 <svg width="481" height="421" viewBox="0 0 481 421" fill="none" xmlns="http://www.w3.org/2000/svg">
 <style>
   @media (prefers-color-scheme: dark) {
-    path[fill="black"] { fill: white; }
-    path[stroke="black"] { stroke: white; }
+    path[fill="black"] { fill: #EDE6DE; }
+    path[stroke="black"] { stroke: #EDE6DE; }
   }
   /* Explicit fragments bypass Safari's system-based SVG color preference. */
   #light:target ~ path[fill="black"] { fill: black; }
   #light:target ~ path[stroke="black"] { stroke: black; }
-  #dark:target ~ path[fill="black"] { fill: white; }
-  #dark:target ~ path[stroke="black"] { stroke: white; }
+  #dark:target ~ path[fill="black"] { fill: #EDE6DE; }
+  #dark:target ~ path[stroke="black"] { stroke: #EDE6DE; }
 </style>
 <g id="light"/>
 <g id="dark"/>

@@ -66,8 +66,8 @@ export async function initializeStorageEngine() {
     saveEditedTranscript: async (_id: string, _email: string, _task: string, lines: EditedText[]) => { editedTranscript = structuredClone(lines); },
     getAudio: async () => '/coding-scroll/audio.wav',
     getAudioUrl: async () => '/coding-scroll/audio.wav',
-    getScreenRecording: async () => (new URLSearchParams(window.location.search).has('warning') ? '/coding-scroll/audio.wav' : null),
-    getWebcamRecording: async () => null,
+    getScreenRecordingUrl: async () => (new URLSearchParams(window.location.search).has('warning') ? '/coding-scroll/audio.wav' : null),
+    getWebcamRecordingUrl: async () => null,
     getProvenance: async () => null,
   });
   await engine.connect();
