@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { useLayoutEffect } from 'react';
+import { createContext, useLayoutEffect } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import {
   afterEach,
@@ -71,17 +71,20 @@ vi.mock('react-router', () => ({
   useParams: () => ({ funcIndex: undefined }),
 }));
 
+const getMockState = () => ({
+  trialValidation: mockTrialValidation,
+  sequence: mockSequence,
+  answers: mockAnswers,
+  modes: { dataCollectionEnabled: true },
+  clickedPrevious: mockClickedPrevious,
+  responseSubmitAttempted: { intro_0: true },
+  checkAnswer: {},
+});
+
 vi.mock('../../store', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector({
-    trialValidation: mockTrialValidation,
-    sequence: mockSequence,
-    answers: mockAnswers,
-    modes: { dataCollectionEnabled: true },
-    clickedPrevious: mockClickedPrevious,
-    responseSubmitAttempted: { intro_0: true },
-    checkAnswer: {},
-  }),
+  StudyStoreContext: createContext({ store: { getState: () => getMockState() } }),
+  useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector(getMockState()),
   useStoreActions: () => ({
     saveTrialAnswer: mockSaveTrialAnswer,
     setReactiveAnswers: mockSetReactiveAnswers,
