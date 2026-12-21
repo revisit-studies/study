@@ -4165,6 +4165,7 @@ describe.each([
   test('_getScreenRecordingUrl returns null when recording does not exist', async () => {
     // @ts-expect-error protected
     expect(await storageEngine._getScreenRecordingUrl('missing', 'p1')).toBeNull();
+    expect(await storageEngine.getScreenRecordingLookup('missing', 'p1')).toEqual({ url: null, pending: false });
   });
 
   test('_getWebcamRecordingUrl returns URL when recording exists', async () => {
@@ -4186,8 +4187,8 @@ describe.each([
     const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_pending`;
     storageObjects[path] = 'data';
     storageMetadata[path] = { timeCreated: new Date().toISOString() };
-    // @ts-expect-error protected
-    expect(await storageEngine._getScreenRecordingUrl('pending', 'p1')).toBeNull();
+    expect(await storageEngine.getScreenRecordingUrl('pending', 'p1')).toBeNull();
+    expect(await storageEngine.getScreenRecordingLookup('pending', 'p1')).toEqual({ url: null, pending: true });
   });
 
   test.each(['converted', 'failed'])('_getScreenRecordingUrl returns URL once conversion is %s', async (status) => {
@@ -4195,8 +4196,9 @@ describe.each([
     const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_${status}`;
     storageObjects[path] = 'data';
     storageMetadata[path] = { timeCreated: new Date().toISOString(), customMetadata: { conversionStatus: status } };
-    // @ts-expect-error protected
-    expect(await storageEngine._getScreenRecordingUrl(status, 'p1')).toContain(path);
+    expect(await storageEngine.getScreenRecordingLookup(status, 'p1')).toEqual({
+      url: expect.stringContaining(path), pending: false,
+    });
   });
 
   test('_getScreenRecordingUrl returns URL for an old unconverted recording', async () => {
@@ -4204,8 +4206,9 @@ describe.each([
     const path = `${storageEngine.collectionPrefix}${studyId}/screenRecording/p1_old`;
     storageObjects[path] = 'data';
     storageMetadata[path] = { timeCreated: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
-    // @ts-expect-error protected
-    expect(await storageEngine._getScreenRecordingUrl('old', 'p1')).toContain(path);
+    expect(await storageEngine.getScreenRecordingLookup('old', 'p1')).toEqual({
+      url: expect.stringContaining(path), pending: false,
+    });
   });
 
   test('_getTranscriptUrl returns URL when transcript exists', async () => {

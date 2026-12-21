@@ -566,6 +566,8 @@ export function getStageAllocationFromAssignments(all: SequenceAssignment[], sta
   return { count: assignments.length, combinationCounts, rowCounts };
 }
 
+export type ScreenRecordingLookup = { url: string | null; pending: boolean };
+
 export abstract class StorageEngine {
   protected engine: 'localStorage' | 'supabase' | 'firebase';
 
@@ -3163,6 +3165,11 @@ export abstract class StorageEngine {
     participantId: string,
   ) {
     return this._getScreenRecordingUrl(task, participantId);
+  }
+
+  // Pending means storage confirmed the upload exists but is withholding it during conversion.
+  async getScreenRecordingLookup(task: string, participantId: string): Promise<ScreenRecordingLookup> {
+    return { url: await this.getScreenRecordingUrl(task, participantId), pending: false };
   }
 
   // Saves the video stream to the storage engine. This method is used to save the screen recorded video data from a MediaRecorder stream.
