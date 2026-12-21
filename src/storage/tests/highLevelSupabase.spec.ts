@@ -1972,7 +1972,119 @@ describe.each([
     });
   });
 
-  test.each(['archive', 'restore'] as const)('%s stops after partial live file deletion and preserves the backup', async (action) => {
+  test.each([
+    { action: 'archive', timing: 'publish' },
+    { action: 'restore', timing: 'publish' },
+    { action: 'snapshot', timing: 'publish' },
+    { action: 'archive', timing: 'remove' },
+    { action: 'restore', timing: 'remove' },
+  ] as const)('$action preserves uploads arriving at $timing', async ({ action, timing }) => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'live-participant');
+    const live = `dev-${studyId}`;
+    const older = `${live}-snapshot-2026-01-01T00:00:00`;
+    const backedUpFile = 'configs/backed-up';
+    const selectedFile = 'audio/selected-recording';
+    const lateFiles = ['audio/late', 'screenRecording/late', 'provenance/live-participant/trial/late'];
+    storageFiles[`${live}/${backedUpFile}`] = 'original';
+    storageFiles[`${older}/${selectedFile}`] = 'selected snapshot';
+    revisitRows.push({ studyId: live, docId: 'snapshots', data: { [older]: { name: older } } });
+    const assignments = await storageEngine.getAllSequenceAssignments(studyId);
+
+    const trigger = timing === 'publish' ? live : `${live}/${backedUpFile}`;
+    const inject = vi.fn((kind: SnapshotFault, path: string) => {
+      if (kind === timing && path === trigger) {
+        lateFiles.forEach((file) => { storageFiles[`${live}/${file}`] = 'new upload'; });
+      }
+      return false;
+    });
+    snapshotFault = inject;
+
+    const result = action === 'restore'
+      ? await storageEngine.restoreSnapshot(studyId, older)
+      : await storageEngine.createSnapshot(studyId, action === 'archive');
+
+    expect(inject).toHaveBeenCalledWith(timing, trigger);
+    const snapshots = await storageEngine.getSnapshots(studyId);
+    const backup = Object.keys(snapshots).find((name) => name !== older);
+    expect(backup).toBeDefined();
+    expect(storageFiles[`${backup}/${backedUpFile}`]).toBe('original');
+    expect(await storageEngine.getAllSequenceAssignments(backup!.slice('dev-'.length))).toEqual(assignments);
+    expect(lateFiles.map((file) => storageFiles[`${backup}/${file}`])).toEqual(lateFiles.map(() => undefined));
+    expect({
+      status: result.status,
+      uploads: lateFiles.map((file) => storageFiles[`${live}/${file}`]),
+      assignments: await storageEngine.getAllSequenceAssignments(studyId),
+      selected: storageFiles[`${live}/${selectedFile}`],
+      original: storageFiles[`${live}/${backedUpFile}`],
+    }).toEqual({
+      status: action === 'snapshot' ? 'SUCCESS' : 'FAILED',
+      uploads: lateFiles.map(() => 'new upload'),
+      assignments,
+      selected: undefined,
+      original: timing === 'publish' ? 'original' : undefined,
+    });
+
+    if (action === 'archive' && timing === 'publish') {
+      expect((await storageEngine.removeSnapshotOrLive(studyId, studyId)).status).toBe('SUCCESS');
+      expect(lateFiles.map((file) => storageFiles[`${live}/${file}`])).toEqual(lateFiles.map(() => undefined));
+    }
+  });
+
+  test('restore preserves an upload arriving after the live study was found empty', async () => {
+    const emptyStudyId = 'empty-study';
+    const live = `dev-${emptyStudyId}`;
+    const older = `${live}-snapshot-2026-01-01T00:00:00`;
+    const recording = 'audio/recording';
+    storageFiles[`${older}/${recording}`] = 'selected snapshot';
+    revisitRows.push({ studyId: live, docId: 'snapshots', data: { [older]: { name: older } } });
+    snapshotFault = (kind, path) => {
+      if (kind === 'list' && path === live) {
+        // Let the empty-study probe compute its result before the upload arrives.
+        queueMicrotask(() => { storageFiles[`${live}/${recording}`] = 'late upload'; });
+      }
+      return false;
+    };
+
+    const result = await storageEngine.restoreSnapshot(emptyStudyId, older);
+
+    expect({ status: result.status, recording: storageFiles[`${live}/${recording}`] }).toEqual({
+      status: 'FAILED', recording: 'late upload',
+    });
+    expect(Object.keys(await storageEngine.getSnapshots(emptyStudyId))).toEqual([older]);
+  });
+
+  test('restore preserves an upload arriving after live assignments were cleared', async () => {
+    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'live-participant');
+    const live = `dev-${studyId}`;
+    const older = `${live}-snapshot-2026-01-01T00:00:00`;
+    const recording = 'audio/recording';
+    storageFiles[`${older}/${recording}`] = 'selected snapshot';
+    revisitRows.push({ studyId: live, docId: 'snapshots', data: { [older]: { name: older } } });
+    const assignments = await storageEngine.getAllSequenceAssignments(studyId);
+    snapshotFault = (kind, path) => {
+      if (kind === 'read metadata' && path === live
+        && !revisitRows.some((row) => row.studyId === live && row.docId === 'sequenceAssignment_live-participant')) {
+        storageFiles[`${live}/${recording}`] = 'late upload';
+      }
+      return false;
+    };
+
+    const result = await storageEngine.restoreSnapshot(studyId, older);
+    snapshotFault = null;
+
+    expect(result.status).toBe('FAILED');
+    expect(storageFiles[`${live}/${recording}`]).toBe('late upload');
+    const backup = Object.keys(await storageEngine.getSnapshots(studyId)).find((name) => name !== older);
+    expect(backup).toBeDefined();
+    expect(await storageEngine.getAllSequenceAssignments(backup!.slice('dev-'.length))).toEqual(assignments);
+  });
+
+  test.each([
+    { action: 'archive', fault: 'remove' },
+    { action: 'restore', fault: 'remove' },
+    { action: 'archive', fault: 'list' },
+    { action: 'restore', fault: 'list' },
+  ] as const)('$action stops when live cleanup fails at $fault and preserves the backup', async ({ action, fault }) => {
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'live-participant');
     const live = `dev-${studyId}`;
     const older = `${live}-snapshot-2026-01-01T00:00:00`;
@@ -1983,7 +2095,14 @@ describe.each([
     storageFiles[`${older}/${retained}`] = 'selected snapshot recording';
     revisitRows.push({ studyId: live, docId: 'snapshots', data: { [older]: { name: older } } });
     const assignments = await storageEngine.getAllSequenceAssignments(studyId);
-    snapshotFault = (kind, path) => kind === 'remove' && path === `${live}/${retained}`;
+    let removed = false;
+    snapshotFault = (kind, path) => {
+      if (kind === 'remove' && path === `${live}/${retained}`) {
+        removed = true;
+        return fault === 'remove';
+      }
+      return fault === 'list' && removed && kind === 'list' && path === `${live}/audio`;
+    };
 
     const result = action === 'archive'
       ? await storageEngine.createSnapshot(studyId, true)
@@ -1995,7 +2114,7 @@ describe.each([
     });
     expect(result.notifications).toBeUndefined();
     expect(await storageEngine.getAllSequenceAssignments(studyId)).toEqual(assignments);
-    expect(storageFiles[`${live}/${retained}`]).toBe('live retained');
+    expect(storageFiles[`${live}/${retained}`]).toBe(fault === 'remove' ? 'live retained' : undefined);
     expect(storageFiles[`${live}/${deleted}`]).toBeUndefined();
 
     const snapshots = await storageEngine.getSnapshots(studyId);
