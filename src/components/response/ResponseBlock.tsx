@@ -856,7 +856,8 @@ export function ResponseBlock({
     }
   }, [actions, getTrackedButtonSelections, selectedButtonResponses, trrack]);
 
-  // A stimulus can set its answer and advance before this block renders, so record the answer as soon as the store has it.
+  // A stimulus can set its answer and advance before this block renders, so take the answer as soon as the store has it.
+  // The form and its history change together; otherwise a later render would record the form's old value again.
   useEffect(() => {
     if (isAnalysis) return undefined;
     let recorded = store.getState().reactiveAnswers;
@@ -868,8 +869,11 @@ export function ResponseBlock({
       // The mount effect below records the first form, including any answer that is already set.
       if (!form) return;
       const merged = mergeReactiveAnswers(responsesWithDefaults, form, latest);
-      if (merged !== form) recordForm(merged);
+      if (merged === form) return;
+      answerValidator.setValues(merged);
+      recordForm(merged);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAnalysis, recordForm, responsesWithDefaults, store, trrack]);
 
   const validationIsValid = answerValidator.isValid() || bypassValidationForFailedTraining;

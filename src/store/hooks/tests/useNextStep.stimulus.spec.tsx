@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { Provider } from 'react-redux';
 import {
@@ -78,6 +79,9 @@ function CurrentTrial() {
   const identifier = useCurrentIdentifier();
   const config = useStoreSelector((state) => state.config.components[component]) as ReactComponent | undefined;
   const answers = useStoreSelector((state) => state.answers);
+  // ComponentController also rebuilds the config it gives response blocks whenever an answer is saved.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const blockConfig = useMemo(() => config && { ...config, response: [...config.response] }, [config, answers]);
   // The study's own Next button is a separate instance of the hook.
   const { goToNextStep, isNextDisabled } = useNextStep();
   navigateTo = useNavigate();
@@ -86,7 +90,7 @@ function CurrentTrial() {
       <output aria-label="Current trial">{identifier}</output>
       <button type="button" disabled={isNextDisabled} onClick={() => goToNextStep()}>Next</button>
       <PreviousButton />
-      {config?.response.some(({ location }) => location === 'sidebar') && <ResponseBlock key={identifier} config={config} location="sidebar" />}
+      {blockConfig?.response.some(({ location }) => location === 'sidebar') && <ResponseBlock key={identifier} config={blockConfig} status={answers[identifier]} location="sidebar" />}
       {config && <ReactComponentController currentConfig={config} answers={answers} />}
     </>
   );
@@ -234,6 +238,20 @@ test('keeps the answer when a trial is reopened after a reload', async () => {
   expect(mocks.saveAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
     [trialId(0)]: expect.objectContaining({ answer: { participantSelections: true } }),
   }));
+});
+
+test('keeps a changed answer in the history of a revisited trial', async () => {
+  const { store } = await renderStudy(undefined, 'sidebar');
+  fireEvent.click(screen.getByRole('button', { name: 'Incorrect' }));
+  await waitForTrial(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitForTrial(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  await waitForTrial(1);
+
+  expect(store.getState().answers[trialId(0)].answer).toEqual({ participantSelections: true });
+  const history = store.getState().trialValidation[trialId(0)].provenanceGraph.sidebar!;
+  expect((getResumedProvenanceState(history) as FormElementProvenance).form).toEqual({ participantSelections: true });
 });
 
 test('records the answer in the history of a sidebar response when the study uses global variables', async () => {
