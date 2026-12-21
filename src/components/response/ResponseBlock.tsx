@@ -842,20 +842,40 @@ export function ResponseBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matrixAnswers, rankingAnswers]);
 
-  const validationIsValid = answerValidator.isValid() || bypassValidationForFailedTraining;
-  useEffect(() => {
-    if (isAnalysis) return;
+  const recordForm = useCallback((values: StoredAnswer['answer']) => {
     const interactionSource = lastInteractionSourceRef.current;
     lastInteractionSourceRef.current = 'click';
     const currentFormState = trrack.getState() as unknown as FormElementProvenance;
-    if (!isEqual(currentFormState.form, answerValidator.values)
+    if (!isEqual(currentFormState.form, values)
       || !isEqual(getTrackedButtonSelections(currentFormState), selectedButtonResponses)) {
       trrack.apply(`Update form field (${interactionSource})`, actions.updateFormAction({
-        values: structuredClone(answerValidator.values),
+        values: structuredClone(values),
         interactionSource,
         selectedButtonResponses,
       }));
     }
+  }, [actions, getTrackedButtonSelections, selectedButtonResponses, trrack]);
+
+  // A stimulus can set its answer and advance before this block renders, so record the answer as soon as the store has it.
+  useEffect(() => {
+    if (isAnalysis) return undefined;
+    let recorded = store.getState().reactiveAnswers;
+    return store.subscribe(() => {
+      const latest = store.getState().reactiveAnswers;
+      if (latest === recorded) return;
+      recorded = latest;
+      const { form } = trrack.getState() as unknown as FormElementProvenance;
+      // The mount effect below records the first form, including any answer that is already set.
+      if (!form) return;
+      const merged = mergeReactiveAnswers(responsesWithDefaults, form, latest);
+      if (merged !== form) recordForm(merged);
+    });
+  }, [isAnalysis, recordForm, responsesWithDefaults, store, trrack]);
+
+  const validationIsValid = answerValidator.isValid() || bypassValidationForFailedTraining;
+  useEffect(() => {
+    if (isAnalysis) return;
+    recordForm(answerValidator.values);
 
     storeDispatch(
       updateResponseBlockValidation({

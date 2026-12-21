@@ -221,7 +221,7 @@ describe('useNextStep', () => {
     capturedVisitStartedAt = undefined;
 
     vi.stubGlobal('window', {
-      location: { search: '' },
+      location: { pathname: '/', search: '' },
     });
   });
 
@@ -524,7 +524,7 @@ describe('useNextStep', () => {
   test('preserves participant query params on next navigation', async () => {
     mockSaveAnswers.mockResolvedValueOnce(undefined);
     vi.stubGlobal('window', {
-      location: { search: '?participantId=p-1' },
+      location: { pathname: '/', search: '?participantId=p-1' },
     });
 
     renderToStaticMarkup(<HookHarness />);

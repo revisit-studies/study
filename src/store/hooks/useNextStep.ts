@@ -42,6 +42,9 @@ import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../../util
 import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
 import { getVisitWindowEvents } from '../../utils/windowFocus';
 
+// The router matches a path with or without a trailing slash, so both belong to the same trial.
+const getTrialPath = () => window.location.pathname.replace(/\/+$/, '');
+
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
   const {
@@ -101,8 +104,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   const navigate = useNavigate();
   const visitOpen = useTrialVisitOpen();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const trialPath = useMemo(() => window.location.pathname, [index, funcIndex]);
+  const trialPath = useMemo(getTrialPath, [index, funcIndex]);
 
   // A first step shown as the startup preview was visible from then, so its first visit
   // starts when the preview appeared. Later visits start when they mount.
@@ -144,7 +146,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     let bypassResponseValidation = false;
     const route = window.location.href;
     // A stimulus can hold this callback past its visit, for example in a timer. The URL changes before the visit closes.
-    if (startupInteractionBlocked || visitOpen?.current === false || window.location.pathname !== trialPath) return;
+    if (startupInteractionBlocked || visitOpen?.current === false || getTrialPath() !== trialPath) return;
     try {
       if (isNextDisabled || isRecordingBlocked()) {
         return;

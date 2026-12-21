@@ -1,6 +1,8 @@
 import { MantineProvider } from '@mantine/core';
 import { Provider } from 'react-redux';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import {
+  BrowserRouter, Route, Routes, useNavigate,
+} from 'react-router';
 import {
   act, cleanup, fireEvent, render, screen, waitFor,
 } from '@testing-library/react';
@@ -11,11 +13,15 @@ import { ReactComponentController } from '../../../controllers/ReactComponentCon
 import { PreviousButton } from '../../../components/PreviousButton';
 import { ResponseBlock } from '../../../components/response/ResponseBlock';
 import type { ReactComponent, StudyConfig } from '../../../parser/types';
+import type { ParticipantData } from '../../../storage/types';
 import { useCurrentComponent, useCurrentIdentifier } from '../../../routes/utils';
 import { makeStudyConfig } from '../../../tests/utils';
 import { encryptIndex } from '../../../utils/encryptDecryptIndex';
 import { StudyStoreContext, studyStoreCreator, useStoreSelector } from '../../store';
-import type { JumpFunctionParameters, StimulusParams } from '../../types';
+import type {
+  FormElementProvenance, JumpFunctionParameters, StimulusParams, StoredProvenance,
+} from '../../types';
+import { getResumedProvenanceState } from '../../resumeProvenance';
 import { useNextStep } from '../useNextStep';
 import { TrialProvenanceBoundary } from '../useTrialProvenance';
 import { WindowEventsContext } from '../useWindowEvents';
@@ -25,8 +31,10 @@ type GoToNextStep = ReturnType<typeof useNextStep>['goToNextStep'];
 const mocks = vi.hoisted(() => ({
   modules: {} as Record<string, { default: unknown }>,
   saveAnswers: vi.fn(async (_answers: unknown) => {}),
-  saveGlobalStoreSubmission: vi.fn(async (_answers: unknown) => {}),
+  saveGlobalStoreSubmission: vi.fn(async (..._args: unknown[]) => {}),
   nextTrial: vi.fn(),
+  // Interaction history by trial, as storage would keep it across a reload.
+  provenance: {} as Record<string, unknown>,
 }));
 
 vi.mock('../../../utils/studyModules', async (importOriginal) => ({
@@ -38,8 +46,8 @@ vi.mock('../../../storage/storageEngineHooks', () => {
   const storageEngine = {
     saveAnswers: mocks.saveAnswers,
     saveGlobalStoreSubmission: mocks.saveGlobalStoreSubmission,
-    saveProvenance: async () => {},
-    getProvenance: async () => null,
+    saveProvenance: async (graph: unknown, identifier: string) => { mocks.provenance[identifier] = graph; },
+    getProvenance: async (identifier: string) => mocks.provenance[identifier] ?? null,
   };
   return { useStorageEngine: () => ({ storageEngine }) };
 });
@@ -47,6 +55,7 @@ vi.mock('../../../storage/storageEngineHooks', () => {
 let submitTiming: 'immediately' | 'on a zero-delay timer';
 // The navigation callback from each trial's latest render, as a stimulus timer would hold it.
 let callbacks: Record<string, GoToNextStep>;
+let navigateTo: (path: string) => void;
 
 function ChoiceStimulus({ setAnswer }: StimulusParams<unknown>) {
   const { goToNextStep } = useNextStep();
@@ -71,6 +80,7 @@ function CurrentTrial() {
   const answers = useStoreSelector((state) => state.answers);
   // The study's own Next button is a separate instance of the hook.
   const { goToNextStep, isNextDisabled } = useNextStep();
+  navigateTo = useNavigate();
   return (
     <>
       <output aria-label="Current trial">{identifier}</output>
@@ -91,7 +101,7 @@ async function waitForTrial(iteration: number) {
   });
 }
 
-async function renderStudy(globalVariables?: StudyConfig['globalVariables'], responseLocation?: 'sidebar') {
+async function renderStudy(globalVariables?: StudyConfig['globalVariables'], responseLocation?: 'sidebar', savedAnswers: ParticipantData['answers'] = {}) {
   const config = makeStudyConfig({
     globalVariables,
     components: {
@@ -114,7 +124,7 @@ async function renderStudy(globalVariables?: StudyConfig['globalVariables'], res
     skip: [],
   }, {
     userAgent: '', resolution: {}, language: '', ip: null,
-  }, {}, { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false }, 'participant', false, false);
+  }, savedAnswers, { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false }, 'participant', false, false);
 
   window.history.replaceState({}, '', `/study/${encryptIndex(0)}/${encryptIndex(0)}`);
   render(
@@ -147,6 +157,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   submitTiming = 'immediately';
   callbacks = {};
+  mocks.provenance = {};
   mocks.nextTrial.mockImplementation((_: JumpFunctionParameters<unknown>) => ({ component: 'choice' }));
   mocks.modules = { 'choice.tsx': { default: ChoiceStimulus }, 'adaptive.ts': { default: mocks.nextTrial } };
 });
@@ -200,6 +211,53 @@ test.each([true, false])('saves %s over the older copy in a sidebar response', a
   const saved = { [trialId(0)]: expect.objectContaining({ answer: { participantSelections: correct } }) };
   expect(mocks.saveAnswers).toHaveBeenCalledWith(expect.objectContaining(saved));
   expect(mocks.nextTrial).toHaveBeenLastCalledWith(expect.objectContaining({ answers: expect.objectContaining(saved) }));
+});
+
+test('keeps the answer when a trial is reopened after a reload', async () => {
+  const { store } = await renderStudy(undefined, 'sidebar');
+  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  await waitForTrial(1);
+  const history = mocks.provenance[trialId(0)] as StoredProvenance;
+  expect((getResumedProvenanceState(history.sidebar!) as FormElementProvenance).form).toEqual({ participantSelections: true });
+  const savedAnswers = structuredClone(store.getState().answers);
+  cleanup();
+
+  await renderStudy(undefined, 'sidebar', savedAnswers);
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await waitForTrial(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitForTrial(0);
+  mocks.saveAnswers.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await waitForTrial(1);
+
+  expect(mocks.saveAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
+    [trialId(0)]: expect.objectContaining({ answer: { participantSelections: true } }),
+  }));
+});
+
+test('records the answer in the history of a sidebar response when the study uses global variables', async () => {
+  await renderStudy({ score: { initialValue: 0 } }, 'sidebar');
+  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  await waitFor(() => expect(screen.getByLabelText('Current trial').textContent).toBe(trialId(1)));
+
+  expect(mocks.saveGlobalStoreSubmission.mock.calls[0][0]).toMatchObject({ [trialId(0)]: { answer: { participantSelections: true } } });
+  const history = mocks.saveGlobalStoreSubmission.mock.calls[0][4] as StoredProvenance;
+  expect((getResumedProvenanceState(history.sidebar!) as FormElementProvenance).form).toEqual({ participantSelections: true });
+
+  // Returning restores the accepted history, which must still contain the submitted state.
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitForTrial(0);
+});
+
+test('Next still works when only a trailing slash changes in the URL', async () => {
+  await renderStudy();
+  const path = `${window.location.pathname}/`;
+  act(() => navigateTo(path));
+  expect(window.location.pathname).toBe(path);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await waitForTrial(1);
 });
 
 test('a delayed callback from an earlier trial neither submits nor advances', async () => {
