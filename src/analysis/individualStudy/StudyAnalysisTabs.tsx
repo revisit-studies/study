@@ -25,6 +25,7 @@ import { LiveMonitorView } from './LiveMonitor/LiveMonitorView';
 import { AutoTimeoutSettings } from './LiveMonitor/AutoTimeoutSettings';
 import { SummaryView } from './summary/SummaryView';
 import { TableView } from './table/TableView';
+import { useReloadState } from './useReloadState';
 import { StatsView } from './stats/StatsView';
 import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { ManageView } from './management/ManageView';
@@ -99,16 +100,16 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
   const [studyConfig, setStudyConfig] = useState<ParsedConfig<StudyConfig> | undefined>(undefined);
   const [startupError, setStartupError] = useState<{ error: unknown } | null>(null);
 
-  const [includedParticipants, setIncludedParticipants] = useState<string[]>([...PARTICIPANT_STATUSES]);
+  const [includedParticipants, setIncludedParticipants] = useReloadState<string[]>(`analysis:${routeStudyId}:statuses`, [...PARTICIPANT_STATUSES]);
 
-  const [selectedStages, setSelectedStages] = useState<string[]>(['ALL']);
+  const [selectedStages, setSelectedStages] = useReloadState<string[]>(`analysis:${routeStudyId}:stages`, ['ALL']);
   const [availableStages, setAvailableStages] = useState<{ value: string; label: string }[]>([{ value: 'ALL', label: 'ALL' }]);
   const [stageColors, setStageColors] = useState<Record<string, string>>({});
   const [selectedParticipants, setSelectedParticipants] = useState<ParticipantDataWithStatus[]>([]);
-  const [selectedConfigs, setSelectedConfigs] = useState<string[]>(['ALL']);
+  const [selectedConfigs, setSelectedConfigs] = useReloadState<string[]>(`analysis:${routeStudyId}:configs`, ['ALL']);
   const [availableConfigs, setAvailableConfigs] = useState<{ value: string; label: string }[]>([{ value: 'ALL', label: 'ALL' }]);
   const [allConfigs, setAllConfigs] = useState<Record<string, StudyConfig>>({});
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(['ALL']);
+  const [selectedConditions, setSelectedConditions] = useReloadState<string[]>(`analysis:${routeStudyId}:conditions`, ['ALL']);
   const [availableConditions, setAvailableConditions] = useState<{ value: string; label: string }[]>([]);
 
   const { hasAudioRecording, hasScreenRecording, hasWebcamRecording } = useStudyRecordings(studyConfig);
@@ -157,7 +158,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
 
   const { value: expData, execute, status } = useAsync(
     getParticipantsData,
-    isStorageTab ? null : [studyConfig, storageEngine, canonicalStudyId ?? undefined],
+    isStorageTab || !studyConfig || !storageEngine ? null : [studyConfig, storageEngine, canonicalStudyId ?? undefined],
   );
   const { value: currentConfigHashValue, status: currentConfigStatus } = useAsync(
     getCurrentConfigHashForStudy,
@@ -263,6 +264,12 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
     return conditionFiltered.sort(sortByStartTime);
   }, [expData, includedParticipants, selectedStages, selectedConfigs, selectedConditions, studyUsesConditions]);
 
+  useEffect(() => {
+    setSelectedParticipants((previous) => visibleParticipants.filter(
+      (participant) => previous.some((selected) => selected.participantId === participant.participantId),
+    ));
+  }, [visibleParticipants]);
+
   // Load available stages
   const loadStages = useCallback(async () => {
     if (!canonicalStudyId || !storageEngine || isStorageTab) return;
@@ -351,6 +358,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
 
   // Load condition options from already-loaded participant data and clear selection when they change
   useEffect(() => {
+    if (!expData) return;
     if (allConditions.length === 0) {
       setAvailableConditions([]);
       setSelectedConditions(['ALL']);
@@ -369,7 +377,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
       return nextSelection.length > 0 ? nextSelection : ['ALL'];
     });
     setSelectedParticipants([]);
-  }, [allConditions]);
+  }, [allConditions, expData, setSelectedConditions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -642,7 +650,7 @@ export function StudyAnalysisTabs({ globalConfig }: { globalConfig: GlobalConfig
           <LoadingOverlay visible={!isStorageTab && status === 'pending'} />
           {storageAdminError && <Alert color="red" title="Datastore access unavailable">{storageAdminError}</Alert>}
 
-          {status === 'success' || isStorageTab ? (
+          {expData !== null || isStorageTab ? (
             <Tabs
               style={{
                 flexGrow: 1, display: 'flex', minHeight: 0, overflow: 'hidden',

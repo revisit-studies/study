@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import {
   render, act, cleanup, screen, fireEvent,
 } from '@testing-library/react';
@@ -220,6 +220,67 @@ describe('ParticipantRejectModal', () => {
     expect(screen.getByText(/participant list could not be refreshed/)).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo Reject Participant' })); });
     expect(refresh).toHaveBeenCalledTimes(2);
+    expect(mockStorageEngine!.undoRejectParticipant).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Undo Reject Participant' })).toBeNull();
+  });
+
+  test.each(['reject', 'restore'] as const)('retries only failed %s targets after refresh clears the table selection', async (operation) => {
+    const restoring = operation === 'restore';
+    const participants = ['failed', 'successful'].map((participantId) => makeParticipant({
+      participantId,
+      rejected: restoring ? { reason: 'test', timestamp: 1 } : false,
+    }));
+    const mutate = restoring ? mockStorageEngine!.undoRejectParticipant : mockStorageEngine!.rejectParticipant;
+    let fail = true;
+    mutate.mockImplementation(async (participantId: string) => {
+      if (participantId === 'failed' && fail) {
+        fail = false;
+        throw new Error('Storage unavailable');
+      }
+    });
+    function Harness() {
+      const [selected, setSelected] = useState(participants);
+      return <ParticipantRejectModal selectedParticipants={selected} refresh={async () => setSelected([])} />;
+    }
+    render(<Harness />);
+    const label = restoring ? 'Undo Reject Participants' : 'Reject Participants';
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: `${label} (2)` })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+    expect(screen.getByText(/failed.*Storage unavailable/)).toBeDefined();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+
+    expect(mutate.mock.calls.map(([participantId]) => participantId)).toEqual(['failed', 'successful', 'failed']);
+    expect(screen.queryByText(/Storage unavailable/)).toBeNull();
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+  });
+
+  test.each(['reject', 'restore'] as const)('uses the new selection after cancelling a failed %s dialog', async (operation) => {
+    const restoring = operation === 'restore';
+    const rejected = restoring ? { reason: 'test', timestamp: 1 } : false;
+    const mutate = restoring ? mockStorageEngine!.undoRejectParticipant : mockStorageEngine!.rejectParticipant;
+    mutate.mockRejectedValueOnce(new Error('Storage unavailable'));
+    const view = render(<ParticipantRejectModal selectedParticipants={[makeParticipant({ participantId: 'old', rejected })]} />);
+    const label = restoring ? 'Undo Reject Participant' : 'Reject Participant';
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: `${label} (1)` })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    view.rerender(<ParticipantRejectModal selectedParticipants={[makeParticipant({ participantId: 'new', rejected })]} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: `${label} (1)` })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+    expect(mutate.mock.calls.map(([participantId]) => participantId)).toEqual(['old', 'new']);
+  });
+
+  test('refreshes the footer participant after rejecting its captured target', async () => {
+    mockSearchParams = new URLSearchParams('participantId=p1');
+    mockStorageEngine!.getParticipantData
+      .mockResolvedValueOnce(makeParticipant({ participantId: 'p1' }))
+      .mockResolvedValueOnce(makeParticipant({ participantId: 'p1', rejected: { reason: 'test', timestamp: 1 } }));
+    await act(async () => { render(<ParticipantRejectModal selectedParticipants={[]} footer />); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reject' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reject Participant' })); });
+
+    expect(mockStorageEngine!.rejectParticipant).toHaveBeenCalledWith('p1', 'Rejected by admin');
+    expect(screen.getByRole('button', { name: 'Undo Reject' })).toBeDefined();
   });
 });

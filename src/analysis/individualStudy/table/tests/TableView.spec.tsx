@@ -1,7 +1,11 @@
-import { ReactNode } from 'react';
+import {
+  ReactNode, useState, Dispatch, SetStateAction,
+} from 'react';
 import type { isLightColor } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { render, cleanup, renderHook } from '@testing-library/react';
+import {
+  render, cleanup, renderHook, act,
+} from '@testing-library/react';
 import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
@@ -121,7 +125,7 @@ const defaultProps = {
   width: 800,
   stageColors: { DEFAULT: '#F05A30' },
   selectedParticipants: [] as ParticipantDataWithStatus[],
-  onSelectionChange: vi.fn<(participants: ParticipantDataWithStatus[]) => void>(),
+  onSelectionChange: vi.fn<Dispatch<SetStateAction<ParticipantDataWithStatus[]>>>(),
 };
 
 beforeEach(() => {
@@ -137,6 +141,34 @@ beforeEach(() => {
 // ── TableView ─────────────────────────────────────────────────────────────────
 
 describe('TableView', () => {
+  test('clears checked rows when the parent clears selection after refresh', () => {
+    const participant = makeParticipant();
+    const view = render(<TableView {...defaultProps} visibleParticipants={[participant]} selectedParticipants={[participant]} />);
+    expect(vi.mocked(useMantineReactTable).mock.calls.at(-1)?.[0].state?.rowSelection).toEqual({ [participant.participantId]: true });
+    view.rerender(<TableView {...defaultProps} visibleParticipants={[{ ...participant }]} selectedParticipants={[]} />);
+    expect(vi.mocked(useMantineReactTable).mock.calls.at(-1)?.[0].state?.rowSelection).toEqual({});
+    const options = vi.mocked(useMantineReactTable).mock.calls.at(-1)![0];
+    act(() => options.onRowSelectionChange?.(() => ({ [participant.participantId]: true })));
+    expect(defaultProps.onSelectionChange.mock.calls.at(-1)?.[0]).toBeTypeOf('function');
+    cleanup();
+  });
+
+  test('applies batched range selection updates to queued parent state', () => {
+    const participants = [makeParticipant({ participantId: 'p1' }), makeParticipant({ participantId: 'p2' })];
+    function Harness() {
+      const [selected, setSelected] = useState<ParticipantDataWithStatus[]>([]);
+      return <TableView {...defaultProps} visibleParticipants={participants} selectedParticipants={selected} onSelectionChange={setSelected} />;
+    }
+    render(<Harness />);
+    const update = vi.mocked(useMantineReactTable).mock.calls.at(-1)![0].onRowSelectionChange!;
+    act(() => {
+      update((previous) => ({ ...previous, p1: true }));
+      update((previous) => ({ ...previous, p2: true }));
+    });
+    expect(vi.mocked(useMantineReactTable).mock.calls.at(-1)?.[0].state?.rowSelection).toEqual({ p1: true, p2: true });
+    cleanup();
+  });
+
   test('uses saved scores in the correctness column', () => {
     const studyConfig = createMockStudyConfig({
       components: {
