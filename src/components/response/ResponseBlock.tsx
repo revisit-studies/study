@@ -869,8 +869,9 @@ export function ResponseBlock({
       // The mount effect below records the first form, including any answer that is already set.
       if (!form) return;
       const merged = mergeReactiveAnswers(responsesWithDefaults, form, latest);
-      if (merged === form) return;
-      answerValidator.setValues(merged);
+      if (isEqual(merged, form)) return;
+      // Set only the reactive answers: the recorded form can be older than an edit that is still being applied.
+      answerValidator.setValues(mergeReactiveAnswers(responsesWithDefaults, {}, latest));
       recordForm(merged);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

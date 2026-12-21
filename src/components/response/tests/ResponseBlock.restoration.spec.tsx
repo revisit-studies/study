@@ -117,6 +117,30 @@ test('retained controller state overrides older saved answers before conditional
   expect(store.store.getState().trialValidation.trial_0.sidebar.values).toEqual({ controller: 'yes' });
 });
 
+test('hiding a stimulus answer keeps the choice that hid it', async () => {
+  const visibleIf = { responseId: 'controller', comparison: 'equals', value: 'yes' } as const;
+  const { store, actions } = await restore({}, { controller: 'yes', dependent: '' }, {
+    type: 'questionnaire',
+    response: [
+      {
+        id: 'controller', type: 'radio', prompt: 'Show details?', options: ['yes', 'no'],
+      },
+      { id: 'always', type: 'reactive', prompt: 'Always shown' },
+      {
+        id: 'conditional', type: 'reactive', prompt: 'Sometimes shown', visibleIf,
+      },
+    ],
+  });
+  act(() => { store.dispatch(actions.setReactiveAnswers({ always: 'A', conditional: 'B' })); });
+  await waitFor(() => expect(store.getState().trialValidation.trial_0.belowStimulus.values).toEqual({ controller: 'yes', always: 'A', conditional: 'B' }));
+
+  fireEvent.click(screen.getByRole('radio', { name: 'no' }));
+
+  await waitFor(() => expect(store.getState().reactiveAnswers).toEqual({ always: 'A' }));
+  expect((screen.getByRole('radio', { name: 'no' }) as HTMLInputElement).checked).toBe(true);
+  expect(store.getState().trialValidation.trial_0.belowStimulus.values).toEqual({ controller: 'no', always: 'A' });
+});
+
 test('an empty retained form does not resurrect older conditional answers', async () => {
   const sidebar = formGraph({ controller: 'no' });
   const belowStimulus = formGraph({});
