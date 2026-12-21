@@ -20,6 +20,7 @@ import { ReplayLayout, useReplayContext } from '../../store/hooks/useReplay';
 
 type ScreenRecordingReplayProps = {
   webcamOnly?: boolean;
+  onScreenRecordingPending?: (pending: boolean) => void;
 };
 
 type WebcamDrag = {
@@ -142,7 +143,7 @@ function WebcamReplayOverlay({
   );
 }
 
-export function ScreenRecordingReplay({ webcamOnly = false }: ScreenRecordingReplayProps) {
+export function ScreenRecordingReplay({ webcamOnly = false, onScreenRecordingPending }: ScreenRecordingReplayProps) {
   const [searchParams] = useSearchParams();
   const participantId = useMemo(
     () => searchParams.get('participantId') || undefined,
@@ -217,17 +218,18 @@ export function ScreenRecordingReplay({ webcamOnly = false }: ScreenRecordingRep
               throw new Error('Participant ID is required to load recordings');
             }
 
-            const safeGetRecording = async (getRecording: () => Promise<string | null>) => {
+            async function safeGetRecording<T>(getRecording: () => Promise<T>) {
               try {
                 return await getRecording();
               } catch {
                 return null;
               }
-            };
-            const [screenUrl, webcamUrl] = await Promise.all([
-              safeGetRecording(() => storageEngine.getScreenRecordingUrl(assetIdentifier, participantId)),
+            }
+            const [screen, webcamUrl] = await Promise.all([
+              safeGetRecording(() => storageEngine.getScreenRecordingLookup(assetIdentifier, participantId)),
               safeGetRecording(() => storageEngine.getWebcamRecordingUrl(assetIdentifier, participantId)),
             ]);
+            const screenUrl = screen?.url ?? null;
 
             if (cancelled) {
               releaseUrl(screenUrl);
@@ -241,6 +243,7 @@ export function ScreenRecordingReplay({ webcamOnly = false }: ScreenRecordingRep
             const hasWebcamRecording = !!webcamUrl;
             const hasVideoRecording = hasScreenRecording || hasWebcamRecording;
 
+            onScreenRecordingPending?.(screen?.pending === true);
             setHasScreenVideo(hasScreenRecording);
             setHasWebcamVideo(hasWebcamRecording);
             storeDispatch(setAnalysisHasScreenRecording(hasScreenRecording));
@@ -293,6 +296,7 @@ export function ScreenRecordingReplay({ webcamOnly = false }: ScreenRecordingRep
       assetIdentifier,
       identifier, storageEngine,
       participantId,
+      onScreenRecordingPending,
       storeDispatch,
       setAnalysisHasScreenRecording,
       setAnalysisHasWebcamRecording,

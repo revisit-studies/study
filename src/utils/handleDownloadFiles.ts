@@ -1,4 +1,6 @@
 import type JSZip from 'jszip';
+import { createElement } from 'react';
+import { openConfirmModal, openModal } from '@mantine/modals';
 import { GLOBAL_STORE_TASK } from '../store/globalStoreProvenance';
 import { getGlobalStoreHistory } from '../store/globalStoreHistory';
 import { StorageEngine } from '../storage/engines/types';
@@ -7,6 +9,7 @@ import { getLegacyStoredAnswerProvenance } from '../store/provenance';
 import type { StoredAnswer } from '../store/types';
 import { loadJsZip } from './deferredModules';
 import { showNotification } from './notifications';
+import { CONVERSION_PENDING_WINDOW_MS } from '../storage/engines/utils/screenRecordingConversion';
 
 type DownloadAnswer = Pick<StoredAnswer, 'endTime' | 'startTime' | 'componentName' | 'trialOrder'>
   & Partial<Pick<StoredAnswer, 'identifier' | 'assetIdentifier'>>;
@@ -281,34 +284,61 @@ async function downloadParticipantsRecordings({
   namePrefix: string;
   includeScreen: boolean;
   includeWebcam: boolean;
-  zip?: JSZip;
+  zip: JSZip;
 }) {
-  const recordingsZip = zip || await createZip();
   const recordingTypes: RecordingType[] = [
     ...(includeScreen ? ['screenRecording' as const] : []),
     ...(includeWebcam ? ['webcamRecording' as const] : []),
   ];
 
-  await Promise.all(recordingTypes.map(async (recordingType) => {
+  return Promise.all(recordingTypes.map(async (recordingType) => {
     try {
-      const recordingUrl = await getTaskRecordingUrl({
-        storageEngine,
-        participantId,
-        identifier,
-        recordingType,
-      });
       const memberName = includeScreen && !includeWebcam
         ? `${namePrefix}_${participantId}_${identifier}.webm`
         : `${namePrefix}_${participantId}_${identifier}_${recordingType}.webm`;
-      await loadAssetToZip(recordingsZip, memberName, recordingUrl);
+      if (recordingType === 'screenRecording') {
+        const { url, pending } = await storageEngine.getScreenRecordingLookup(identifier, participantId);
+        if (pending) return memberName;
+        await loadAssetToZip(zip, memberName, await storageEngine.getAsset(url));
+      } else {
+        await loadAssetToZip(zip, memberName, await storageEngine.getWebcamRecording(identifier, participantId));
+      }
     } catch (error) {
       console.warn(`Failed to fetch ${recordingType} for ${identifier}:`, error);
     }
+    return null;
   }));
+}
 
-  if (!zip) {
-    downloadZip(recordingsZip, `${namePrefix}_${participantId}_${identifier}_${recordingArchiveName(includeScreen, includeWebcam)}.zip`);
+async function confirmPendingRecordings(pending: string[], hasAvailableRecordings: boolean) {
+  const minutes = CONVERSION_PENDING_WINDOW_MS / 60_000;
+  const summary = hasAvailableRecordings
+    ? 'This ZIP will omit the screen recordings listed below because they are still processing.'
+    : 'There are no recordings ready to include in the ZIP. The screen recordings listed below are still processing.';
+  const retry = `Wait up to ${minutes} minutes after upload, then use the recordings download button again.`;
+  const omittedRecordings = createElement(
+    'ul',
+    { style: { maxHeight: '12rem', overflow: 'auto', overflowWrap: 'anywhere' } },
+    pending.map((name) => createElement('li', { key: name }, name)),
+  );
+  const dialog = {
+    title: 'Screen recordings still processing',
+    children: createElement('div', null, createElement('p', null, `${summary} ${retry}`), omittedRecordings),
+  };
+
+  if (!hasAvailableRecordings) {
+    openModal(dialog);
+    return false;
   }
+
+  return new Promise<boolean>((resolve) => {
+    openConfirmModal({
+      ...dialog,
+      labels: { cancel: 'Cancel', confirm: 'Download partial ZIP' },
+      onConfirm: () => resolve(true),
+      onClose: () => resolve(false),
+    });
+  });
 }
 
 export async function downloadParticipantsRecordingsZip({
@@ -333,13 +363,14 @@ export async function downloadParticipantsRecordingsZip({
     const entries = await getParticipantRecordingEntries(storageEngine, participant);
     return Promise.all(entries.map(async ({ storedIdentifier, answer }) => {
       const identifier = answer.assetIdentifier || answer.identifier || storedIdentifier;
-      await downloadParticipantsRecordings({
+      return downloadParticipantsRecordings({
         storageEngine, participantId: participant.participantId, identifier, namePrefix, includeScreen, includeWebcam, zip,
       });
     }));
   });
 
-  await Promise.all(recordingPromises);
+  const pending = (await Promise.all(recordingPromises)).flat(2).filter((name) => name !== null);
+  if (pending.length && !await confirmPendingRecordings(pending, Object.keys(zip.files).length > 0)) return;
 
   await downloadZip(zip, `${namePrefix}_${recordingArchiveName(includeScreen, includeWebcam)}.zip`);
 }

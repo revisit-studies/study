@@ -62,6 +62,7 @@ vi.mock('@mantine/core', () => ({
     <img src={src} onLoad={onLoad} onError={onError} alt="img" />
   ),
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  Alert: ({ children, role }: { children: ReactNode; role: string }) => <div role={role}>{children}</div>,
   Box: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Center: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Title: ({ children }: { children: ReactNode }) => <h1>{children}</h1>,
@@ -106,8 +107,14 @@ vi.mock('../../components/response/ResponseBlock', () => ({
 }));
 
 vi.mock('../../components/screenRecording/ScreenRecordingReplay', () => ({
-  ScreenRecordingReplay: ({ webcamOnly }: { webcamOnly?: boolean }) => (
-    <div>{webcamOnly ? 'WebcamOnlyReplay' : 'ScreenRecordingReplay'}</div>
+  ScreenRecordingReplay: ({ webcamOnly, onScreenRecordingPending }: {
+    webcamOnly?: boolean;
+    onScreenRecordingPending?: (pending: boolean) => void;
+  }) => (
+    <div>
+      {webcamOnly ? 'WebcamOnlyReplay' : 'ScreenRecordingReplay'}
+      <button type="button" onClick={() => onScreenRecordingPending?.(true)}>Report pending upload</button>
+    </div>
   ),
 }));
 
@@ -937,7 +944,7 @@ describe('ComponentController — effect coverage (render-based)', () => {
     await waitFor(() => expect(setAnalysisCanPlaySpy).toHaveBeenCalledTimes(2));
   });
 
-  test('ScreenRecordingReplay rendered when studyHasScreenRecording+isAnalysis+canPlay', async () => {
+  test('keeps the pending replay warning after falling back to the stimulus and clears it on navigation', () => {
     vi.mocked(useCurrentComponent).mockReturnValue('testTrial');
     vi.mocked(useIsAnalysis).mockReturnValue(true);
     vi.mocked(useStorageEngine).mockReturnValue({
@@ -966,8 +973,17 @@ describe('ComponentController — effect coverage (render-based)', () => {
       (selector) => selector(stableStateCanPlay),
     );
 
-    const { container } = render(<ComponentController />);
-    await waitFor(() => expect(container.textContent).toContain('ScreenRecordingReplay'));
+    const view = render(<ComponentController />);
+    fireEvent.click(view.getByRole('button', { name: 'Report pending upload' }));
+    stableStateCanPlay.analysisCanPlayScreenRecording = false;
+    view.rerender(<ComponentController />);
+
+    expect(view.queryByText('ScreenRecordingReplay')).toBeNull();
+    expect(view.getByRole('status').textContent).toMatch(/still processing.*15 minutes.*reload/i);
+
+    vi.mocked(useCurrentIdentifier).mockReturnValue('another_trial_0');
+    view.rerender(<ComponentController />);
+    expect(view.queryByRole('status')).toBeNull();
   });
 
   test('webcam-only replay renders alongside the stimulus', async () => {

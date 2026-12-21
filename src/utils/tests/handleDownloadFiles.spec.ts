@@ -2,6 +2,8 @@ import {
   afterEach, beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import JSZip from 'jszip';
+import { openConfirmModal, openModal } from '@mantine/modals';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   downloadConfigFile,
   downloadConfigFilesZip,
@@ -23,12 +25,15 @@ vi.mock('../deferredModules', async (importOriginal) => {
 });
 
 vi.mock('../notifications', () => ({ showNotification: vi.fn() }));
+vi.mock('@mantine/modals', () => ({ openConfirmModal: vi.fn(), openModal: vi.fn() }));
 
 const mockUrl = 'blob:mock-object-url';
 
 let clickSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  vi.mocked(openConfirmModal).mockClear();
+  vi.mocked(openModal).mockClear();
   zipLoader.failure = null;
   URL.createObjectURL = vi.fn(() => mockUrl);
   URL.revokeObjectURL = vi.fn();
@@ -286,10 +291,83 @@ describe('downloadParticipantsAudioZip', () => {
 });
 
 describe('downloadParticipantsRecordingsZip', () => {
+  test.each(['confirm', 'cancel'])('warns before downloading a ZIP that omits a pending upload (%s)', async (choice) => {
+    const screenUrl = 'https://example.com/recording.webm';
+    const storageEngine = makeStorageEngine({
+      getScreenRecordingLookup: vi.fn(async (identifier) => ({
+        pending: identifier === 'pending_0',
+        url: identifier === 'ready_0' ? screenUrl : null,
+      })),
+      getAsset: vi.fn(async (url) => url),
+    });
+    const participants = [{
+      participantId: 'p1',
+      answers: Object.fromEntries(['pending', 'ready', 'missing'].map((name) => [`${name}_0`, {
+        endTime: 1000, startTime: 0, componentName: name, trialOrder: '0',
+      }])),
+    }];
+    const options = {
+      storageEngine, participants, studyId: 'study', includeScreen: true, includeWebcam: false,
+    };
+
+    const download = downloadParticipantsRecordingsZip(options);
+    await expect.poll(() => vi.mocked(openConfirmModal).mock.calls.length).toBe(1);
+    expect(clickSpy).not.toHaveBeenCalled();
+    const [dialog] = vi.mocked(openConfirmModal).mock.calls[0];
+    const warning = renderToStaticMarkup(dialog.children);
+    expect(warning).toMatch(/15 minutes.*download/i);
+    expect(warning).toContain('study_p1_pending_0.webm');
+    expect(warning).not.toContain('study_p1_missing_0.webm');
+    if (choice === 'confirm') dialog.onConfirm?.();
+    dialog.onClose?.();
+    await download;
+
+    if (choice === 'cancel') {
+      expect(clickSpy).not.toHaveBeenCalled();
+      return;
+    }
+    expect(clickSpy).toHaveBeenCalledOnce();
+    const [zipBlob] = vi.mocked(URL.createObjectURL).mock.calls[0];
+    const archive = await JSZip.loadAsync(zipBlob as Blob);
+    expect(Object.keys(archive.files)).toEqual(['study_p1_ready_0.webm']);
+  });
+
+  test('shows retry guidance instead of downloading an empty ZIP when all uploads are pending', async () => {
+    const storageEngine = makeStorageEngine({
+      getScreenRecordingLookup: vi.fn()
+        .mockResolvedValueOnce({ url: null, pending: true })
+        .mockResolvedValueOnce({ url: 'https://example.com/ready.webm', pending: false }),
+      getAsset: vi.fn(async (url) => url),
+    });
+    const participants = [{
+      participantId: 'p1',
+      answers: {
+        trial_0: {
+          endTime: 1000, startTime: 0, componentName: 'trial', trialOrder: '0',
+        },
+      },
+    }];
+    const options = {
+      storageEngine, participants, studyId: 'study', includeScreen: true, includeWebcam: false,
+    };
+
+    await downloadParticipantsRecordingsZip(options);
+    expect(openConfirmModal).not.toHaveBeenCalled();
+    expect(openModal).toHaveBeenCalledOnce();
+    expect(clickSpy).not.toHaveBeenCalled();
+    const [dialog] = vi.mocked(openModal).mock.calls[0];
+    expect(renderToStaticMarkup(dialog?.children)).toMatch(/15 minutes.*download/);
+
+    await downloadParticipantsRecordingsZip(options);
+    expect(openModal).toHaveBeenCalledOnce();
+    expect(clickSpy).toHaveBeenCalledOnce();
+  });
+
   test('fetches screen recordings for each completed trial and downloads zip', async () => {
     const screenUrl = 'https://example.com/recording.webm';
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn(async () => screenUrl),
+      getScreenRecordingUrl: vi.fn(async () => screenUrl),
+      getAsset: vi.fn(async (url) => url),
     });
     const participants = [{
       participantId: 'p1',
@@ -304,14 +382,15 @@ describe('downloadParticipantsRecordingsZip', () => {
       storageEngine, participants, studyId: 'my-study', includeScreen: true, includeWebcam: false,
     });
 
-    expect((storageEngine.getScreenRecording as ReturnType<typeof vi.fn>)).toHaveBeenCalled();
+    expect((storageEngine.getScreenRecordingUrl as ReturnType<typeof vi.fn>)).toHaveBeenCalled();
     expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
     expect(clickSpy).toHaveBeenCalledOnce();
   });
 
   test('keeps the legacy screen-only archive and member names', async () => {
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn(async () => 'https://example.com/recording.webm'),
+      getScreenRecordingUrl: vi.fn(async () => 'https://example.com/recording.webm'),
+      getAsset: vi.fn(async (url) => url),
     });
     const participants = [{
       participantId: 'p1',
@@ -339,7 +418,8 @@ describe('downloadParticipantsRecordingsZip', () => {
 
   test('uses the stored identifier for dynamic recording tasks', async () => {
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn(async () => 'https://example.com/recording.webm'),
+      getScreenRecordingUrl: vi.fn(async () => 'https://example.com/recording.webm'),
+      getAsset: vi.fn(async (url) => url),
     });
     const participants = [{
       participantId: 'p1',
@@ -354,12 +434,13 @@ describe('downloadParticipantsRecordingsZip', () => {
       storageEngine, participants, studyId: 'my-study', includeScreen: true, includeWebcam: false,
     });
 
-    expect(storageEngine.getScreenRecording).toHaveBeenCalledWith('dynamic_generated_0', 'p1');
+    expect(storageEngine.getScreenRecordingUrl).toHaveBeenCalledWith('dynamic_generated_0', 'p1');
   });
 
   test('skips trials where endTime is 0 (not completed)', async () => {
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn(async () => 'https://example.com/rec.webm'),
+      getScreenRecordingUrl: vi.fn(async () => 'https://example.com/rec.webm'),
+      getAsset: vi.fn(async (url) => url),
     });
     const participants = [{
       participantId: 'p1',
@@ -374,7 +455,7 @@ describe('downloadParticipantsRecordingsZip', () => {
       storageEngine, participants, studyId: 'my-study', includeScreen: true, includeWebcam: false,
     });
 
-    expect((storageEngine.getScreenRecording as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+    expect((storageEngine.getScreenRecordingUrl as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalledOnce();
   });
 
@@ -388,9 +469,9 @@ describe('downloadParticipantsRecordingsZip', () => {
     expect(clickSpy).toHaveBeenCalledOnce();
   });
 
-  test('continues and downloads zip when getScreenRecording throws', async () => {
+  test('continues and downloads zip when getScreenRecordingUrl throws', async () => {
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn().mockRejectedValue(new Error('Storage error')),
+      getScreenRecordingUrl: vi.fn().mockRejectedValue(new Error('Storage error')),
     });
     const participants = [{
       participantId: 'p1',
@@ -411,7 +492,8 @@ describe('downloadParticipantsRecordingsZip', () => {
 
   test('fetches webcam recordings into the same recordings zip', async () => {
     const storageEngine = makeStorageEngine({
-      getScreenRecording: vi.fn(async () => 'https://example.com/screen.webm'),
+      getScreenRecordingUrl: vi.fn(async () => 'https://example.com/screen.webm'),
+      getAsset: vi.fn(async (url) => url),
       getWebcamRecording: vi.fn(async () => 'https://example.com/webcam.webm'),
     });
     const participants = [{
@@ -431,8 +513,9 @@ describe('downloadParticipantsRecordingsZip', () => {
       includeWebcam: true,
     });
 
-    expect(storageEngine.getScreenRecording).toHaveBeenCalledWith('trial_0', 'p1');
+    expect(storageEngine.getScreenRecordingUrl).toHaveBeenCalledWith('trial_0', 'p1');
     expect(storageEngine.getWebcamRecording).toHaveBeenCalledWith('trial_0', 'p1');
+    expect(openConfirmModal).not.toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalledOnce();
   });
 });
