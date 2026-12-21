@@ -5,7 +5,7 @@ import {
   isParticipantData, rebuildSequenceAllocator, retrySequenceAllocation, SEQUENCE_ALLOCATION_ATTEMPTS, waitForAllocationRetry,
 } from './utils/storageEngineHelpers';
 import {
-  getParticipantLockKey, StageAllocation, SequenceRowContext, REVISIT_MODE, RuntimeStudySettings, SequenceAssignment, SnapshotDocContent, StorageObject, StorageObjectType, StoredUser, CloudStorageEngine, UserWrapped, cleanupModes, consumesCapacity, getStageAllocationFromAssignments, applyStageUpdates, StageData, SequenceAssignmentAllocation, SequenceAllocator,
+  getParticipantLockKey, StageAllocation, SequenceRowContext, REVISIT_MODE, RuntimeStudySettings, SequenceAssignment, SnapshotDocContent, StorageObject, StorageObjectType, StoredUser, CloudStorageEngine, UserWrapped, cleanupModes, consumesCapacity, getStageAllocationFromAssignments, applyStageUpdates, StageData, SequenceAssignmentAllocation, SequenceAllocator, SNAPSHOT_DIRECTORY_SUFFIXES,
 } from './types';
 import { SnapshotParticipantCounts } from './utils/snapshotParticipantCounts';
 import { fetchFreshStorageObject } from './utils/fetchFreshStorageObject';
@@ -1107,20 +1107,41 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
       const failure = results.find((result) => result.status === 'rejected');
       if (failure) throw failure.reason;
     }
+    return files;
   }
 
   protected async _deleteDirectory(path: string, recursive = false) {
-    const bucket = this.supabase.storage.from('revisit');
     const files = await this.listSnapshotFiles(path, recursive);
+    await this.deleteSnapshotFiles(files);
+  }
+
+  private async deleteSnapshotFiles(files: readonly string[]) {
+    const bucket = this.supabase.storage.from('revisit');
     for (let index = 0; index < files.length; index += SNAPSHOT_FILE_BATCH_SIZE) {
       const batch = files.slice(index, index + SNAPSHOT_FILE_BATCH_SIZE);
       // eslint-disable-next-line no-await-in-loop
       const { data, error } = await bucket.remove(batch);
-      if (error) throw new Error(`Failed to delete directory ${path}`, { cause: error });
+      if (error) throw new Error(`Failed to delete snapshot files starting with ${batch[0]}`, { cause: error });
       const deleted = new Set(data.map(({ name }) => name));
       const missing = batch.find((file) => !deleted.has(file));
       if (missing) throw new Error(`Supabase did not confirm deletion of ${missing}`);
     }
+  }
+
+  protected override async _deleteSnapshotStorage(target: string, backedUpPaths?: readonly string[]) {
+    if (!backedUpPaths) return super._deleteSnapshotStorage(target);
+
+    const listLiveFiles = async () => (await Promise.all(SNAPSHOT_DIRECTORY_SUFFIXES.map((suffix) => (
+      this.listSnapshotFiles(`${target}${suffix}`, suffix !== '')
+    )))).flat();
+    const backedUp = new Set(backedUpPaths);
+    const files = await listLiveFiles();
+    if (files.some((path) => !backedUp.has(path))) return false;
+    if (files.length === 0) return true;
+
+    // Delete the checked paths only. A fresh listing could include unbacked uploads.
+    await this.deleteSnapshotFiles(files);
+    return (await listLiveFiles()).length === 0;
   }
 
   protected async _copyRealtimeData(source: string, target: string) {

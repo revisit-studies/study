@@ -878,7 +878,7 @@ export abstract class StorageEngine {
     return this._directoryExists(path);
   }
 
-  // Firebase can traverse subdirectories and reports the source paths it copied.
+  // Cloud engines report the source paths they copied for backup-based cleanup.
   protected abstract _copyDirectory(source: string, target: string, recursive?: boolean): Promise<string[] | void>;
 
   // Deletes a storage directory. Firebase only traverses subdirectories when requested.
@@ -3476,6 +3476,16 @@ export abstract class StorageEngine {
         });
       }
 
+      // Storage and assignment cleanup are separate. Check Supabase again before the overlay.
+      if (this.getEngine() === 'supabase' && !await this._deleteSnapshotStorage(originalName, [])) {
+        return {
+          status: 'FAILED',
+          error: {
+            title: 'Failed to restore snapshot.',
+            message: 'Files arrived before the restore and were left in live storage. Try restoring again to back them up first.',
+          },
+        };
+      }
       await this.copySnapshotDirectories(snapshotName, originalName);
       await this._copyRealtimeData(snapshotName, originalName);
       successNotifications.push({
