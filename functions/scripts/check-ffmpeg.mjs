@@ -1,4 +1,5 @@
-// Verifies the bundled FFmpeg binary can produce the WebM output the function writes.
+// Verifies the bundled FFmpeg binary has the encoders the functions use: WebM for
+// convertScreenRecording and 16-bit PCM WAV for transcribeAudio.
 // Run on Linux (CI) to match the Cloud Functions runtime.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -14,7 +15,7 @@ const run = (args) => execFileSync(ffmpegPath, ['-hide_banner', ...args], { enco
 console.log(run(['-version']).split('\n')[0]);
 
 const encoders = run(['-encoders']);
-for (const encoder of ['libvpx-vp9', 'libopus']) {
+for (const encoder of ['libvpx-vp9', 'libopus', 'pcm_s16le']) {
   if (!new RegExp(`\\s${encoder}\\s`).test(encoders)) {
     throw new Error(`FFmpeg binary is missing the ${encoder} encoder`);
   }
@@ -36,4 +37,4 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('FFmpeg supports libvpx-vp9 and libopus WebM output');
+console.log('FFmpeg supports libvpx-vp9 and libopus WebM output and pcm_s16le WAV output');
