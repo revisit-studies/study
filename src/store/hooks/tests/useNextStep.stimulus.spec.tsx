@@ -8,6 +8,7 @@ import {
   afterEach, beforeEach, expect, test, vi,
 } from 'vitest';
 import { ReactComponentController } from '../../../controllers/ReactComponentController';
+import { PreviousButton } from '../../../components/PreviousButton';
 import type { ReactComponent, StudyConfig } from '../../../parser/types';
 import { useCurrentComponent, useCurrentIdentifier } from '../../../routes/utils';
 import { makeStudyConfig } from '../../../tests/utils';
@@ -37,6 +38,7 @@ vi.mock('../../../storage/storageEngineHooks', () => {
     saveAnswers: mocks.saveAnswers,
     saveGlobalStoreSubmission: mocks.saveGlobalStoreSubmission,
     saveProvenance: async () => {},
+    getProvenance: async () => null,
   };
   return { useStorageEngine: () => ({ storageEngine }) };
 });
@@ -66,12 +68,13 @@ function CurrentTrial() {
   const identifier = useCurrentIdentifier();
   const config = useStoreSelector((state) => state.config.components[component]) as ReactComponent | undefined;
   const answers = useStoreSelector((state) => state.answers);
-  // The study's own Next button is a separate instance of the hook that outlives each trial.
+  // The study's own Next button is a separate instance of the hook.
   const { goToNextStep, isNextDisabled } = useNextStep();
   return (
     <>
       <output aria-label="Current trial">{identifier}</output>
       <button type="button" disabled={isNextDisabled} onClick={() => goToNextStep()}>Next</button>
+      <PreviousButton />
       {config && <ReactComponentController currentConfig={config} answers={answers} />}
     </>
   );
@@ -128,6 +131,12 @@ async function renderStudy(globalVariables?: StudyConfig['globalVariables']) {
     </Provider>,
   );
   await waitForTrial(0);
+  act(() => {
+    // The response blocks that normally report these locations are not rendered here.
+    (['aboveStimulus', 'belowStimulus', 'sidebar'] as const).forEach((location) => studyStore.store.dispatch(studyStore.actions.updateResponseBlockValidation({
+      identifier: trialId(0), location, status: true, values: {},
+    })));
+  });
   return studyStore;
 }
 
@@ -166,13 +175,7 @@ test.each([
 });
 
 test.each([true, false])('saves %s when the study uses global variables', async (correct) => {
-  const { store, actions } = await renderStudy({ score: { initialValue: 0 } });
-  act(() => {
-    // The response blocks that normally report these locations are not rendered here.
-    (['aboveStimulus', 'belowStimulus', 'sidebar'] as const).forEach((location) => store.dispatch(actions.updateResponseBlockValidation({
-      identifier: trialId(0), location, status: true, values: {},
-    })));
-  });
+  const { store } = await renderStudy({ score: { initialValue: 0 } });
 
   fireEvent.click(screen.getByRole('button', { name: correct ? 'Correct' : 'Incorrect' }));
   await waitFor(() => expect(screen.getByLabelText('Current trial').textContent).toBe(trialId(1)));
@@ -201,4 +204,46 @@ test('a delayed callback from an earlier trial neither submits nor advances', as
   expect(window.location.href).toBe(href);
   expect(mocks.saveAnswers).not.toHaveBeenCalled();
   expect(store.getState().answers).toBe(answers);
+});
+
+test('a pending stimulus callback cannot submit again while navigation is still rendering', async () => {
+  await renderStudy();
+  const delayed = callbacks[trialId(0)];
+
+  await act(async () => {
+    screen.getByRole('button', { name: 'Next' }).click();
+    await delayed();
+  });
+  await waitForTrial(1);
+
+  expect(mocks.saveAnswers).toHaveBeenCalledTimes(1);
+});
+
+test.each([undefined, { score: { initialValue: 0 } }])('a delayed callback from an earlier visit does not submit a revisited trial (global variables: %o)', async (globalVariables) => {
+  const { store, actions } = await renderStudy(globalVariables);
+  act(() => {
+    store.dispatch(actions.updateResponseBlockValidation({
+      identifier: trialId(0), location: 'stimulus', status: true, values: { participantSelections: true },
+    }));
+  });
+  const delayed = callbacks[trialId(0)];
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await waitForTrial(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitForTrial(0);
+  mocks.saveAnswers.mockClear();
+  mocks.saveGlobalStoreSubmission.mockClear();
+  const { answers } = store.getState();
+  const { href } = window.location;
+
+  await act(async () => { await delayed(); });
+
+  expect(window.location.href).toBe(href);
+  expect(mocks.saveAnswers).not.toHaveBeenCalled();
+  expect(mocks.saveGlobalStoreSubmission).not.toHaveBeenCalled();
+  expect(store.getState().answers).toBe(answers);
+
+  // The revisit's own controls still work.
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await waitForTrial(1);
 });

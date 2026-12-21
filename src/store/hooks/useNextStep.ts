@@ -27,6 +27,7 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromAllLocations';
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
+import { useTrialVisitOpen } from './useTrialProvenance';
 import { useWindowEvents } from './useWindowEvents';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
@@ -99,6 +100,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     ?? [], [correctAnswers, storedAnswer?.correctAnswer, resolvedComponentConfig]);
 
   const navigate = useNavigate();
+  const visitOpen = useTrialVisitOpen();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const trialPath = useMemo(() => window.location.pathname, [index, funcIndex]);
 
@@ -141,8 +143,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     let navigated = false;
     let bypassResponseValidation = false;
     const route = window.location.href;
-    // A stimulus can hold this callback past its trial, for example in a timer.
-    if (startupInteractionBlocked || window.location.pathname !== trialPath) return;
+    // A stimulus can hold this callback past its visit, for example in a timer. The URL changes before the visit closes.
+    if (startupInteractionBlocked || visitOpen?.current === false || window.location.pathname !== trialPath) return;
     try {
       if (isNextDisabled || isRecordingBlocked()) {
         return;
@@ -496,7 +498,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
       if (!usesGlobalStore && !navigated) advancingLegacyVisit.current = false;
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialPath, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, visitOpen, trialPath, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked(),
