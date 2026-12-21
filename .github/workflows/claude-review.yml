@@ -1,0 +1,50 @@
+name: Claude Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+jobs:
+  review:
+    # Skip forks of this repository and bots. Skip drafts unless someone comments "@claude review".
+    if: >-
+      github.repository_owner == 'revisit-studies' &&
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+          startsWith(github.event.comment.body, '@claude review'))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ env.PR_NUMBER }}/head
+
+      # The action only accepts requests from users with write access and skips pull requests from forks.
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Review pull request #${{ env.PR_NUMBER }} in ${{ github.repository }}.
+
+            Read AGENTS.md first and apply its rules. Look for correctness bugs, regressions,
+            and security problems introduced by this pull request. Read the surrounding code to
+            confirm each issue before reporting it, and skip style nitpicks that lint would catch.
+
+            Post each confirmed issue as an inline comment that explains the failure and suggests
+            a fix. Do not repeat issues already raised on the pull request. If you find no new
+            issues, say so in a single pull request comment.
+          claude_args: |
+            --model claude-opus-5-6
+            --effort high
+            --permission-mode default
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
