@@ -360,6 +360,7 @@ export interface StoreState {
   responseSubmitAttempted: Record<string, boolean>;
   buttonAutoAdvancePending: Record<string, { responseId: string; dueAt: number } | undefined>;
   buttonAutoAdvanceContinuationOwner: Record<string, { responseId: string; location: ResponseBlockLocation; dueAt: number } | undefined>;
+  buttonAutoAdvanceGradeError: Record<string, string | undefined>;
   buttonSelectionIds: Record<string, string[] | undefined>;
   stimulusSubmitAttempted: Record<string, boolean>;
   checkAnswer: Record<string, CheckAnswerState>;
