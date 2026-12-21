@@ -16,6 +16,7 @@ import { makeParticipant, makeStoredAnswer as makeStoredAnswerBase, makeStorageE
 import type { FirebaseStorageEngine } from '../../../../storage/engines/FirebaseStorageEngine';
 import { useAsync } from '../../../../store/hooks/useAsync';
 import { useReplayContext } from '../../../../store/hooks/useReplay';
+import { getAudioSegmentIndex } from '../../../../store/audioSegments';
 import { handleTaskRecordings } from '../../../../utils/handleDownloadFiles';
 import { Pills } from '../tags/Pills';
 import { AddTagDropdown } from '../tags/AddTagDropdown';
@@ -640,6 +641,35 @@ describe('ThinkAloudFooter', () => {
     ));
     expect(mockFooterStorageEngine.getAudioUrl).toHaveBeenCalled();
     expect(mockFooterStorageEngine.getScreenRecordingUrl).toHaveBeenCalled();
+  });
+
+  test.each([false, true])('warns about first-clip coverage for an interrupted visit (replay: %s)', async (isReplay) => {
+    const participant = makeParticipant({
+      participantId: 'p1',
+      answers: {
+        trial_0: makeStoredAnswer({
+          identifier: 'trial_0', assetIdentifier: 'interrupted-visit', hasAudioSegmentIndex: true,
+        }),
+      },
+    });
+    const index = {
+      interrupted: true,
+      segments: [{
+        assetIdentifier: 'interrupted-visit', startTime: 10, endTime: 20, mimeType: 'audio/webm',
+      }],
+    };
+    const storageEngine = makeStorageEngine(mockFooterStorageEngine);
+    vi.mocked(useAsync).mockImplementation((func, args) => ({
+      value: func === getAudioSegmentIndex ? index : args?.[0] === 'p1' ? participant : null,
+      status: 'success',
+      execute: vi.fn(),
+      error: null,
+    }));
+    const { getByText } = await act(async () => render(
+      <RealThinkAloudFooter {...footerDefaultProps} currentTrial="trial_0" isReplay={isReplay} storageEngine={storageEngine} />,
+    ));
+    expect(getByText(/Playback and transcription cover only the first clip/)).toBeTruthy();
+    expect(useAsync).toHaveBeenCalledWith(getAudioSegmentIndex, [storageEngine, 'p1', 'interrupted-visit']);
   });
 
   test('ignores stale screen recording results after participant changes', async () => {

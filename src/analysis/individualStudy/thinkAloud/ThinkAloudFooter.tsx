@@ -39,6 +39,7 @@ import {
 import { revisitPageId, syncChannel } from '../../../utils/syncReplay';
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../../store/provenance';
 import { buildTaskNavigationTarget } from './taskNavigation';
+import { getAudioSegmentIndex } from '../../../store/audioSegments';
 
 const margin = {
   left: 5, top: 0, right: 5, bottom: 0,
@@ -101,6 +102,31 @@ function getBrowser(ua: string) {
   if (/Firefox\//.test(ua)) return 'Firefox';
   if (/Safari\//.test(ua)) return 'Safari';
   return 'Unknown';
+}
+
+function AudioCoverageWarning({
+  storageEngine, participantId, assetIdentifier, isReplay,
+}: {
+  storageEngine: StorageEngine; participantId: string; assetIdentifier: string; isReplay: boolean;
+}) {
+  const { value: index, status } = useAsync(getAudioSegmentIndex, [storageEngine, participantId, assetIdentifier]);
+  if (status !== 'success') return null;
+  const message = !index
+    ? 'Recording coverage could not be verified. Playback and transcription may be incomplete.'
+    : index.segments.length === 0
+      ? 'No audio clips were captured for this visit.'
+      : index.interrupted || index.segments.length > 1
+        ? 'Recording was interrupted. Playback and transcription cover only the first clip, when available. Download the audio ZIP for all available clips.'
+        : null;
+  if (!message) return null;
+  return (
+    <div style={isReplay ? {
+      position: 'absolute', top: -5, left: 5, transform: 'translateY(-100%)',
+    } : { padding: 5 }}
+    >
+      <Alert color="orange" icon={<IconInfoCircle />}>{message}</Alert>
+    </div>
+  );
 }
 
 export function ThinkAloudFooter({
@@ -473,6 +499,9 @@ export function ThinkAloudFooter({
 
   return (
     <AppShell.Footer ref={footerRef} zIndex={101} withBorder={false}>
+      {participantMatchesSelection && participant?.answers[currentTrial]?.hasAudioSegmentIndex && storageEngine && (
+        <AudioCoverageWarning key={assetKey} storageEngine={storageEngine} participantId={participantId} assetIdentifier={assetIdentifier} isReplay={isReplay} />
+      )}
       {currentTrial && participant && currentTrialClean === '' && (
         <div style={isReplay ? {
           position: 'absolute', top: -5, left: 5, transform: 'translateY(-100%)',

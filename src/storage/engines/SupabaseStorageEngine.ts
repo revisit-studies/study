@@ -110,11 +110,12 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
   }
 
   protected async _cacheStorageObject<T extends StorageObjectType>(prefix: string, type: T) {
+    const path = `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`;
     await this.verifyStudyDatabase();
     // Download the existing object
     const { data, error: downloadError } = await this.supabase.storage
       .from('revisit')
-      .download(`${this.collectionPrefix}${this.studyId}/${prefix}_${type}`);
+      .download(path);
 
     if (downloadError || !data) {
       throw new Error('Failed to download object for cache update');
@@ -124,7 +125,7 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
     const { error: uploadError } = await this.supabase.storage
       .from('revisit')
       .upload(
-        `${this.collectionPrefix}${this.studyId}/${prefix}_${type}`,
+        path,
         data,
         {
           upsert: true,

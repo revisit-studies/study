@@ -7,12 +7,13 @@ import { StorageEngine } from '../storage/engines/types';
 import { StudyConfig } from '../parser/types';
 import { getLegacyStoredAnswerProvenance } from '../store/provenance';
 import type { StoredAnswer } from '../store/types';
+import { getAudioSegmentIndex } from '../store/audioSegments';
 import { loadJsZip } from './deferredModules';
 import { showNotification } from './notifications';
 import { CONVERSION_PENDING_WINDOW_MS } from '../storage/engines/utils/screenRecordingConversion';
 
 type DownloadAnswer = Pick<StoredAnswer, 'endTime' | 'startTime' | 'componentName' | 'trialOrder'>
-  & Partial<Pick<StoredAnswer, 'identifier' | 'assetIdentifier'>>;
+  & Partial<Pick<StoredAnswer, 'identifier' | 'assetIdentifier' | 'hasAudioSegmentIndex'>>;
 
 export async function handleTaskAudio({
   storageEngine,
@@ -202,25 +203,63 @@ async function downloadParticipantsAudio({
   identifier,
   namePrefix,
   zip,
+  hasAudioSegmentIndex,
 }: {
   storageEngine: StorageEngine;
   participantId: string;
   identifier: string;
   namePrefix: string;
-  zip?: JSZip;
+  zip: JSZip;
+  hasAudioSegmentIndex?: true;
 }) {
-  const audioZip = zip || await createZip();
+  const prefix = `${namePrefix}_${participantId}_${identifier}`;
+  const index = hasAudioSegmentIndex ? await getAudioSegmentIndex(storageEngine, participantId, identifier) : null;
+  const loadClip = async (key: string, file: string) => {
+    try {
+      const url = await storageEngine.getAudioUrl(key, participantId);
+      if (!url) return null;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return null;
+        const audio = await response.arrayBuffer();
+        if (audio.byteLength === 0) return null;
+        zip.file(file, audio);
+        return file;
+      } finally {
+        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      console.warn(`Failed to fetch audio for ${key}:`, error);
+      return null;
+    }
+  };
+
+  if (index?.interrupted || (index && index.segments.length !== 1)) {
+    const segments = [];
+    // Keep gaps in both the file numbering and the start/end timestamps.
+    const digits = Math.max(2, String(index.segments.length).length);
+    for (const [i, segment] of index.segments.entries()) {
+      const order = String(i + 1).padStart(digits, '0');
+      const extension = segment.mimeType.startsWith('audio/mp4') ? 'm4a' : segment.mimeType.startsWith('audio/ogg') ? 'ogg' : 'webm';
+      // eslint-disable-next-line no-await-in-loop -- add clips in order without fetching a visit's files all at once
+      const file = await loadClip(segment.assetIdentifier, `${prefix}_clip_${order}.${extension}`);
+      segments.push({ ...segment, file });
+    }
+    zip.file(`${prefix}_segments.json`, JSON.stringify({ interrupted: index.interrupted, segments }, null, 2));
+  } else {
+    const file = await loadClip(identifier, `${prefix}.webm`);
+    if (hasAudioSegmentIndex && (!index || !file)) {
+      zip.file(`${prefix}_segments.json`, JSON.stringify({
+        indexAvailable: !!index,
+        segments: index?.segments.map((segment) => ({ ...segment, file })) ?? [],
+        canonicalFile: file,
+      }, null, 2));
+    }
+  }
 
   try {
-    const audioUrl = await storageEngine.getAudioUrl(identifier, participantId);
-    await loadAssetToZip(audioZip, `${namePrefix}_${participantId}_${identifier}.webm`, audioUrl);
-
     const transcriptUrl = await storageEngine.getTranscriptUrl(identifier, participantId);
-    await loadAssetToZip(audioZip, `${namePrefix}_${participantId}_${identifier}_transcript.txt`, transcriptUrl);
-
-    if (!zip) {
-      downloadZip(audioZip, `${namePrefix}_${participantId}_${identifier}_audio.zip`);
-    }
+    await loadAssetToZip(zip, `${prefix}_transcript.txt`, transcriptUrl);
   } catch (error) {
     console.warn(`Failed to fetch files for ${identifier}:`, error);
   }
@@ -259,7 +298,7 @@ export async function downloadParticipantsAudioZip({
     return Promise.all(entries.map(async ({ storedIdentifier, answer }) => {
       const identifier = answer.assetIdentifier || answer.identifier || storedIdentifier;
       await downloadParticipantsAudio({
-        storageEngine, participantId: participant.participantId, identifier, namePrefix, zip,
+        storageEngine, participantId: participant.participantId, identifier, namePrefix, zip, hasAudioSegmentIndex: answer.hasAudioSegmentIndex,
       });
     }));
   });

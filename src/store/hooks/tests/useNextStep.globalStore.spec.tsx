@@ -34,7 +34,11 @@ vi.mock('../../../routes/utils', () => ({
 }));
 vi.mock('../../../storage/storageEngineHooks', () => {
   const storageEngine = {
-    saveGlobalStoreSubmission: mocks.save, saveWebcamRecording: mocks.saveWebcam, saveAudioRecording: mocks.saveAudio, saveScreenRecording: vi.fn(async () => {}),
+    saveGlobalStoreSubmission: mocks.save,
+    saveWebcamRecording: mocks.saveWebcam,
+    saveAudioRecording: mocks.saveAudio,
+    saveScreenRecording: vi.fn(async () => {}),
+    createAudioRecordingWriter: () => ({ save: mocks.saveAudio, track: (pending: Promise<unknown>) => pending }),
   };
   return { useStorageEngine: () => ({ storageEngine }) };
 });
@@ -181,6 +185,10 @@ test.each([
   let pending!: Promise<void>;
   act(() => { pending = hook.result.current.next.goToNextStep(); });
   await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  if (medium === 'audio-only') {
+    expect(mocks.save.mock.calls[0][0].purchase_0).toMatchObject(hook.result.current.recording.getAudioVisit()!);
+    expect(mocks.save.mock.calls[0][0].purchase_0.hasAudioSegmentIndex).toBe(true);
+  }
   track.readyState = 'ended';
   await act(async () => { finish(); await pending; });
 
