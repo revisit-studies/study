@@ -1,6 +1,8 @@
 import { openConfirmModal } from '@mantine/modals';
 import isEqual from 'lodash.isequal';
-import { useCallback, useContext, useMemo } from 'react';
+import {
+  useCallback, useContext, useEffect, useMemo, useRef,
+} from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { RecordingContext } from './useRecording';
@@ -61,6 +63,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   const { funcIndex } = useParams();
   const identifier = useCurrentIdentifier();
+  const advancingLegacyVisit = useRef(false);
+  useEffect(() => {
+    advancingLegacyVisit.current = false;
+  }, [identifier]);
   const responseSubmitAttempted = useStoreSelector((state) => state.responseSubmitAttempted[identifier] ?? false);
   const storedCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
 
@@ -134,6 +140,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   const goToNextStep = useCallback(async (collectData = true, enforceTimeRestrictions = studyConfig.globalVariables !== undefined) => {
     const usesGlobalStore = studyConfig.globalVariables !== undefined;
+    if (!usesGlobalStore && advancingLegacyVisit.current) return;
     let locked = false;
     let navigated = false;
     let bypassResponseValidation = false;
@@ -168,6 +175,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         }
         storeDispatch(setGlobalStoreSubmitting(identifier));
         locked = true;
+      } else {
+        // The current controls can still receive a second click before the destination renders.
+        advancingLegacyVisit.current = true;
       }
       // Get answer from across the 3 response blocks and the provenance graph
       const validation = trialValidation[identifier];
@@ -465,12 +475,12 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const skipped = skipTarget !== null;
       const nextStep = skipTarget ?? currentStep + 1;
 
-      navigated = true;
       if (iteration !== undefined && !skipped) {
         navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(iteration + 1)}${window.location.search}`);
       } else {
         navigate(`/${studyId}/${encryptIndex(nextStep)}${window.location.search}`);
       }
+      navigated = true;
     } catch (error) {
       if (usesGlobalStore) {
         storeDispatch(setGlobalStoreError(error instanceof Error ? error.message : 'The response could not be saved. Please try again.'));
@@ -484,6 +494,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       });
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
+      if (!usesGlobalStore && !navigated) advancingLegacyVisit.current = false;
     }
   }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 

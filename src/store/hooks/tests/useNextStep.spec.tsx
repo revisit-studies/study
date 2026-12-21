@@ -374,6 +374,27 @@ describe('useNextStep', () => {
     expect(mockStoredAnswer.endTime).toBeGreaterThan(-1);
   });
 
+  test('allows another submission when a legacy save fails before navigation', async () => {
+    const error = new Error('could not start the write');
+    mockSaveAnswers.mockImplementationOnce(() => { throw error; });
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<HookHarness />);
+
+    try {
+      await act(async () => capturedGoToNextStep?.());
+      expect(logError).toHaveBeenCalledWith('Failed to advance to next step', error);
+      expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await act(async () => capturedGoToNextStep?.());
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(2);
+      expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   test('submits a required unanswered response as incorrect when its threshold is zero', async () => {
     const correctAnswer = [{ id: 'response', answer: 10, correctnessThreshold: 0 }];
     mockStoredAnswer.correctAnswer = correctAnswer;

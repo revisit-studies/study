@@ -100,7 +100,7 @@ export function ResponseBlock({
   const {
     clearResponseAnswers, updateProvenance, updateResponseBlockValidation, saveIncorrectAnswer, saveTrialAnswer, setResponseSubmitAttempt, setStimulusSubmitAttempt, setCheckAnswerResult,
     setButtonAutoAdvancePending, clearButtonAutoAdvancePending, setButtonSelection,
-    setButtonAutoAdvanceContinuationOwner, clearButtonAutoAdvanceContinuationOwner,
+    setButtonAutoAdvanceContinuationOwner, clearButtonAutoAdvanceContinuationOwner, setButtonAutoAdvanceGradeError,
   } = useStoreActions();
 
   const currentStep = useCurrentStep();
@@ -217,6 +217,7 @@ export function ResponseBlock({
   const analysisProvState = useStoreSelector((state) => state.analysisProvState);
   const buttonAutoAdvancePending = useStoreSelector((state) => state.buttonAutoAdvancePending[identifier]);
   const buttonAutoAdvanceContinuationOwner = useStoreSelector((state) => state.buttonAutoAdvanceContinuationOwner[identifier]);
+  const gradeErrorResponseId = useStoreSelector((state) => state.buttonAutoAdvanceGradeError[identifier]);
   const globalStoreError = useStoreSelector((state) => state.globalStoreError);
   const buttonSelectionIds = useStoreSelector((state) => state.buttonSelectionIds[identifier]);
   const { goToNextStep, getNextStepTiming, isNextDisabled } = useNextStep(config.response, config.correctAnswer);
@@ -253,7 +254,6 @@ export function ResponseBlock({
     }
   }, [clearButtonAutoAdvanceContinuationOwner, identifier, location, setButtonAutoAdvanceContinuationOwner, storeDispatch]);
   const restoredContinuationStartedRef = useRef<string | null>(null);
-  const [autoAdvanceGradeFailed, setAutoAdvanceGradeFailed] = useState(false);
   const autoAdvanceActionRef = useRef<() => void>(() => {});
   const autoAdvanceRunnerRef = useRef<() => void>(() => {});
   const autoAdvanceContinuationRef = useRef<() => void>(() => {});
@@ -280,7 +280,6 @@ export function ResponseBlock({
     autoAdvanceContinuationDueAtRef.current = null;
     restoredContinuationStartedRef.current = null;
     restoredAutoAdvanceResponseIdRef.current = null;
-    setAutoAdvanceGradeFailed(false);
   }, [clearButtonAutoAdvanceContinuationOwner, identifier, storeDispatch]);
   useEffect(() => {
     const owner = buttonAutoAdvanceContinuationOwner;
@@ -456,6 +455,8 @@ export function ResponseBlock({
     [buttonSelectionIds, selectedButtonResponses],
   );
   const selectedAutoAdvanceResponse = autoAdvanceButtons.find((response) => selectedButtonResponseIds.has(response.id));
+  const failedAutoAdvanceResponse = autoAdvanceButtons.find((response) => response.id === gradeErrorResponseId
+    && selectedButtonResponseIds.has(response.id));
   const hasUnansweredOptionalAutoAdvanceButton = uncapturedAutoAdvanceButtons.some((response) => (
     response.required === false
     && !selectedButtonResponseIds.has(response.id)
@@ -1163,7 +1164,7 @@ export function ResponseBlock({
 
   const checkAnswerManually = useCallback(() => {
     if (usedAllAttempts || pendingAutoAdvanceAttemptRef.current !== null || autoAdvanceContinuationDueAtRef.current !== null) return;
-    if (canRetryLockedTraining && !autoAdvanceGradeFailed) {
+    if (canRetryLockedTraining && !failedAutoAdvanceResponse) {
       lockedAutoAdvanceSelections.forEach(({ id }) => storeDispatch(setButtonSelection({ identifier, responseId: id, selected: false })));
       return;
     }
@@ -1171,8 +1172,7 @@ export function ResponseBlock({
     const pendingResponseId = buttonAutoAdvancePending
       && selectedButtonResponseIds.has(buttonAutoAdvancePending.responseId)
       ? buttonAutoAdvancePending.responseId
-      : selectedAutoAdvanceResponse?.id;
-    setAutoAdvanceGradeFailed(false);
+      : failedAutoAdvanceResponse?.id ?? selectedAutoAdvanceResponse?.id;
     if (!pendingResponseId) return;
     setAutoAdvanceContinuationDueAt(buttonAutoAdvancePending?.dueAt ?? Date.now(), pendingResponseId);
     pendingAutoAdvanceAttemptRef.current = attemptsUsed;
@@ -1181,7 +1181,7 @@ export function ResponseBlock({
     autoAdvanceTimerRef.current = undefined;
     autoAdvanceTimerOwnerRef.current = undefined;
     if (buttonAutoAdvancePending) storeDispatch(clearButtonAutoAdvancePending(identifier));
-  }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, autoAdvanceGradeFailed, buttonAutoAdvancePending, canRetryLockedTraining, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, identifier, lockedAutoAdvanceSelections, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, setButtonSelection, storeDispatch, usedAllAttempts]);
+  }, [answerFinalized, attemptsUsed, autoAdvanceButtonsEnabled, buttonAutoAdvancePending, canRetryLockedTraining, checkAnswerProvideFeedback, clearButtonAutoAdvancePending, failedAutoAdvanceResponse, identifier, lockedAutoAdvanceSelections, selectedAutoAdvanceResponse, selectedButtonResponseIds, setAutoAdvanceContinuationDueAt, setButtonSelection, storeDispatch, usedAllAttempts]);
 
   const nextButtonText = useMemo(() => getNextButtonText(config, studyConfig.uiConfig), [config, studyConfig]);
 
@@ -1277,14 +1277,12 @@ export function ResponseBlock({
         return;
       }
       pendingAutoAdvanceAttemptRef.current = attemptsUsed;
-      if (checkAnswerProvideFeedback()) {
-        setAutoAdvanceContinuationDueAt(null);
-        setAutoAdvanceGradeFailed(false);
-      } else {
+      if (!checkAnswerProvideFeedback()) {
         pendingAutoAdvanceAttemptRef.current = null;
-        setAutoAdvanceContinuationDueAt(null);
-        setAutoAdvanceGradeFailed(true);
+        const failedResponseId = responseId ?? selectedAutoAdvanceResponse?.id;
+        if (failedResponseId) storeDispatch(setButtonAutoAdvanceGradeError({ identifier, responseId: failedResponseId }));
       }
+      setAutoAdvanceContinuationDueAt(null);
       return;
     }
     if (hasStimulusIssue || hasResponseIssues) {
@@ -1298,7 +1296,8 @@ export function ResponseBlock({
     const restoredSelections = restoredButtonSelectionsRef.current;
     if (restoredSelections.length === 0) return;
     restoredButtonSelectionsRef.current = [];
-    if (answerFinalized || isAnalysis || restoredCanContinue) return;
+    // Rebuilding the response config can restore selections during the same visit.
+    if (answerFinalized || isAnalysis || restoredCanContinue || failedAutoAdvanceResponse) return;
     const response = applicableResponses.find((candidate) => (
       restoredSelections.includes(candidate.id)
       && candidate.type === 'buttons'
@@ -1312,7 +1311,7 @@ export function ResponseBlock({
       responseId: response.id,
       dueAt: Date.now() + (response.autoAdvanceDelay ?? 300),
     }));
-  }, [answerFinalized, applicableResponses, identifier, isAnalysis, restoredCanContinue, setButtonAutoAdvancePending, storeDispatch]);
+  }, [answerFinalized, applicableResponses, failedAutoAdvanceResponse, identifier, isAnalysis, restoredCanContinue, setButtonAutoAdvancePending, storeDispatch]);
   useEffect(() => {
     if (!isNextDisabled && autoAdvanceContinuationDueAtRef.current !== null && !autoAdvanceTimerRef.current) autoAdvanceContinuationRef.current();
   }, [isNextDisabled]);
@@ -1362,12 +1361,10 @@ export function ResponseBlock({
       return;
     }
     pendingAutoAdvanceAttemptRef.current = attemptsUsed;
-    if (checkAnswerProvideFeedback()) {
-      setAutoAdvanceGradeFailed(false);
-    } else {
+    if (!checkAnswerProvideFeedback()) {
       pendingAutoAdvanceAttemptRef.current = null;
       storeDispatch(clearButtonAutoAdvancePending(identifier));
-      setAutoAdvanceGradeFailed(true);
+      if (pendingResponseId) storeDispatch(setButtonAutoAdvanceGradeError({ identifier, responseId: pendingResponseId }));
     }
   };
   useEffect(() => {
@@ -1418,7 +1415,7 @@ export function ResponseBlock({
     && hasCorrectAnswerFeedback
     && !buttonAutoAdvancePending
     && !isAnalysis
-    && (autoAdvanceGradeFailed || (config.hideCheckAnswerButton && canRetryLockedTraining))
+    && (failedAutoAdvanceResponse || (config.hideCheckAnswerButton && canRetryLockedTraining))
     && !globalStoreSubmitting;
 
   let index = 0;

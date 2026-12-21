@@ -189,6 +189,7 @@ export async function studyStoreCreator(
     responseSubmitAttempted: {},
     buttonAutoAdvancePending: {},
     buttonAutoAdvanceContinuationOwner: {},
+    buttonAutoAdvanceGradeError: {},
     buttonSelectionIds: {},
     stimulusSubmitAttempted: {},
     checkAnswer: {},
@@ -252,6 +253,7 @@ export async function studyStoreCreator(
           delete state.stimulusSubmitAttempted[id];
           delete state.buttonAutoAdvancePending[id];
           delete state.buttonAutoAdvanceContinuationOwner[id];
+          delete state.buttonAutoAdvanceGradeError[id];
           delete state.buttonSelectionIds[id];
           const validation = state.trialValidation[id];
           if (validation) {
@@ -383,6 +385,7 @@ export async function studyStoreCreator(
       },
       setButtonAutoAdvancePending: (state, { payload }: PayloadAction<{ identifier: string; responseId: string; dueAt: number }>) => {
         state.buttonAutoAdvancePending[payload.identifier] = { responseId: payload.responseId, dueAt: payload.dueAt };
+        delete state.buttonAutoAdvanceGradeError[payload.identifier];
       },
       clearButtonAutoAdvancePending: (state, { payload }: PayloadAction<string>) => {
         delete state.buttonAutoAdvancePending[payload];
@@ -393,10 +396,18 @@ export async function studyStoreCreator(
       clearButtonAutoAdvanceContinuationOwner: (state, { payload }: PayloadAction<string>) => {
         delete state.buttonAutoAdvanceContinuationOwner[payload];
       },
+      setButtonAutoAdvanceGradeError: (state, { payload }: PayloadAction<{ identifier: string; responseId: string }>) => {
+        state.buttonAutoAdvanceGradeError[payload.identifier] = payload.responseId;
+      },
       setButtonSelection: (state, { payload }: PayloadAction<{ identifier: string; responseId: string; selected: boolean }>) => {
         const selectedIds = new Set(state.buttonSelectionIds[payload.identifier] ?? []);
         if (payload.selected) selectedIds.add(payload.responseId);
-        else selectedIds.delete(payload.responseId);
+        else {
+          selectedIds.delete(payload.responseId);
+          if (state.buttonAutoAdvanceGradeError[payload.identifier] === payload.responseId) {
+            delete state.buttonAutoAdvanceGradeError[payload.identifier];
+          }
+        }
         state.buttonSelectionIds[payload.identifier] = [...selectedIds];
       },
       setMatrixAnswersRadio: (state, action: PayloadAction<{ questionKey: string, responseId: string, val: string } | null>) => {
@@ -557,6 +568,7 @@ export async function studyStoreCreator(
       setCheckAnswerResult(state, { payload }: PayloadAction<{ identifier: string } & CheckAnswerState>) {
         const { identifier, ...checkAnswer } = payload;
         state.checkAnswer[identifier] = checkAnswer;
+        delete state.buttonAutoAdvanceGradeError[identifier];
       },
       saveTrialAnswer(state, { payload }: PayloadAction<{ identifier: string } & StoredAnswer>) {
         state.answers[payload.identifier] = { ...payload };
@@ -613,6 +625,11 @@ export async function studyStoreCreator(
         Object.keys(state.buttonAutoAdvanceContinuationOwner).forEach((key) => {
           if (matchesDeletedIteration(key)) {
             delete state.buttonAutoAdvanceContinuationOwner[key];
+          }
+        });
+        Object.keys(state.buttonAutoAdvanceGradeError).forEach((key) => {
+          if (matchesDeletedIteration(key)) {
+            delete state.buttonAutoAdvanceGradeError[key];
           }
         });
         Object.keys(state.buttonSelectionIds).forEach((key) => {

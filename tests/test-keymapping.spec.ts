@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { advanceStudyStep, openStudyFromLanding, resetClientStudyState } from './utils';
+import type { StudyConfig } from '../src/parser/types';
+import {
+  advanceStudyStep, openStudyFromLanding, readParticipantRecording, resetClientStudyState, waitForLiveFirstStep,
+} from './utils';
 
 test('a mapped key auto-advances and the locked answer remains resumable after Previous', async ({ page }) => {
   await resetClientStudyState(page);
@@ -63,4 +66,55 @@ test('mapped ArrowLeft still selects its option when another radio card is focus
 
   await expect(leftOption).toBeChecked();
   await expect(rightOption).not.toBeChecked();
+});
+
+test('fallback Next navigates once on double-click and works after Previous', async ({ page }) => {
+  await resetClientStudyState(page);
+  await page.route('**/test-keymapping/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json() as StudyConfig;
+    config.components = {
+      fallback: {
+        type: 'questionnaire',
+        hideNextButton: true,
+        nextOnEnter: false,
+        response: [{
+          id: 'controller', type: 'shortText', prompt: 'Eligibility', default: 'no',
+        }, {
+          id: 'conditional',
+          type: 'buttons',
+          prompt: 'Eligible choice',
+          options: ['A', 'B'],
+          default: 'B',
+          autoAdvanceToNextStep: true,
+          visibleIf: { responseId: 'controller', comparison: 'equals', value: 'yes' },
+        }],
+      },
+      confirmation: {
+        type: 'questionnaire',
+        previousButton: true,
+        response: [{ id: 'confirmation', type: 'textOnly', prompt: 'Fallback submission complete.' }],
+      },
+    };
+    config.sequence = { order: 'fixed', components: ['fallback', 'confirmation'] };
+    await route.fulfill({ response, json: config });
+  });
+  await page.goto('/test-keymapping');
+  await waitForLiveFirstStep(page);
+
+  const controller = page.getByRole('textbox', { name: /Eligibility/ });
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const confirmation = page.getByText('Fallback submission complete.', { exact: true });
+  await expect(controller).toHaveValue('no');
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(next).toBeEnabled();
+  const initialHistoryLength = await page.evaluate(() => window.history.length);
+
+  await advanceStudyStep(page, () => next.dblclick(), confirmation);
+  expect(await page.evaluate(() => window.history.length)).toBe(initialHistoryLength + 1);
+  await expect.poll(async () => (await readParticipantRecording(page, 'test-keymapping', 'fallback_0'))?.answer).toEqual({ controller: 'no' });
+
+  await advanceStudyStep(page, () => page.getByRole('button', { name: 'Previous', exact: true }).click(), controller);
+  await advanceStudyStep(page, () => next.click(), confirmation);
+  expect(await page.evaluate(() => window.history.length)).toBe(initialHistoryLength + 3);
 });

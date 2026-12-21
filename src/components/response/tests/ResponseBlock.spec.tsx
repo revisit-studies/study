@@ -3054,6 +3054,99 @@ describe('ResponseBlock with saved answers and real controls', () => {
     );
   }
 
+  test.each([false, true])('retries a sidebar grading error from the footer with prior incorrect attempt=%s', async (priorAttempt) => {
+    vi.useFakeTimers();
+    mockCustomResponseModule.value = { default: () => null, score: (value) => (value === 'incorrect' ? 0 : 1.5) };
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      provideFeedback: true,
+      trainingAttempts: 2,
+      response: [{
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['correct', 'incorrect'],
+        location: 'sidebar',
+        autoAdvanceToNextStep: true,
+        autoAdvanceDelay: 100,
+        allowResponseChange: false,
+        path: 'fallback.response.ts',
+      }],
+      correctAnswer: [{ id: 'q1', answer: 'correct' }],
+    };
+    const status = makeStoredAnswer({ identifier: 'trial1_0', componentName: 'trial1', correctAnswer: config.correctAnswer });
+    const studyConfig: StudyConfig = { ...storeConfig, components: { trial1: config } };
+    const studyStore = await studyStoreCreator('test-study', studyConfig, storeSequence, metadata, { trial1_0: status }, modes, 'p1', false, false);
+    await vi.mocked(useStudyConfig).withImplementation(() => studyConfig, async () => {
+      const view = render(withStore(studyStore, <ResponseBlocks config={config} sidebar />));
+      if (priorAttempt) {
+        fireEvent.click(screen.getByRole('radio', { name: 'incorrect' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        expect(studyStore.store.getState().checkAnswer.trial1_0).toMatchObject({ attemptsUsed: 1, correct: false });
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      }
+      fireEvent.click(screen.getByRole('radio', { name: 'correct' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
+      const attemptsUsed = priorAttempt ? 1 : 0;
+      expect(studyStore.store.getState().checkAnswer.trial1_0?.attemptsUsed ?? 0).toBe(attemptsUsed);
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(attemptsUsed);
+      expect(screen.getByRole('radio', { name: 'correct' })).toHaveProperty('disabled', true);
+      expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+      view.rerender(withStore(studyStore, <ResponseBlocks config={{ ...config, response: [...config.response] }} sidebar />));
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(studyStore.store.getState().checkAnswer.trial1_0?.attemptsUsed ?? 0).toBe(attemptsUsed);
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(attemptsUsed);
+      expect(screen.getByRole('radio', { name: 'correct' })).toHaveProperty('disabled', true);
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      mockCustomResponseModule.value = { default: () => null, score: () => 1 };
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+      expect(studyStore.store.getState().checkAnswer.trial1_0).toMatchObject({ attemptsUsed: attemptsUsed + 1, correct: true });
+      expect(studyStore.store.getState().answers.trial1_0.answer).toEqual({ q1: 'correct' });
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(attemptsUsed + 2);
+      expect(mockNavigate).toHaveBeenCalledExactlyOnceWith(`/test-study/${encryptIndex(1)}`);
+    });
+  });
+
+  test('submits once when fallback Next is clicked twice without global variables', async () => {
+    vi.useFakeTimers();
+    const config: IndividualComponent = {
+      ...baseConfig,
+      hideNextButton: true,
+      nextOnEnter: false,
+      response: [{
+        id: 'control', type: 'shortText', prompt: 'Entry', default: 'no',
+      }, {
+        id: 'q1',
+        type: 'buttons',
+        prompt: 'Choose',
+        options: ['A', 'B'],
+        autoAdvanceToNextStep: true,
+        visibleIf: { responseId: 'control', comparison: 'equals', value: 'yes' },
+      }],
+    };
+    const studyConfig: StudyConfig = { ...storeConfig, components: { trial1: config } };
+    const identifier = 'trial1_0';
+    const studyStore = await studyStoreCreator('test-study', studyConfig, storeSequence, metadata, {
+      [identifier]: makeStoredAnswer({ identifier, componentName: 'trial1', answer: { q1: 'B' } }),
+    }, modes, 'p1', false, false);
+    await vi.mocked(useStudyConfig).withImplementation(() => studyConfig, async () => {
+      render(withStore(studyStore, <ResponseBlocks config={config} />));
+      expect(screen.queryByRole('radio')).toBeNull();
+      const next = screen.getByRole('button', { name: 'Next' });
+      await act(async () => {
+        fireEvent.click(next);
+        fireEvent.click(next);
+      });
+      expect(studyStore.store.getState().answers[identifier].answer).toEqual({ control: 'no' });
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test.each([
     {
       trainingAttempts: -1, allowFailedTraining: false, retryChoice: 'correct', sidebar: true,
