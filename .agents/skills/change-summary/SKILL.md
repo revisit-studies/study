@@ -28,7 +28,7 @@ The reader should understand the problem, the fix, the risk, and the decision fr
 
 ## Rules
 
-- **Length:** Aim for 200 words. Go a little over when the change needs it, but not to add detail the reader could ask for. Omit Watch out or Not checked when there is nothing to report.
+- **Length:** Aim for 250 words. Go a little over when the change needs it, but not to add detail the reader could ask for. Omit Watch out or Not checked when there is nothing to report.
 - **Problems:** Repeat the Problem and Fix pair for each separate problem. If they are unrelated, say the change could be split.
 - **Size:** Judge by reach, not only line count. Small is one behavior in one place. Medium is several parts of one feature. Broad is several features, or shared code that many features use.
 - **Core logic:** This is code where a mistake could lose or corrupt data, give people wrong results, expose something private, or break the main flow for everyone. Examples are saving answers, assigning participants to sequences, permissions, payments, and data migrations. Work out what is core from the repository's docs and code. Judge by what the change can affect, not by folder or line count. If you cannot rule it out, say yes and explain why.
