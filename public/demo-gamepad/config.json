@@ -7,7 +7,7 @@
       "The reVISit Team"
     ],
     "date": "2026-09-16",
-    "description": "A target-acquisition game driven by a game controller, capturing both semantic provenance and a screen recording so the trial can be replayed faithfully. Learn more about [gamepad input](https://revisit.dev/docs/designing-studies/input-devices/) and [screen recording](https://revisit.dev/docs/designing-studies/record-screen/) in the docs.",
+    "description": "A target-acquisition game driven by a game controller. Button presses and the reticle's path are saved as provenance, so the analysis view can replay each trial. Learn more about [gamepad input](https://revisit.dev/docs/designing-studies/input-devices/) in the docs.",
     "organizations": [
       "University of Utah",
       "WPI"
@@ -22,19 +22,13 @@
     "autoDownloadStudy": false,
     "withSidebar": true,
     "windowEventDebounceTime": 100,
-    "recordScreen": true,
-    "recordScreenFPS": 30,
     "captureGamepad": true
   },
-  "importedLibraries": [
-    "screen-recording"
-  ],
   "baseComponents": {
     "gamepadTrial": {
       "type": "react-component",
       "path": "demo-gamepad/assets/GamepadTargetGame.tsx",
       "nextButtonLocation": "sidebar",
-      "recordScreen": true,
       "instruction": "Move the crosshair with the left stick (or the d-pad) and press the face button that matches the target's color and letter.",
       "response": [
         {
@@ -93,7 +87,6 @@
     "order": "fixed",
     "components": [
       "introduction",
-      "$screen-recording.components.screenRecordingPermission",
       "gamepad-large-targets",
       "gamepad-small-targets"
     ]

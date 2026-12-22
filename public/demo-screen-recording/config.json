@@ -59,22 +59,37 @@
     "barChart_audio_screen": {
       "type": "website",
       "nextButtonLocation": "sidebar",
-      "meta": {
-        "difficulty": "hard"
-      },
-      "description": "Question that asks users to count the number of bars that have a value greater than 1.",
-      "instruction": "How many bars have a value greater than 1? (Audio, screen, and webcam recording are enabled on this page)",
+      "description": "A trial for the user to click the largest bar while audio, screen, and webcam are recorded.",
+      "instruction": "**Click on the largest bar.** (Audio, screen, and webcam recording are enabled on this page)",
+      "instructionLocation": "aboveStimulus",
       "recordWebcam": true,
-      "path": "demo-screen-recording/assets/bar-chart.html",
+      "path": "demo-html/assets/bar-chart-interaction.html",
+      "style": {
+        "height": "480px"
+      },
+      "parameters": {
+        "barData": [
+          0.32,
+          0.01,
+          1.2,
+          1.3,
+          0.82,
+          0.4,
+          0.3
+        ]
+      },
       "response": [
         {
-          "id": "html-response",
-          "prompt": "Answer:",
+          "id": "selected-bar",
+          "prompt": "Your selected answer:",
           "location": "sidebar",
-          "type": "numerical",
-          "placeholder": "0-7",
-          "min": 0,
-          "max": 7
+          "type": "reactive"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "selected-bar",
+          "answer": 1.3
         }
       ]
     }

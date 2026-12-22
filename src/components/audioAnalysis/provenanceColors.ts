@@ -1,6 +1,8 @@
 /* eslint-disable no-bitwise */
 import { TrrackedProvenance } from '../../store/types';
-import { FACE_BUTTON_COLORS, FACE_BUTTONS, gamepadPressActionType } from '../../utils/gamepadButtons';
+import {
+  FACE_BUTTON_COLORS, FACE_BUTTONS, GAMEPAD_MOVE_ACTION_TYPE, GAMEPAD_MOVE_COLOR, gamepadPressActionType,
+} from '../../utils/gamepadButtons';
 
 export const PROVENANCE_COLOR_PALETTE = ['#4269d0', '#ff725c', '#6cc5b0', '#3ca951', '#ff8ab7', '#a463f2', '#97bbf5', '#9c6b4e'];
 export const ROOT_COLOR = '#efb118';
@@ -80,16 +82,18 @@ function isFormUpdateKey(key: string): boolean {
  * Colors for action types whose color carries meaning, rather than just needing to
  * be distinguishable from its neighbours. Keys are normalized action names.
  *
- * Gamepad presses are the current entries: painting a node in the color of the
+ * Gamepad actions are the current entries: painting a press in the color of the
  * button that produced it makes a timeline of controller input readable at a
- * glance. Studies with their own meaningful palette can add entries here.
+ * glance, and the frequent reticle moves stay muted behind them. Studies with
+ * their own meaningful palette can add entries here.
  */
-export const EXPLICIT_KEY_COLORS = new Map<string, string>(
-  FACE_BUTTONS.map((button) => [
+export const EXPLICIT_KEY_COLORS = new Map<string, string>([
+  ...FACE_BUTTONS.map((button): [string, string] => [
     normalizeKeyText(gamepadPressActionType(button)),
     FACE_BUTTON_COLORS[button],
   ]),
-);
+  [normalizeKeyText(GAMEPAD_MOVE_ACTION_TYPE), GAMEPAD_MOVE_COLOR],
+]);
 
 export function getColorForKey(key: string): string {
   if (key === ROOT_KEY) {

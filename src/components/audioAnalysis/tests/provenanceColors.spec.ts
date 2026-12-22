@@ -10,7 +10,9 @@ import {
   getNodeColorKey,
   normalizeActionName,
 } from '../provenanceColors';
-import { FACE_BUTTONS, FACE_BUTTON_COLORS, gamepadPressActionType } from '../../../utils/gamepadButtons';
+import {
+  FACE_BUTTONS, FACE_BUTTON_COLORS, GAMEPAD_MOVE_ACTION_TYPE, GAMEPAD_MOVE_COLOR, gamepadPressActionType,
+} from '../../../utils/gamepadButtons';
 
 function createGraph(nodes: TrrackedProvenance['nodes'], root: string): TrrackedProvenance {
   return {
@@ -184,6 +186,10 @@ describe('gamepad provenance colors', () => {
 
   test('the override survives the action-name normalization used for lookup', () => {
     expect(getColorForKey(normalizeActionName('Gamepad-Press-X'))).toBe(FACE_BUTTON_COLORS.X);
+  });
+
+  test('reticle moves get the muted move color', () => {
+    expect(getNodeColor(pressNode(GAMEPAD_MOVE_ACTION_TYPE))).toBe(GAMEPAD_MOVE_COLOR);
   });
 
   test('other gamepad actions still fall back to a hashed color', () => {
