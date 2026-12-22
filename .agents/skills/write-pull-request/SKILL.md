@@ -1,66 +1,61 @@
 ---
 name: write-pull-request
-description: Draft or revise repository-grounded pull request titles and descriptions for senior engineering review, using a fixed architecture-first template and natural human tone. Use when asked to write, create, or update PR copy; do not use for reviewing someone else's code.
+description: Draft or revise a pull request title and description for senior engineering review, grounded in the actual diff and using a fixed architecture-first template. Use when asked to write, create, or update a pull request or its description. Do not use for reviewing someone else's code.
 ---
 
 # Write Pull Request
 
-Write the PR as the engineer responsible for the change. Optimize for a senior reviewer who needs to understand why the change exists, how responsibilities and data or control flow moved, and where the remaining risk is.
+Write as the engineer responsible for the change. Help a senior reviewer understand why it exists, how responsibilities and data or control flow moved, and where risk remains.
 
-## Ground the Draft
+## Ground the draft
 
-Before writing:
+- Read the repository instructions and pull request conventions.
+- Compare the exact head with the intended base, and trace the changed behavior through code, tests, configuration, and migrations. Describe the final result, not abandoned attempts.
+- For an existing pull request, refresh its head, base, title, body, and checks first.
+- Separate what passed locally, what passed remotely, what is pending, and what was not run. A test's existence does not mean it passed.
+- Do not invent motivation, tradeoffs, issue links, or validation. Say when something is unknown.
 
-- Read the repository instructions and its existing PR conventions.
-- Compare the exact head against the intended base. Trace the changed runtime paths, tests, configuration, migrations, and generated artifacts that affect the final behavior.
-- For an existing PR, refresh its current head, base, title, body, and check state. Describe the final implementation, not abandoned iterations.
-- Separate verified local results, remote checks, pending checks, and work that was not run. Never infer a passing result from the presence of a test or workflow.
-- Do not invent motivation, tradeoffs, UI behavior, rollout needs, issue links, or validation. State an unknown plainly when the available evidence cannot resolve it.
-
-Draft locally unless the user has authorized creating or updating the remote PR. When creating a PR, open it as a draft unless the user explicitly asks for it to be ready for review or otherwise non-draft. When publishing is authorized, preserve unrelated PR metadata and read back the resulting title and body.
+Draft locally unless the user has authorized creating or updating the pull request. Open new ones as drafts unless asked otherwise. When updating, preserve unrelated metadata, then read back the result.
 
 ## Title
 
-Follow an established repository convention when one exists. Otherwise, use a concise imperative title that names the outcome or system boundary, not the implementation chore. Avoid ticket prefixes unless the repository uses them.
+Follow the repository's convention. Otherwise, use a concise imperative title that names the outcome, without a ticket prefix.
 
-## Description Template
+## Description
 
-Use these headings in this order:
+Use these five sections in order:
 
 ```markdown
 ## Why
 
-<What problem or constraint prompted the change, why it matters now, and any relevant issue or operational context.>
+<The problem or constraint, why it matters now, and any related issue.>
 
 ## Architecture
 
-<Explain the previous path and the new path. Describe ownership, boundaries, data or control flow, important invariants, and the reasoning behind material decisions. Call out compatibility constraints, deliberate non-goals, or meaningful tradeoffs when supported by evidence.>
+<The previous path and the new one: ownership, boundaries, data or control flow, invariants, and the reasons for material decisions. Include compatibility limits, non-goals, and tradeoffs the evidence supports.>
 
 ## User-facing impact
 
-<Briefly describe what a user will notice. Say "No user-facing changes." when accurate. Include screenshots only when they exist and materially help review.>
+<What a user will notice, or "No user-facing changes." Include screenshots only when they exist and help.>
 
 ## Validation
 
 - `<command or check>` — <result>
-- <manual or remote check> — <result or current status>
+- <manual or remote check> — <result or status>
 
 ## Risk and rollout
 
-<Identify concrete regression risks and any migration, configuration, deployment, observability, rollback, or sequencing requirements. If no special rollout is needed, say so and briefly explain the remaining risk.>
+<Concrete regression risks and any migration, configuration, deployment, monitoring, rollback, or ordering needs. If none, say so.>
 ```
 
-Keep all five sections. Give `Architecture` the most detail when the change is architectural. For a genuinely small or non-architectural change, say that directly instead of inflating it. Keep `User-facing impact` shorter than the architectural explanation unless the PR is primarily a UI change.
+Give `Architecture` the most detail when the change is architectural. For a small change, say that it is small instead of padding the section.
 
-## Tone and Style
+## Style
 
-- Sound like a thoughtful engineer talking to peers: direct, specific, calm, and appropriately candid about uncertainty.
-- Prefer active voice, concrete verbs, and short paragraphs. Use bullets only for information that is easier to scan as a list.
-- Explain behavior and design decisions rather than narrating files or restating the diff. Mention identifiers and paths only when they help a reviewer follow the architecture.
-- Make causal links explicit: what changed, why this layer owns it, and what downstream behavior follows.
-- Use `we` only for an actual shared decision. Do not refer to yourself as an assistant or describe the writing process.
-- Avoid promotional or synthetic phrasing such as "This PR aims to," "leverages," "seamless," "robust," "comprehensive," "enhances," and "ensures" when a concrete statement would be clearer.
-- Avoid canned openings, repetitive sentence shapes, exhaustive file inventories, decorative emoji, and a concluding summary that merely repeats the body.
-- Calibrate confidence to the evidence. Prefer "The focused unit suite passed" over "This is fully tested," and identify anything pending or not run.
+- Be direct, specific, and candid about uncertainty. Use active voice and short paragraphs.
+- Explain behavior and decisions: what changed, why this layer owns it, and what follows. Do not narrate files or restate the diff.
+- Match confidence to evidence: "The unit suite passed," not "This is fully tested."
+- Avoid stock phrases such as "This PR aims to," "leverages," "seamless," "robust," and "comprehensive," along with decorative emoji and closing summaries.
+- Do not refer to yourself as an assistant or describe how the text was written.
 
-Use the shortest description that gives a senior reviewer the architectural context, behavioral impact, validation evidence, and operational risk needed to make a decision.
+Use the shortest description that lets the reviewer make a decision.

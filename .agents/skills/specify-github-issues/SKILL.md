@@ -1,52 +1,44 @@
 ---
 name: specify-github-issues
-description: Turn explicitly named GitHub issues into concise, implementation-ready specifications through evidence gathering, targeted clarification, and an adversarial YAGNI review. Use when the user asks to specify, clarify, or prepare issue numbers or URLs; do not process an unspecified backlog or mutate issues before review.
+description: Turn explicitly named GitHub issues into concise, implementation-ready specifications through evidence gathering, targeted questions, and a challenge to unnecessary scope. Use when the user asks to specify, clarify, or prepare issues by number or URL. Do not use to process an unspecified backlog.
 ---
 
 # Specify GitHub Issues
 
-Produce a specification another engineer can implement without rediscovering the problem, affected surface, edge cases, or acceptance criteria. Treat the issue and any proposed solution as inputs to investigate, not as proof that the requested scope or mechanism is correct.
+Write a specification that another engineer can implement without rediscovering the problem, affected surface, edge cases, or acceptance criteria. Treat the issue and its proposed solution as claims to investigate.
 
-## 1. Establish scope from evidence
+Do not change anything on GitHub until the user approves the exact draft and authorizes the update.
 
-- Require at least one explicit issue number or URL. Do not scan a backlog.
-- Resolve the canonical repository and confirm each item is an open issue, not a pull request.
-- Fetch the issue body, labels, relevant comments, and linked context.
-- Inspect the relevant code, routes, UI, data/storage/API contracts, and tests before deciding what is underspecified. If required evidence is unavailable, ask for it.
-- If the issue already has a `Specification` section or `specified` label, show it and ask whether to revise or skip it.
+## 1. Investigate
 
-For each issue, record the evidence and identify unknowns across this single checklist:
+Require at least one issue number or URL, and confirm that each is an open issue, not a pull request. Read its body, labels, comments, and linked context, then the relevant code, interface, contracts, and tests. If it already has a `Specification` section or `specified` label, ask whether to revise or skip it.
 
-- affected users, trigger, current behavior, desired outcome, and reproduction;
-- exact URL, route, page, entry point, API endpoint, or external resource;
-- exact UI elements and relevant loading, empty, error, disabled, navigation, responsive, and accessibility states;
-- involved files/components, data sources, persistence, permissions, and external contracts;
-- what must remain unchanged, non-goals, edge cases, and how success will be verified.
+Establish what applies:
 
-Ask the user only about decisions the evidence cannot settle. Never fill a material gap with an unmarked assumption.
+- Who is affected, the trigger, current behavior, desired outcome, and reproduction.
+- The exact URL, route, endpoint, or entry point.
+- The interface elements and their loading, empty, error, disabled, responsive, and accessibility states.
+- The code, data, storage, permissions, and external contracts involved.
+- What must not change, non-goals, edge cases, and how to verify success.
 
-## 2. Clarify before drafting
+## 2. Ask
 
-Create a review packet; do not mutate GitHub. Ask a targeted question for each material decision. Every question gets a recommended default and a brief rationale grounded in the issue, codebase, or existing product behavior. Mention alternatives only when they materially change scope or risk.
+Ask only about material decisions the evidence cannot settle. Give each question a recommended default and a short reason. Separate confirmed facts from recommendations and open risks, then stop and wait for answers. Never hide a material gap behind an unmarked assumption.
 
-Cover only the applicable parts of the checklist above, especially the exact URL/route and UI surface for user-facing work. Include data/permission behavior, boundaries, non-goals, and tests when they affect implementation. Keep the packet concise and distinguish confirmed facts, user decisions, recommendations, and unresolved risks.
+If nothing material is open, go straight to the draft.
 
-After the packet, stop and wait for answers. If a material ambiguity remains, ask a focused follow-up rather than drafting around it. If the evidence already resolves the scope, present a draft for review instead of inventing questions.
+## 3. Challenge the scope and draft
 
-## 3. Challenge the scope, then draft
+Check the request against the code before drafting:
 
-After answers arrive, re-check the affected code and contracts and challenge the request:
+- Does it solve the confirmed problem, or only implement a preferred mechanism?
+- Could an existing component, route, option, or utility do it with less code and state?
+- Is every new abstraction, dependency, field, endpoint, migration, and interface state necessary?
+- Does it duplicate a source of truth or add security, privacy, accessibility, or operational risk?
 
-- Does it solve the confirmed problem, or only implement the user's preferred mechanism?
-- Can an existing component, route, configuration option, or utility solve it with less code and state?
-- Is every new abstraction, dependency, state field, endpoint, migration, compatibility path, and UI state necessary for the stated outcome?
-- Does the proposal create duplicated sources of truth, unnecessary persistence, security/privacy risk, accessibility regressions, or operational burden?
+If the evidence does not support the scope, say so and offer the smallest sufficient alternative. Keep complexity needed for correctness, security, compatibility, accessibility, or an accepted requirement. Settle material disagreements before drafting.
 
-Push back respectfully when the evidence does not support the requested scope. Offer the smallest sufficient alternative. Preserve complexity required for correctness, security, compatibility, accessibility, or an explicitly accepted requirement. Do not proceed while a material scope challenge is unresolved.
-
-Present the exact draft Markdown and stop. Do not update GitHub until the user explicitly approves that draft and authorizes the write.
-
-Use this structure, omitting sections that do not apply:
+Show the exact Markdown and stop for approval. Omit sections that do not apply, and do not prescribe an implementation when several simple ones would work.
 
 ```markdown
 ## Specification
@@ -55,34 +47,31 @@ Use this structure, omitting sections that do not apply:
 The confirmed problem and smallest sufficient outcome.
 
 ### Affected surface
-- Users and trigger/reproduction:
-- Exact URL(s), route(s), entry point(s), or endpoint(s):
-- UI elements and states:
-- Relevant code, data, storage, or external contracts:
+- Users and trigger or reproduction:
+- URLs, routes, endpoints, or entry points:
+- Interface elements and states:
+- Code, data, storage, or external contracts:
 
 ### Required behavior
-Observable success, failure, empty/loading/disabled, navigation, and accessibility behavior where applicable.
+Observable success, failure, and edge-case behavior.
 
 ### Acceptance criteria
-- [ ] Testable behavior, including negative cases and preservation requirements.
+- [ ] Testable behavior, including negative cases and what must not change.
 
 ### Tests and verification
-- Unit/integration/E2E or manual reproduction:
+- Unit, integration, end-to-end, or manual checks:
 
 ### Non-goals and assumptions
-- Only confirmed boundaries and explicitly accepted assumptions.
+- Confirmed boundaries and accepted assumptions only.
 ```
 
-Keep the specification concise. Do not prescribe an implementation when multiple simple implementations satisfy the contract.
+## 4. Apply the approved draft
 
-## 4. Apply and verify an approved specification
+1. Fetch the issue again. If it changed materially, reconcile the draft and get approval again.
+2. Add or update only the `Specification` section, and preserve the rest of the body.
+3. Add the `specified` label, or the one the user named. Report it if the label cannot be added.
+4. Fetch the issue once more to verify both changes.
 
-After explicit approval of the exact draft and authorization to write:
+Do not close the issue or change its priority, assignees, or milestone unless asked.
 
-- Re-fetch the issue body, labels, and relevant comments immediately before writing. If they changed materially, reconcile and obtain renewed approval.
-- Preserve the original body and intent; append or update only the structured `Specification` section.
-- Do not close issues, change priority, assign owners, edit milestones, or remove existing content unless explicitly requested.
-- Update the body first, then add the `specified` label (or the user-named label). If the label cannot be created, report that clearly.
-- Re-fetch after the update and verify the specification and label.
-
-Report the issue number, title, URL, body-update result, label result, confirmed decisions, assumptions, and any remaining risks. If the issue is not ready, report the blocking question instead of claiming it is specified.
+Report the issue link, what was updated, the decisions and assumptions made, and remaining risks. If an issue is not ready, report the question blocking it.
