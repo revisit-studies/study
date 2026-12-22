@@ -43,8 +43,4 @@ This is a self-review. If the user also asks for an independent review, use the 
 
 Stage only intended files. This skill does not authorize pushing, posting feedback, approving, merging, or deploying; do those only when the user has authorized them. Merge with a merge commit. Stop GitHub operations if authentication fails.
 
-Report:
-
-- What changed, the resulting behavior, and any important tradeoff.
-- What passed, what failed, and what you could not verify. Keep local checks separate from remote CI, and tie CI results to the current head.
-- What remains uncommitted, unpushed, or unresolved, with a suggested next step.
+Report in the format from the `write-pull-request` skill's Description section, even when there is no pull request. Finish with what remains uncommitted, unpushed, or unresolved, and a suggested next step.
