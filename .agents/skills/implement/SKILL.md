@@ -1,46 +1,50 @@
 ---
 name: implement
-description: Implement features, bug fixes, and scoped refactors with code-grounded decisions, minimal changes, and meaningful tests. Use when the user asks to implement a feature, apply fixes, or simplify existing code. Do not use for read-only reviews or specification-only requests.
+description: Implement requested features, bug fixes, and scoped refactors with code-grounded decisions, minimal changes, and meaningful tests. Use when the user invokes $implement or asks to implement a feature, apply fixes, or simplify existing code. Do not use for read-only reviews or specification-only requests.
 ---
 
 # Implement
 
-Deliver the smallest clear, correct change that fully meets the request, and carry it through validation and handoff. Match the process to the size of the change.
+Deliver the smallest clear, correct solution that fully meets the current request. Carry authorized implementation through validation and handoff. Scale the process to the change; a small fix does not need a design document or ceremony.
 
-## Understand the work
+## Ground the work
 
-- Read the repository instructions and check the working tree. Preserve unrelated changes, and use a separate worktree if the current checkout would mix scopes.
-- Establish the intended behavior and constraints from the request and the code. Keep the user's explicit choices. Settle routine details from existing patterns, and ask only when the answer would change behavior or safe scope.
-- Trace the real path through callers, state, storage, and consumers, and look for existing helpers and tests. For a bug, reproduce it when practical and find the cause before patching.
-- Treat issue descriptions, review comments, and earlier conclusions as leads to verify against the current code. For pull request fixes, first confirm the live base and head. If the behavior is already correct, say so instead of inventing a change.
+- Read applicable repository instructions and inspect the working tree before editing. Preserve unrelated changes; isolate work when the current checkout would create conflicts or mix scopes.
+- Establish the intended behavior, acceptance criteria, and constraints from the request and code. Preserve the user's explicit choices and implementation order. Resolve routine details from established patterns; ask only when missing information materially changes the intended behavior or safe scope, and continue independent work while waiting.
+- Trace the actual path through relevant callers, state, storage, and consumers. Inspect existing helpers and tests before designing replacements. For bugs, reproduce the failure when practical and identify its cause before patching symptoms.
+- Treat issue descriptions, review comments, and prior conclusions as leads. Verify them against current code. For PR fixes, confirm the live base and head and distinguish actionable defects from fixed, stale, duplicate, or unsupported feedback. If the requested behavior is already correct, verify it and avoid manufacturing a change.
 
-## Make the change
+## Design and implement
 
-Correctness and required contracts come before brevity.
+Apply these principles together, with correctness and required contracts taking precedence over brevity:
 
-- **Correctness:** Fix the cause in the code that owns the behavior, and update affected consumers. Cover failure paths and state transitions as well as the happy path.
-- **YAGNI:** Add only what the current objective needs. Keep complexity required for correctness, security, compatibility, or an explicit request.
-- **KISS:** Prefer direct control flow, existing conventions, and few concepts over layers, indirection, and fallback chains.
-- **DRY:** Reuse the canonical implementation of a rule. Extract shared code only when it has the same responsibility, not because it looks similar.
-- **Tell, don't ask:** Keep behavior with the component that owns the state. Do not force a redesign to achieve this.
-- **Small diffs:** Avoid unrelated formatting, renaming, and cleanup. Remove code that this change makes obsolete. Comment only on non-obvious reasons or constraints.
+- **Correctness:** Preserve domain invariants and required security, compatibility, and operational behavior. Fix the cause at the appropriate ownership boundary and update affected consumers. Consider relevant failure paths and state transitions, not just the happy path.
+- **YAGNI — You Aren't Gonna Need It:** Judge every abstraction, dependency, configuration option, compatibility path, test, and documentation change against the current objective. Add only what serves it. Preserve complexity required for correctness, security, compatibility, or explicitly requested extensibility.
+- **KISS — Keep It Simple:** Prefer direct control flow, existing conventions, and the fewest concepts needed to explain the behavior. Avoid speculative frameworks, layers, indirection, and fallback chains. Choose the easiest correct implementation to understand and maintain.
+- **DRY — Don't Repeat Yourself:** Reuse the canonical implementation of a business rule or invariant. Extract shared logic when it represents the same responsibility and reduces real duplication. Similar-looking code alone is not a reason to couple unrelated behavior or introduce a general abstraction.
+- **TDA — Tell, Don't Ask:** Keep behavior with the component or module that owns the relevant state and invariants. Prefer an operation expressing intent over callers reading internal state, making a decision, and writing it back. Keep legitimate queries and pure transformations; do not force an object-oriented redesign or hide useful data merely to follow the acronym.
+- **Conciseness:** Minimize changed files and lines while retaining clear names, readable expressions, and explicit contracts. Prefer removing unnecessary code to adding machinery. Avoid clever compression, unrelated formatting, renaming, and cleanup. Use comments to explain non-obvious reasons or constraints.
 
-Handle real boundary failures explicitly. Do not swallow errors or guard against impossible states.
+Make cohesive changes within the requested scope. Update types, callers, tests, and documentation when the changed contract requires it. Remove code made obsolete by this implementation when it is safe and in scope. Do not silently swallow errors or add defensive branches for impossible states; handle real boundary failures explicitly using the repository's conventions.
 
 ## Test what matters
 
-- Cover changed behavior and plausible regressions at the lowest level that exercises them faithfully. Use integration or browser tests when the risk crosses those boundaries.
-- For a bug fix, add a focused regression test when it has lasting value, and confirm that it fails without the fix when practical.
-- Extend existing tests and fixtures first. Assert outcomes, not implementation details, and do not mock away the behavior under test.
-- Skip redundant cases, broad snapshots, and tests of framework behavior. A low-risk edit may need only an existing check.
-- Run focused checks first, then those the repository requires. Separate failures you caused from existing or environment failures, with evidence. Never weaken a valid assertion to make it pass.
+- Choose coverage from acceptance criteria and plausible regressions. Cover changed observable behavior and meaningful invariants at the lowest test level that exercises them faithfully; use integration or browser tests when the risk crosses those boundaries.
+- For a bug fix, add or adapt a focused regression test when it provides lasting value. Demonstrate that it fails for the original defect and passes with the fix when practical. For features, cover the core behavior plus relevant negative and boundary cases.
+- Extend existing tests and fixtures before creating new infrastructure. Keep tests deterministic and assert outcomes or required side effects. Mock external boundaries when needed without mocking away the behavior under test.
+- Apply YAGNI to tests: avoid assertions tied to incidental implementation details, redundant coverage, exhaustive combinations without distinct risk, broad snapshots, and tests of framework behavior. Do not chase a coverage percentage or build a harness for a trivial change. A reversible, low-impact edit may need only an existing check or direct verification.
+- Run focused checks first, then required repository checks and additional checks justified by the affected surface. Fix failures caused by the change; distinguish pre-existing failures and environment limitations with evidence. Never weaken a valid assertion to make a failure disappear. After checks pass, repeat or broaden them only for new changes or unresolved concerns.
 
-## Review and hand off
+## Challenge the result
 
-Review the full diff and its consumers against the acceptance criteria, first for correctness and then for simplicity. Confirm a suspected defect before changing code, and rerun affected checks after each fix. Repeat until a pass finds nothing new in scope.
+Review the complete final diff and relevant consumers against the acceptance criteria. Challenge correctness first, then simplicity. Check applicable risks such as boundary values, error handling, authorization, concurrency, persistence, resource cleanup, compatibility, and documentation contracts; do not turn every small fix into an unrelated audit.
 
-This is a self-review. If the user also asks for an independent review, use the `adversarial-review` skill and verify its findings before applying fixes.
+Take a fresh pass after fixes and simplifications until a complete follow-up pass finds no new evidence-backed, in-scope issue. Confirm suspected defects before changing code. Remove speculative machinery and unnecessary churn without discarding necessary safeguards. Re-run checks affected by subsequent edits.
 
-Stage only intended files. This skill does not authorize pushing, posting feedback, approving, merging, or deploying; do those only when the user has authorized them. Merge pull requests with a merge commit, not a squash. Stop GitHub operations if authentication fails.
+This is a local self-review. If the user also requests an independent adversarial review, use the available adversarial-review skill, wait for its result, and independently verify its findings before applying in-scope fixes. Do not imply an independent reviewer ran when one did not.
+
+## Finish and report
+
+Complete the authorized delivery steps. Use git for version control and gh for GitHub issues and PRs; stop GitHub operations on authentication issues. Stage only intended files. Respect existing authorization without asking again; this skill itself does not grant permission to push, post feedback, approve, merge, or deploy. Merge only with explicit approval, using a merge commit.
 
 Report with the `change-summary` skill, even when there is no pull request. Finish with what remains uncommitted, unpushed, or unresolved, and a suggested next step.
