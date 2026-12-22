@@ -16,7 +16,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const publicDir = path.join(rootDir, 'public');
 const globalPath = path.join(publicDir, 'global.json');
 
-const SCHEMA_URL = 'https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json';
+const SCHEMA_URL = 'https://raw.githubusercontent.com/revisit-studies/study/v3.1.0/src/parser/StudyConfigSchema.json';
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 const RESERVED_NAMES = new Set(['analysis', 'settings', 'login']);
 

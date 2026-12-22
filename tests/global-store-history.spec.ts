@@ -3,8 +3,10 @@
 import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 import budgetStudy from '../public/test-global-store/config.json' with { type: 'json' };
-import type { StoredProvenance } from '../src/store/types';
-import { nextClick, readStoredValue, resetClientStudyState } from './utils';
+import type { StoredAnswer, StoredProvenance } from '../src/store/types';
+import {
+  nextClick, readStoredValue, resetClientStudyState, seekReplay,
+} from './utils';
 import {
   expectBudget, fillCost, readGlobalStoreParticipant, startBudgetStudy, submitFormPurchase,
 } from './global-store.utils';
@@ -182,6 +184,10 @@ test('replay selects original and revised accepted answers without changing the 
   await fillCost(page, 'Confidence', 80);
   await nextClick(page);
   await expectBudget(page, 50);
+  const readReactAnswer = async () => Object.values<StoredAnswer>((await readGlobalStoreParticipant(page)).answers)
+    .find((answer) => answer.componentName === 'reactPurchase')!;
+  await expect.poll(async () => (await readReactAnswer()).answer.selectedCost).toBe(20);
+  const originalAnswer = await readReactAnswer();
   await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'React purchase', exact: true })).toBeVisible();
   await expectBudget(page, 70);
@@ -194,18 +200,27 @@ test('replay selects original and revised accepted answers without changing the 
   await fillCost(page, 'Confidence', 60);
   await nextClick(page);
   await expectBudget(page, 75);
+  await expect.poll(async () => (await readReactAnswer()).answer.selectedCost).toBe(15);
   const participant = await readGlobalStoreParticipant(page);
+  const revisedAnswer = await readReactAnswer();
   const participantUrl = page.url();
   await page.goto(`${participantUrl}?participantId=${participant.participantId}`);
   const history = page.getByRole('combobox', { name: 'Submission history', exact: true });
   const original = await history.locator('option').filter({ hasText: /reactPurchase.*retained history/ }).getAttribute('value');
   await history.selectOption(original!);
+  // Replay opens at the start of the visit. Until its provenance loads, the stimulus
+  // briefly shows the submitted choice, so wait for the start state before seeking.
+  await expect(page.getByText('Selected cost: none', { exact: true })).toBeVisible();
+  await seekReplay(page, originalAnswer.startTime, originalAnswer.endTime, originalAnswer.endTime);
   await expect(page.getByText('Selected cost: 20', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /Confidence$/ })).toHaveValue('80');
   await expectBudget(page, 70);
   const revised = await history.locator('option').filter({ hasText: /reactPurchase.*retained history/ }).getAttribute('value');
   await expect(page.getByText('Tracked entry budget: 70', { exact: true })).toBeVisible();
   await history.selectOption(revised!);
+  await expect(page.getByText('Selected cost: none', { exact: true })).toBeVisible();
+  await expect(page.getByText('Tracked entry budget: 90', { exact: true })).toBeVisible();
+  await seekReplay(page, revisedAnswer.startTime, revisedAnswer.endTime, revisedAnswer.endTime);
   await expect(page.getByText('Selected cost: 15', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /Confidence$/ })).toHaveValue('60');
   await expectBudget(page, 90);

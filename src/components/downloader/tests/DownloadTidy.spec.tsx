@@ -7,7 +7,7 @@ import {
 } from 'vitest';
 import { createGlobalStoreSubmission } from '../../../store/globalStoreProvenance';
 import { DownloadTidy, getTableData } from '../DownloadTidy';
-import type { StudyConfig } from '../../../parser/types';
+import type { Answer, StudyConfig } from '../../../parser/types';
 import type { StorageEngine } from '../../../storage/engines/types';
 import type { ParticipantDataWithStatus } from '../../../storage/types';
 import type { StoredAnswer } from '../../../store/types';
@@ -796,6 +796,73 @@ describe('DownloadTidy', () => {
     cleanup();
     storageEngineHookMock.storageEngine = undefined;
     vi.clearAllMocks();
+  });
+
+  test('downloads the effective correct answers and the recorded answers and scores', async () => {
+    const configuredRules: Answer[] = [{ id: 'response', answer: 4 }, { id: 'other', answer: 8 }];
+    const config: StudyConfig = {
+      ...configWithComponentMetadata,
+      components: {
+        testComponent: {
+          ...configWithComponentMetadata.components.testComponent,
+          correctAnswer: configuredRules,
+        },
+      },
+    };
+    const firstOverride = { id: 'response', answer: 5 };
+    const overrides = {
+      absent: undefined,
+      empty: [],
+      partial: [firstOverride],
+      populated: [firstOverride, { id: 'other', answer: 9 }],
+    };
+    const participants = Object.entries(overrides).map(([participantId, correctAnswer]) => {
+      const participant = makeParticipant({ participantId });
+      const trial = participant.answers.testComponent_0;
+      if (correctAnswer === undefined) delete (trial as Partial<StoredAnswer>).correctAnswer;
+      else trial.correctAnswer = correctAnswer;
+      trial.answer = { response: 3, other: 7 };
+      trial.checkAnswer = {
+        attemptsUsed: 1,
+        correct: false,
+        responses: { response: true, other: false },
+        scores: { response: 1, other: 0.5 },
+        answerSnapshot: { ...trial.answer },
+      };
+      return participant;
+    });
+    storageEngineHookMock.storageEngine = makeStorageEngine({ 'hash-1': config });
+    const downloadClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      render(
+        <MantineProvider>
+          <DownloadTidy opened close={vi.fn()} filename="test-study_tidy.csv" data={participants} studyId="test-study" />
+        </MantineProvider>,
+      );
+      const downloadButton = screen.getByRole('button', { name: 'Download' });
+      await waitFor(() => expect(downloadButton).toHaveProperty('disabled', false));
+      fireEvent.click(downloadButton);
+      await waitFor(() => expect(downloadClick).toHaveBeenCalledTimes(1));
+
+      const anchor = downloadClick.mock.contexts[0] as HTMLAnchorElement;
+      const [header, ...rows] = decodeURIComponent(anchor.href.split(',')[1]).split('\n');
+      const columns = ['participantId', 'responseId', 'answer', 'score', 'correctAnswer'].map((column) => header.split(',').indexOf(column));
+      expect(rows.map((row) => {
+        const cells = row.split(',');
+        return columns.map((index) => cells[index]);
+      })).toEqual([
+        ['"absent"', '"response"', '"3"', '"100%"', '"4"'],
+        ['"absent"', '"other"', '"7"', '"50%"', '"8"'],
+        ['"empty"', '"response"', '"3"', '"100%"', '""'],
+        ['"empty"', '"other"', '"7"', '"50%"', '""'],
+        ['"partial"', '"response"', '"3"', '"100%"', '"5"'],
+        ['"partial"', '"other"', '"7"', '"50%"', '""'],
+        ['"populated"', '"response"', '"3"', '"100%"', '"5"'],
+        ['"populated"', '"other"', '"7"', '"50%"', '"9"'],
+      ]);
+    } finally {
+      downloadClick.mockRestore();
+    }
   });
 
   test('explains optional fields on hover and keyboard focus without changing selection', async () => {

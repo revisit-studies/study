@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  ComponentBlock, Factor, IndividualComponent, StudyConfig,
+  ButtonsResponse, ComponentBlock, Factor, IndividualComponent, StudyConfig,
 } from '../types';
 import { parseGlobalConfig, parseStudyConfig } from '../parser';
 import { unresolvedNumericalAnswers } from '../factorCorrectAnswers';
@@ -266,6 +266,41 @@ describe('Study and iframe color mode config parsing', () => {
     const result = await parseStudyConfig(JSON.stringify(config));
     expect(result.warnings.some((warning) => warning.category === 'response-validation'
       && warning.instancePath === '/components/question/response')).toBe(false);
+  });
+
+  test('accepts locked training and conditional button auto-advance with hidden navigation', async () => {
+    const config = makeStudyConfig() as StudyConfig;
+    config.globalVariables = { eligible: false };
+    const choice: ButtonsResponse = {
+      id: 'choice', prompt: 'Choose', type: 'buttons', options: ['A', 'B'], autoAdvanceToNextStep: true,
+    };
+    const question: IndividualComponent = {
+      type: 'questionnaire',
+      hideNextButton: true,
+      nextOnEnter: false,
+      response: [choice],
+    };
+    config.components = {
+      question: {
+        ...question,
+        hideCheckAnswerButton: true,
+        provideFeedback: true,
+        trainingAttempts: -1,
+        response: [{ ...choice, allowResponseChange: false }],
+        correctAnswer: [{ id: 'choice', answer: 'A' }],
+      },
+      conditional: {
+        ...question,
+        response: [{
+          ...choice, visibleIf: { globalVariable: 'eligible', comparison: 'equals', value: true },
+        }],
+      },
+    };
+    config.sequence = { order: 'fixed', components: ['question', 'conditional'] };
+
+    const result = await parseStudyConfig(JSON.stringify(config));
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
   });
 
   test('test-keymapping includes a one-attempt auto-advancing math quiz', async () => {

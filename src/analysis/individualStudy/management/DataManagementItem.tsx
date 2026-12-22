@@ -213,11 +213,11 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
       await refresh().catch((error: unknown) => console.error('Failed to refresh participants after snapshot action', error));
     } else {
       showNotification({ title: response.error.title, message: response.error.message, color: 'red' });
-      // A restore may publish a backup or change live data before it fails.
-      if (action.type === 'restore') {
+      // An archive or restore may publish a backup or change live data before failing.
+      if (action.type === 'restore' || (action.type === 'create' && action.archive)) {
         await Promise.all([
           refreshSnapshots(),
-          refresh().catch((error: unknown) => console.error('Failed to refresh participants after restore', error)),
+          refresh().catch((error: unknown) => console.error('Failed to refresh participants after snapshot action', error)),
         ]);
       }
       setLoading(false);

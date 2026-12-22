@@ -1,9 +1,9 @@
 import {
-  Suspense, useEffect, useMemo, useRef,
+  Suspense, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import {
-  Box, Center, Loader, Text, Title,
+  Alert, Box, Center, Loader, Text, Title,
 } from '@mantine/core';
 import { IconPlugConnectedX } from '@tabler/icons-react';
 import { resolveGlobalStoreResponses } from '../utils/globalStore';
@@ -45,6 +45,9 @@ import { useStartupInteractionBlocked } from '../components/StartupContext';
 import { DeferredBoundary } from '../components/DeferredBoundary';
 import { LazyVegaController, LazyVideoController, preloadStimulusControllers } from '../components/deferredComponents';
 import { useAssetStatus } from '../store/hooks/useAssetStatus';
+import { CONVERSION_PENDING_WINDOW_MS } from '../storage/engines/utils/screenRecordingConversion';
+
+const recordingWaitMinutes = CONVERSION_PENDING_WINDOW_MS / 60_000;
 
 // Keeps Next disabled while a stimulus's code downloads.
 function StimulusCodeLoader() {
@@ -94,6 +97,17 @@ export function ComponentController() {
 
   const storePartId = useStoreSelector((state) => state.participantId);
   const participantId = useMemo(() => searchParams.get('participantId'), [searchParams]);
+  const recordingAsset = status?.assetIdentifier ?? currentIdentifier;
+  const replayRequest = useMemo(
+    () => ({
+      participantId, currentStep, recordingAsset, storageEngine,
+    }),
+    [participantId, currentStep, recordingAsset, storageEngine],
+  );
+  const [pendingReplay, setPendingReplay] = useState<typeof replayRequest | null>(null);
+  const reportScreenRecordingPending = useCallback((pending: boolean) => {
+    setPendingReplay(pending ? replayRequest : null);
+  }, [replayRequest]);
 
   // Disable browser back button from all stimuli, and leave when an administrator rejects the participant.
   useParticipantSessionGuards();
@@ -215,10 +229,9 @@ export function ComponentController() {
   }, [componentContainerStyle, hasStimulusIssue]);
 
   useEffect(() => {
-    // Assume that screen recording video exists.
-    // The value is set to false from ScreenRecordingReplay component if video starts after stimulus start time.
+    // Let the replay check recordings for the newly selected trial or participant.
     storeDispatch(setAnalysisCanPlayScreenRecording(true));
-  }, [currentIdentifier, setAnalysisCanPlayScreenRecording, storeDispatch]);
+  }, [currentIdentifier, replayRequest, setAnalysisCanPlayScreenRecording, storeDispatch]);
 
   useFetchStylesheet(currentConfig?.stylesheetPath);
 
@@ -287,10 +300,24 @@ export function ComponentController() {
     && studyHasWebcamRecording
     && !studyHasScreenRecording;
 
-  if (shouldShowRecordingReplay && !isWebcamOnlyReplay) return <ScreenRecordingReplay key={`${currentStep}-stimulus`} />;
+  // Keep the warning visible when an unavailable video gives way to the reconstructed stimulus.
+  const pendingRecordingWarning = isAnalysis && studyHasScreenRecording && pendingReplay === replayRequest && (
+    <Alert role="status" color="yellow" mb="sm">
+      {`The screen recording was uploaded and is still processing. Wait up to ${recordingWaitMinutes} minutes after upload, then reload this page to check again.`}
+    </Alert>
+  );
+  if (shouldShowRecordingReplay && !isWebcamOnlyReplay) {
+    return (
+      <>
+        {pendingRecordingWarning}
+        <ScreenRecordingReplay key={`${currentStep}-stimulus`} onScreenRecordingPending={reportScreenRecordingPending} />
+      </>
+    );
+  }
 
   return (
     <>
+      {pendingRecordingWarning}
       {globalStoreError && <Text role="alert" c="red">{globalStoreError}</Text>}
       {instructionLocation === 'aboveStimulus' && (
         <Box className="stimulus-instruction">

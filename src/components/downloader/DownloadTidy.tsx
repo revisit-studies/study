@@ -211,6 +211,7 @@ function participantDataToRows(
       const { trialOrder } = trialAnswer;
       const trialConfig = studyConfig?.components?.[trialId];
       const completeComponent = trialConfig && studyConfig ? studyComponentToIndividualComponent(trialConfig, studyConfig) : undefined;
+      const correctAnswers = trialAnswer.correctAnswer ?? completeComponent?.correctAnswer;
       const identifier = getAnswerIdentifier(trialAnswer);
       const taskQualitativeTags = JSON.stringify(qualitativeCodes?.taskTags[identifier] ?? []);
       const savedScores = getSavedScoresForAnswer(trialAnswer.checkAnswer, trialAnswer.answer);
@@ -287,9 +288,7 @@ function participantDataToRows(
           tidyRow.transcript = transcripts?.[`${participant.participantId}_${identifier}`] ?? undefined;
         }
         if (properties.includes('correctAnswer')) {
-          const configCorrectAnswer = completeComponent?.correctAnswer?.find((ans) => ans.id === key);
-          const answerCorrectAnswer = trialAnswer.correctAnswer?.find((ans) => ans.id === key);
-          const correctAnswer = getCorrectAnswerDisplayValue(answerCorrectAnswer ?? configCorrectAnswer);
+          const correctAnswer = getCorrectAnswerDisplayValue(correctAnswers?.find((ans) => ans.id === key));
           tidyRow.correctAnswer = typeof correctAnswer === 'object' ? JSON.stringify(correctAnswer) : correctAnswer;
         }
         if (properties.includes('startTime')) {

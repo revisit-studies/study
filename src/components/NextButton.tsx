@@ -34,6 +34,7 @@ type Props = {
   onCheckAnswer?: () => void;
   onNext: () => void;
   hideNextButton?: boolean;
+  ignoreRepeatedPointerClicks?: boolean;
 };
 
 export function NextButton({
@@ -45,6 +46,7 @@ export function NextButton({
   onCheckAnswer,
   onNext,
   hideNextButton = false,
+  ignoreRepeatedPointerClicks = false,
 }: Props) {
   const { isNextDisabled, goToNextStep, visitStartedAt } = useNextStep(config?.response, config?.correctAnswer);
   const studyConfig = useStudyConfig();
@@ -177,7 +179,14 @@ export function NextButton({
             type="submit"
             className={classes.nextButton}
             disabled={nextButtonDisabled}
-            onClick={() => (checkAnswer ? onNext : (onCheckAnswer ?? onNext))()}
+            onClick={(event) => {
+              // The first click can grade an answer while leaving Next enabled.
+              if (ignoreRepeatedPointerClicks && event.detail > 1) {
+                event.preventDefault();
+                return;
+              }
+              (checkAnswer ? onNext : (onCheckAnswer ?? onNext))();
+            }}
             fw={700}
             px={location === 'sidebar' && checkAnswer ? 8 : undefined}
             aria-label={label}

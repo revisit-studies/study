@@ -294,7 +294,11 @@ test('Test questionnaire component with responses and randomizing questions and 
   await page.locator('#built-in-validation-phone-number input').fill('+800-000-0000');
   await page.locator('#built-in-validation-us-phone-number input').fill('800-000-0000');
   await page.getByPlaceholder('https://revisit.dev').fill('https://revisit.dev');
-  await page.getByLabel('Date within a range.').fill('06/24/2026');
+  const dateInput = page.getByLabel('Date within a range.');
+  await dateInput.fill('06/24/2026');
+  await dateInput.press('Escape');
+  await expect(page.locator('[data-dates-dropdown]:visible')).toHaveCount(0);
+  await expect(dateInput).toHaveValue('06/24/2026');
   await page.locator('#month-picker-response [data-dates-input]').click();
   await page.getByRole('button', { name: 'Jul', exact: true }).click();
   await page.locator('#year-picker-response [data-dates-input]').click();

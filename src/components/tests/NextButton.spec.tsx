@@ -696,7 +696,8 @@ async function renderTrial(overrides: Partial<ImageComponent> = {}) {
   return { ...studyStore, image };
 }
 
-function expectNoAdvancement() {
+async function expectNoAdvancement() {
+  await act(async () => {});
   expect(screen.getByLabelText('Current route').textContent).toBe(`/study/${encryptIndex(0)}`);
   expect(mockStorageEngine.saveAnswers).not.toHaveBeenCalled();
 }
@@ -724,11 +725,11 @@ describe('NextButton asset validation integration', () => {
     const { image, store } = await renderTrial();
     expect(screen.getByRole('button', { name: 'Next' }).hasAttribute('disabled')).toBe(true);
     fireEvent.keyDown(window, { key: 'Enter' });
-    expectNoAdvancement();
+    await expectNoAdvancement();
 
     fireEvent.load(image);
     expect(store.getState().trialValidation.image_0.assetStatus).toBe('ready');
-    fireEvent.keyDown(window, { key: 'Enter' });
+    await act(async () => { fireEvent.keyDown(window, { key: 'Enter' }); });
     expect(screen.getByLabelText('Current route').textContent).toBe(`/study/${encryptIndex(1)}`);
     expect(mockStorageEngine.saveAnswers).toHaveBeenCalledTimes(1);
   });
@@ -739,15 +740,15 @@ describe('NextButton asset validation integration', () => {
     expect(store.getState().trialValidation.image_0.assetStatus).toBe('error');
     expect(screen.getByRole('button', { name: 'Next' }).hasAttribute('disabled')).toBe(true);
     fireEvent.keyDown(window, { key: 'Enter' });
-    expectNoAdvancement();
+    await expectNoAdvancement();
   });
 
   test('defers auto-advance until the image loads even after the deadline', async () => {
     const { image } = await renderTrial({ nextButtonAutoAdvanceTime: 1000 });
     act(() => vi.advanceTimersByTime(1500));
-    expectNoAdvancement();
+    await expectNoAdvancement();
 
-    fireEvent.load(image);
+    await act(async () => { fireEvent.load(image); });
     expect(screen.getByLabelText('Current route').textContent).toBe(`/study/${encryptIndex(1)}`);
     expect(mockStorageEngine.saveAnswers).toHaveBeenCalledTimes(1);
   });
@@ -756,7 +757,7 @@ describe('NextButton asset validation integration', () => {
     const { image } = await renderTrial({ nextButtonAutoAdvanceTime: 1000 });
     fireEvent.error(image);
     act(() => vi.advanceTimersByTime(1500));
-    expectNoAdvancement();
+    await expectNoAdvancement();
   });
 
   test('keeps timeout Proceed disabled until the image loads', async () => {
@@ -765,11 +766,11 @@ describe('NextButton asset validation integration', () => {
     const proceed = screen.getByRole('button', { name: 'Proceed' });
     expect(proceed.hasAttribute('disabled')).toBe(true);
     fireEvent.click(proceed);
-    expectNoAdvancement();
+    await expectNoAdvancement();
 
     fireEvent.load(image);
     expect(proceed.hasAttribute('disabled')).toBe(false);
-    fireEvent.click(proceed);
+    await act(async () => { fireEvent.click(proceed); });
     expect(screen.getByLabelText('Current route').textContent).toBe(`/study/${encryptIndex(1)}`);
     expect(mockStorageEngine.saveAnswers).toHaveBeenCalledTimes(1);
   });
@@ -781,6 +782,6 @@ describe('NextButton asset validation integration', () => {
     const proceed = screen.getByRole('button', { name: 'Proceed' });
     expect(proceed.hasAttribute('disabled')).toBe(true);
     fireEvent.click(proceed);
-    expectNoAdvancement();
+    await expectNoAdvancement();
   });
 });

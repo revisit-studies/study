@@ -12,7 +12,7 @@ export function getVisitWindowEvents(
   capturingTab: boolean,
 ): EventType[] {
   const visitEvents = events.filter(([time, type]) => (
-    (type !== 'tabcapture' && type !== 'windowfocus') || (time >= startTime && time <= endTime)
+    (type !== 'tabcapture' && type !== 'windowfocus' && type !== 'visibility') || (time >= startTime && time <= endTime)
   ));
   const trackedTabCapture = hasTabCapture(visitEvents);
   if (!capturingTab && !trackedTabCapture) {

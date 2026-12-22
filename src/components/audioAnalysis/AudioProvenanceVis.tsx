@@ -93,6 +93,8 @@ export function AudioProvenanceVis({
   const trialAnswer = answers[taskName];
   const assetIdentifier = trialAnswer?.assetIdentifier ?? taskName;
   const startTime = trialAnswer?.startTime ?? 0;
+  const trialLength = trialAnswer ? trialAnswer.endTime - trialAnswer.startTime : -1;
+  const trialDuration = trialLength > -1 ? trialLength / 1000 : 0;
   const replayIntervals = useMemo(() => getReplayIntervals(trialAnswer), [trialAnswer]);
   // Mutes are drawn on the audio row, so only the other stretches need the provenance row.
   const hasProvenanceRowIntervals = replayIntervals.some(({ kind }) => kind !== 'mute');
@@ -313,10 +315,8 @@ export function AudioProvenanceVis({
   }, [taskName, playTime, setTimeString, startTime, duration]);
 
   useEffect(() => {
-    // eslint-disable-next-line no-unsafe-optional-chaining
-    const length = answers[taskName]?.endTime - answers[taskName]?.startTime;
-    setDuration(length > -1 ? length / 1000 : 0);
-  }, [analysisHasAudio, answers, taskName, setDuration]);
+    setDuration(trialDuration);
+  }, [analysisHasAudio, answers, taskName, trialDuration, setDuration]);
 
   const isAnalysis = useIsAnalysis();
   const theme = useMantineTheme();
@@ -372,7 +372,9 @@ export function AudioProvenanceVis({
           }
 
           const decodeAndCachePeaks = async () => {
-            await waveSurfer.load(audioUrl, undefined, duration);
+            // The replay context duration may still be zero at mount. Supplying the
+            // saved duration avoids waiting indefinitely for browser media metadata.
+            await waveSurfer.load(audioUrl, undefined, trialDuration);
             if (loadGeneration !== analysisLoadGeneration.current) return;
             const peaks: WaveformPeaks = {
               peaks: waveSurfer.exportPeaks({ maxLength: 5000, precision: 100 }),

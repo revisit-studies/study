@@ -676,10 +676,25 @@ describe('AudioProvenanceVis — waveform loading', () => {
 
     await mountWaveSurfer(waveSurfer);
 
-    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, 5);
     expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
     expect(mockStorageEngine.getScreenRecordingUrl).not.toHaveBeenCalled();
     expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+  });
+
+  test.each([0, 12])('loads the waveform using the saved trial duration when replay duration is %s', async (replayDuration) => {
+    mockReplayContext.duration = replayDuration;
+    mockStorageEngine = makeStorageEngine();
+    const waveSurfer = makeWaveSurfer();
+    const view = render(<AudioProvenanceVis {...defaultProps} answers={answersWithTask} />);
+    const { onMount } = vi.mocked(WaveSurfer).mock.calls.at(-1)![0];
+
+    await act(async () => { await onMount?.(waveSurfer as unknown as WaveSurferType); });
+
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, 5);
+    expect(view.queryByTestId('loading-overlay')).toBeNull();
+    expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
+    expect(mockReplayContext.audioRef.current).toBe(waveSurfer.getMediaElement.mock.results[0].value);
   });
 
   test('draws cached peaks without decoding or re-caching the audio', async () => {
@@ -703,7 +718,7 @@ describe('AudioProvenanceVis — waveform loading', () => {
 
     await mountWaveSurfer(waveSurfer);
 
-    expect(waveSurfer.load).toHaveBeenLastCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(waveSurfer.load).toHaveBeenLastCalledWith('https://example.com/audio.webm', undefined, 5);
     expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
     expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
     warn.mockRestore();
@@ -715,7 +730,7 @@ describe('AudioProvenanceVis — waveform loading', () => {
 
     await mountWaveSurfer(waveSurfer);
 
-    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, mockReplayContext.duration);
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/audio.webm', undefined, 5);
     expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
   });
 
@@ -742,7 +757,7 @@ describe('AudioProvenanceVis — waveform loading', () => {
     await mountWaveSurfer(waveSurfer);
 
     expect(mockStorageEngine.getScreenRecordingUrl).toHaveBeenCalledWith('trial_0', 'p1');
-    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/screen.webm', undefined, mockReplayContext.duration);
+    expect(waveSurfer.load).toHaveBeenCalledWith('https://example.com/screen.webm', undefined, 5);
     expect(mockStorageEngine.saveWaveformPeaks).toHaveBeenCalledWith({ peaks: decodedPeaks, duration: 4.5 }, 'trial_0', 'p1');
     expect(defaultProps.setHasAudio).toHaveBeenLastCalledWith(true);
   });

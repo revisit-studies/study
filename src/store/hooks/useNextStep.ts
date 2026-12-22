@@ -1,6 +1,9 @@
 import { openConfirmModal } from '@mantine/modals';
 import isEqual from 'lodash.isequal';
-import { useCallback, useContext, useMemo } from 'react';
+import {
+  useCallback, useContext, useEffect, useMemo, useRef,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate, useParams } from 'react-router';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { RecordingContext } from './useRecording';
@@ -25,6 +28,7 @@ import { useStorageEngine } from '../../storage/storageEngineHooks';
 import { getPersistedAnswersFromAllLocations } from '../../utils/getAnswersFromAllLocations';
 import type { Answer, Response } from '../../parser/types';
 import { useStoredAnswer } from './useStoredAnswer';
+import { useTrialVisitOpen } from './useTrialProvenance';
 import { useWindowEvents } from './useWindowEvents';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
@@ -38,6 +42,9 @@ import { studyComponentToIndividualComponent } from '../../utils/handleComponent
 import { getSkipTargetStep, getStoredAnswersForSkipEvaluation } from '../../utils/skipConditions';
 import { useStartupInteractionBlocked, useStartupPreview } from '../../components/StartupContext';
 import { getVisitWindowEvents } from '../../utils/windowFocus';
+
+// The router matches a path with or without a trailing slash, so both belong to the same trial.
+const getTrialPath = () => window.location.pathname.replace(/\/+$/, '');
 
 export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   const context = useContext(StudyStoreContext);
@@ -54,15 +61,17 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
 
   const trialValidation = useStoreSelector((state) => state.trialValidation);
   const sequence = useStoreSelector((state) => state.sequence);
-  const answers = useStoreSelector((state) => state.answers);
   const modes = useStoreSelector((state) => state.modes);
   const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
   const studyConfig = useStudyConfig();
 
-  const { funcIndex } = useParams();
+  const { index, funcIndex } = useParams();
   const identifier = useCurrentIdentifier();
+  const advancingLegacyVisit = useRef(false);
+  useEffect(() => {
+    advancingLegacyVisit.current = false;
+  }, [identifier]);
   const responseSubmitAttempted = useStoreSelector((state) => state.responseSubmitAttempted[identifier] ?? false);
-  const storedCheckAnswer = useStoreSelector((state) => state.checkAnswer[identifier]);
 
   const storeDispatch = useStoreDispatch();
   const {
@@ -94,11 +103,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
     ?? resolvedComponentConfig?.correctAnswer
     ?? [], [correctAnswers, storedAnswer?.correctAnswer, resolvedComponentConfig]);
 
-  const checkAnswerState = useMemo(
-    () => getCheckAnswerForLiveGrading(storedCheckAnswer, responseConfig, correctAnswerConfig),
-    [storedCheckAnswer, responseConfig, correctAnswerConfig],
-  );
   const navigate = useNavigate();
+  const visitOpen = useTrialVisitOpen();
+  const trialPath = useMemo(getTrialPath, [index, funcIndex]);
 
   // A first step shown as the startup preview was visible from then, so its first visit
   // starts when the preview appeared. Later visits start when they mount.
@@ -133,12 +140,18 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   }, [getTaskTime, resolvedComponentConfig, studyConfig, taskStartTime]);
 
   const goToNextStep = useCallback(async (collectData = true, enforceTimeRestrictions = studyConfig.globalVariables !== undefined) => {
+    // A stimulus can set its answer and advance before React renders. Let the response blocks take and record that answer
+    // first. React cannot flush inside an effect, where a stimulus may call this, so wait for the effect to finish.
+    await Promise.resolve();
+    flushSync(() => {});
     const usesGlobalStore = studyConfig.globalVariables !== undefined;
+    if (!usesGlobalStore && advancingLegacyVisit.current) return;
     let locked = false;
     let navigated = false;
     let bypassResponseValidation = false;
     const route = window.location.href;
-    if (startupInteractionBlocked) return;
+    // A stimulus can hold this callback past its visit, for example in a timer. The URL changes before the visit closes.
+    if (startupInteractionBlocked || visitOpen?.current === false || getTrialPath() !== trialPath) return;
     try {
       if (isNextDisabled || isRecordingBlocked()) {
         return;
@@ -146,11 +159,14 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       if (collectData && enforceTimeRestrictions) {
         if (!getNextStepTiming().eligible) return;
       }
-      const live = usesGlobalStore ? context.store.getState() : undefined;
+      // This callback can hold an earlier render, so read the submission from the store.
+      const live = context.store.getState();
+      const { answers } = live;
+      const checkAnswerState = getCheckAnswerForLiveGrading(live.checkAnswer[identifier], responseConfig, correctAnswerConfig);
       if (usesGlobalStore) {
-        if (live!.globalStoreSubmitting || live!.completed) return;
+        if (live.globalStoreSubmitting || live.completed) return;
         if (collectData) {
-          const validation = live!.trialValidation[identifier];
+          const validation = live.trialValidation[identifier];
           const locations = ['aboveStimulus', 'belowStimulus', 'sidebar', 'stimulus'] as const;
           if (!validation || locations.some((location) => !validation[location].valid)) {
             storeDispatch(setResponseSubmitAttempt({ identifier, attempted: true }));
@@ -160,17 +176,20 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
           const feedback = resolvedComponentConfig?.provideFeedback
             ?? (correctAnswerConfig.some((item) => item.feedback !== undefined) || studyConfig.uiConfig.provideFeedback);
           const training = feedback && (correctAnswerConfig.length > 0 || responseConfig.some(hasResponseScorer));
-          const attempts = live!.checkAnswer[identifier]?.attemptsUsed ?? storedAnswer.checkAnswer?.attemptsUsed ?? 0;
+          const attempts = live.checkAnswer[identifier]?.attemptsUsed ?? storedAnswer.checkAnswer?.attemptsUsed ?? 0;
           const limit = resolvedComponentConfig?.trainingAttempts ?? studyConfig.uiConfig.trainingAttempts ?? 2;
           const allowFailed = resolvedComponentConfig?.allowFailedTraining ?? studyConfig.uiConfig.allowFailedTraining ?? true;
           bypassResponseValidation = !!training && allowFailed && limit >= 0 && attempts >= limit;
-          if (training && !(attempts > 0 && (live!.checkAnswer[identifier]?.correct || (allowFailed && limit >= 0 && attempts >= limit)))) return;
+          if (training && !(attempts > 0 && (live.checkAnswer[identifier]?.correct || (allowFailed && limit >= 0 && attempts >= limit)))) return;
         }
         storeDispatch(setGlobalStoreSubmitting(identifier));
         locked = true;
+      } else {
+        // The current controls can still receive a second click before the destination renders.
+        advancingLegacyVisit.current = true;
       }
       // Get answer from across the 3 response blocks and the provenance graph
-      const validation = trialValidation[identifier];
+      const validation = live.trialValidation[identifier];
       const answer = getPersistedAnswersFromAllLocations(validation, responseConfig, correctAnswerConfig, checkAnswerState, entryStore);
       if (usesGlobalStore && collectData && !bypassResponseValidation) {
         const visible = resolveResponseVisibility(responseConfig, answer, {}, correctAnswerConfig, getSavedScoresForAnswer(checkAnswerState, answer), entryStore).visibleIds;
@@ -316,6 +335,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         }
         // Keep the starting observation even when the browser emits no visibility change during the visit.
         visitWindowEvents.unshift([hiddenStartedAt, 'visibilityboundary', 'hidden']);
+      }
+      // A visit that becomes hidden can end before the page becomes visible again.
+      if (hiddenStartedAt !== undefined || visitWindowEvents.some(([, type, state]) => type === 'visibility' && state === 'hidden')) {
         visitWindowEvents.push([endTime, 'visibilityboundary', 'visit-end']);
       }
 
@@ -353,8 +375,8 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         const preparationIsCurrent = () => {
           const current = context.store.getState();
           const currentValidation = current.trialValidation[identifier];
-          return !isRecordingBlocked() && route === window.location.href && !current.completed && current.participantId === live!.participantId
-            && current.globalStoreRevision === live!.globalStoreRevision
+          return !isRecordingBlocked() && route === window.location.href && !current.completed && current.participantId === live.participantId
+            && current.globalStoreRevision === live.globalStoreRevision
             && (!collectData || (updater === context.globalStoreUpdaters.get(identifier)
               && currentValidation && (currentValidation.assetStatus === undefined || currentValidation.assetStatus === 'ready' || currentValidation.assetStatus === 'missing')
               && (['aboveStimulus', 'belowStimulus', 'sidebar', 'stimulus'] as const).every((location) => currentValidation[location].valid)))
@@ -362,7 +384,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         };
         const reportStalePreparation = () => {
           const current = context.store.getState();
-          if (route === window.location.href && !current.completed && current.participantId === live!.participantId) {
+          if (route === window.location.href && !current.completed && current.participantId === live.participantId) {
             storeDispatch(setGlobalStoreError('The response changed while it was being submitted. Please try again.'));
           }
         };
@@ -373,7 +395,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         const update = collectData
           ? evaluateGlobalStoreUpdates(studyConfig.globalVariables!, entryStore, responseConfig, answer, patch)
           : { values: { ...entryStore }, operations: [] };
-        const next = createGlobalStoreSubmission(live!.globalStoreGraph, studyConfig.globalVariables!, toSave, update.values, update.operations, provenanceGraph ?? {});
+        const next = createGlobalStoreSubmission(live.globalStoreGraph, studyConfig.globalVariables!, toSave, update.values, update.operations, provenanceGraph ?? {});
         if (next.invalidated.length > 0) {
           const confirmed = await new Promise<boolean>((resolve) => {
             openConfirmModal({
@@ -396,12 +418,12 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
         }
         const replacing = !!getGlobalStoreNodeState(next.graph, next.nodeId).submission?.replaces && !next.unchanged;
         activeAnswers = projectGlobalStoreAnswers(answers, toSave, replacing);
-        const revision = (live!.globalStoreRevision ?? 0) + 1;
+        const revision = (live.globalStoreRevision ?? 0) + 1;
         if (!storageEngine) throw new Error('Storage is unavailable. Please reload and try again.');
         await storageEngine.saveGlobalStoreSubmission(activeAnswers, next.graph, revision, identifier, provenanceGraph ?? {
           aboveStimulus: undefined, belowStimulus: undefined, sidebar: undefined, stimulus: undefined,
         });
-        if (context.store.getState().participantId !== live!.participantId) return;
+        if (context.store.getState().participantId !== live.participantId) return;
         storeDispatch(acceptGlobalStoreSubmission({
           graph: next.graph, answers: activeAnswers, revision, invalidateAfter: replacing ? toSave.trialOrder : undefined,
         }));
@@ -462,12 +484,12 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       const skipped = skipTarget !== null;
       const nextStep = skipTarget ?? currentStep + 1;
 
-      navigated = true;
       if (iteration !== undefined && !skipped) {
         navigate(`/${studyId}/${encryptIndex(currentStep)}/${encryptIndex(iteration + 1)}${window.location.search}`);
       } else {
         navigate(`/${studyId}/${encryptIndex(nextStep)}${window.location.search}`);
       }
+      navigated = true;
     } catch (error) {
       if (usesGlobalStore) {
         storeDispatch(setGlobalStoreError(error instanceof Error ? error.message : 'The response could not be saved. Please try again.'));
@@ -481,8 +503,9 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       });
     } finally {
       if (locked && !navigated) storeDispatch(setGlobalStoreSubmitting(false));
+      if (!usesGlobalStore && !navigated) advancingLegacyVisit.current = false;
     }
-  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, trialValidation, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, answers, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, checkAnswerState, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
+  }, [startupInteractionBlocked, assetIdentifier, context, entryStore, setGlobalStoreSubmitting, setGlobalStoreError, acceptGlobalStoreSubmission, setResponseSubmitAttempt, setStimulusSubmitAttempt, isNextDisabled, isRecordingBlocked, studyHasScreenRecording, hasVisitRecording, getVisitEntireScreenVerification, isCapturingTab, currentStep, visitOpen, trialPath, identifier, storedAnswer, windowEvents, dataCollectionEnabled, clickedPrevious, sequence, startTime, initialFocus, hiddenStartedAt, visibilitySubscriptionAtRender, funcIndex, storeDispatch, saveTrialAnswer, storageEngine, setReactiveAnswers, setMatrixAnswersCheckbox, setMatrixAnswersRadio, setRankingAnswers, setAlertModal, studyConfig, participantSequence, navigate, studyId, responseSubmitAttempted, responseConfig, correctAnswerConfig, resolvedComponentConfig, getNextStepTiming]);
 
   return {
     isNextDisabled: isNextDisabled || startupInteractionBlocked || isRecordingBlocked(),

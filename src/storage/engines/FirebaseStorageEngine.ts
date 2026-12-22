@@ -19,6 +19,7 @@ import {
 import {
   assertAutoTimeoutRestoreSupported, shouldValidateAutoTimeoutStage, assertAutoTimeoutStageSupported, StageAllocation, CloudStorageEngine, REVISIT_MODE, StorageObjectType, StorageObject, UserManagementData, SequenceAssignment, SnapshotDocContent, StoredUser, RuntimeStudySettings, cleanupModes, consumesCapacity, isStageParticipantLimitEnabled, ModesAndStageData, StageInfo, StageUpdates, StageData, applyStageUpdates, StageCapacityExceededError, getBetweenSubjectsCombinationKey, getConfigConditionKeys, getEligibleStageSequences, getLeastServedSequence, getStageAllocationFromAssignments, getStageParticipantCounts, assertAppendOnlyConditions, validateStageParticipantLimits, SequenceAssignmentAllocation, SequenceAllocator, ADMISSION_POLICY_LOCK_KEY, getInitializeParticipantLockKey, getParticipantLockKey, SNAPSHOT_DIRECTORY_SUFFIXES,
 } from './types';
+import type { ScreenRecordingLookup } from './types';
 import { EditedText, TaglessEditedText } from '../../analysis/individualStudy/thinkAloud/types';
 import { DISTINCT_COLOR_PALETTE } from '../../utils/colors';
 import { StudyConfig } from '../../parser/types';
@@ -1397,6 +1398,10 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
     task: string,
     participantId: string,
   ): Promise<string | null> {
+    return (await this.getScreenRecordingLookup(task, participantId)).url;
+  }
+
+  async getScreenRecordingLookup(task: string, participantId: string): Promise<ScreenRecordingLookup> {
     const storage = getStorage();
     const screenRecordingRef = ref(storage, `${this.collectionPrefix}${this.studyId}/screenRecording/${participantId}_${task}`);
 
@@ -1404,13 +1409,12 @@ export class FirebaseStorageEngine extends CloudStorageEngine {
       // Don't expose the original upload while the conversion function may still replace it.
       const { customMetadata, timeCreated } = await getMetadata(screenRecordingRef);
       if (!isScreenRecordingReady(customMetadata, timeCreated)) {
-        console.warn(`Screen recording for task ${task} and participant ${participantId} is still being converted.`);
-        return null;
+        return { url: null, pending: true };
       }
-      return await getDownloadURL(screenRecordingRef);
+      return { url: await getDownloadURL(screenRecordingRef), pending: false };
     } catch {
       console.warn(`Screen recording for task ${task} and participant ${participantId} not found.`);
-      return null;
+      return { url: null, pending: false };
     }
   }
 

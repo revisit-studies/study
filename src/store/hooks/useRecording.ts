@@ -129,10 +129,12 @@ export function useRecording(onTabCapture?: () => void) {
   const { dataCollectionEnabled, developmentModeEnabled } = useStoreSelector((state) => state.modes);
   const completed = useStoreSelector((state) => state.completed);
   const clickedPrevious = useStoreSelector((state) => state.clickedPrevious);
-  const completedRef = useRef(completed);
-  completedRef.current = completed;
 
   const currentComponent = useCurrentComponent();
+  const isTerminalComponent = currentComponent === 'end' || currentComponent === '__timedOut' || currentComponent === '__trainingFailed';
+  const captureEnded = completed || (!isAnalysis && isTerminalComponent);
+  const captureEndedRef = useRef(captureEnded);
+  captureEndedRef.current = captureEnded;
 
   const [pageTitle] = useState(document.title);
 
@@ -161,7 +163,7 @@ export function useRecording(onTabCapture?: () => void) {
     || (studyHasScreenRecording && clickedPrevious);
   const isPersistentCaptureStudy = studyHasScreenRecording || studyHasWebcamRecording;
   // Wait for the actual task before evaluating inherited recording options.
-  const isRecordingVisit = canRecordScreenVisit && !isAnalysis && !completed && currentComponent !== 'end'
+  const isRecordingVisit = canRecordScreenVisit && !isAnalysis && !captureEnded
     && !currentComponent.startsWith('__') && !startupInteractionBlocked;
   const participantCaptureRequired = isRecordingVisit && dataCollectionEnabled && !developmentModeEnabled;
   const captureSetupApplies = isAfterRecordingPermission || !hasRecordingPermissionStep;
@@ -289,13 +291,6 @@ export function useRecording(onTabCapture?: () => void) {
     audioMediaRecorder.current = null;
   }, [isCapturingTab, onTabCapture, pageTitle]);
 
-  useEffect(() => {
-    if (completed) {
-      stopScreenCapture();
-      currentTrialName.current = null;
-    }
-  }, [completed, stopScreenCapture]);
-
   const attachSaveHandler = useCallback((
     recorder: MediaRecorder,
     saveBlob: ((blob: Blob, trialName: string) => Promise<void>) | undefined,
@@ -328,7 +323,7 @@ export function useRecording(onTabCapture?: () => void) {
     const wantsAudio = recordsMicrophone;
     const wantsWebcam = recordsWebcam;
 
-    if (completedRef.current || !dataCollectionEnabled || !(wantsScreen || wantsAudio || wantsWebcam)) {
+    if (captureEndedRef.current || !dataCollectionEnabled || !(wantsScreen || wantsAudio || wantsWebcam)) {
       return;
     }
     if ((wantsScreen && (!isScreenCapturing || !hasLiveTracks(screenMediaStream.current) || (requireEntireScreen && !getEntireScreenVerification())))
@@ -437,12 +432,12 @@ export function useRecording(onTabCapture?: () => void) {
   }, []);
 
   const startAudioRecording = useCallback((trialName: string) => {
-    if (completedRef.current || !dataCollectionEnabled) {
+    if (captureEndedRef.current || !dataCollectionEnabled) {
       return;
     }
     audioCaptureAttempt.current += 1;
     const attempt = audioCaptureAttempt.current;
-    const isCurrentAttempt = () => !completedRef.current && isMounted.current && attempt === audioCaptureAttempt.current;
+    const isCurrentAttempt = () => !captureEndedRef.current && isMounted.current && attempt === audioCaptureAttempt.current;
     // Keep acquired streams local until recording starts, so any failure can release them.
     let stream: MediaStream | null = null;
     let analysisStream: MediaStream | null = null;
@@ -591,8 +586,8 @@ export function useRecording(onTabCapture?: () => void) {
   ]);
 
   useEffect(() => {
-    if (isPersistentCaptureStudy && !isAnalysis && (currentComponent === 'end' || isRejected)) stopScreenCapture();
-  }, [currentComponent, isAnalysis, isPersistentCaptureStudy, isRejected, stopScreenCapture]);
+    if (captureEnded || (isPersistentCaptureStudy && isRejected)) stopScreenCapture();
+  }, [captureEnded, isPersistentCaptureStudy, isRejected, stopScreenCapture]);
 
   // Start persistent capture. Per-trial recording begins in the navigation effect above.
   const startMediaCapture = useCallback(async ({
@@ -604,7 +599,7 @@ export function useRecording(onTabCapture?: () => void) {
     includeAudio: boolean;
     includeWebcam: boolean;
   }) => {
-    if (completedRef.current || !dataCollectionEnabled) {
+    if (captureEndedRef.current || !dataCollectionEnabled) {
       return;
     }
 
@@ -622,7 +617,7 @@ export function useRecording(onTabCapture?: () => void) {
     let microphoneDenied = false;
     let requestedMedium: CaptureMedium = 'screen';
 
-    const isCurrentAttempt = () => !completedRef.current && isMounted.current && captureAttempt.current === attempt;
+    const isCurrentAttempt = () => !captureEndedRef.current && isMounted.current && captureAttempt.current === attempt;
     const needsScreen = includeScreen && !screenMediaStream.current;
     const needsWebcam = includeWebcam && !webcamMediaStream.current;
     const needsMicrophone = includeAudio && !audioMediaStream.current;
@@ -858,12 +853,12 @@ export function useRecording(onTabCapture?: () => void) {
     };
   }, [currentComponentHasAudioRecording, isMuted, isRecordingPaused]);
 
-  // Resume automatically when the participant reaches a component that does not allow pausing.
+  // Wait for the destination's pause policy instead of applying the loading route's defaults.
   useEffect(() => {
-    if (!currentComponentAllowsPauseRecording) {
+    if (currentComponent !== '__dynamicLoading' && !currentComponentAllowsPauseRecording) {
       setRecordingPaused(false);
     }
-  }, [currentComponentAllowsPauseRecording]);
+  }, [currentComponent, currentComponentAllowsPauseRecording]);
 
   // Re-apply after capture starts so a fresh capture matches the current pause state.
   useEffect(() => {

@@ -8,8 +8,8 @@ export async function getStaticAssetByPath(path: string) {
   }
   const text = await res.text();
 
-  // If returned text contains the ReVISit title, it means the asset was not found
-  if (text.includes('<title>ReVISit</title>')) {
+  // SPA hosts can serve index.html with HTTP 200 for a missing asset.
+  if (/^\s*(?:<!doctype html>\s*)?<html\s+data-revisit-app-shell(?=[\s=>])/i.test(text)) {
     return undefined;
   }
   return text;
