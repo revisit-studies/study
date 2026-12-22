@@ -1,6 +1,6 @@
 ---
 name: specify-github-issues
-description: Turn explicitly named GitHub issues into concise, implementation-ready specifications through evidence gathering, targeted clarification, and an adversarial YAGNI review. Use when the user asks to specify, clarify, or prepare issue numbers or URLs; do not process an unspecified backlog or mutate issues before review.
+description: Turn explicitly named GitHub issues into concise, implementation-ready specifications through evidence gathering, targeted clarification, and a check for unnecessary scope. Use when the user asks to specify, clarify, or prepare issue numbers or URLs; do not process an unspecified backlog or mutate issues before review.
 ---
 
 # Specify GitHub Issues
@@ -29,7 +29,7 @@ Ask the user only about decisions the evidence cannot settle. Never fill a mater
 
 Create a review packet; do not mutate GitHub. Ask a targeted question for each material decision. Every question gets a recommended default and a brief rationale grounded in the issue, codebase, or existing product behavior. Mention alternatives only when they materially change scope or risk.
 
-Cover only the applicable parts of the checklist above, especially the exact URL/route and UI surface for user-facing work. Include data/permission behavior, boundaries, non-goals, and tests when they affect implementation. Keep the packet concise and distinguish confirmed facts, user decisions, recommendations, and unresolved risks.
+Cover only the applicable parts of the checklist above. Keep the packet concise and distinguish confirmed facts, user decisions, recommendations, and unresolved risks.
 
 After the packet, stop and wait for answers. If a material ambiguity remains, ask a focused follow-up rather than drafting around it. If the evidence already resolves the scope, present a draft for review instead of inventing questions.
 

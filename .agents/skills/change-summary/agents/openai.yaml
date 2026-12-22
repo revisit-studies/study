@@ -1,0 +1,4 @@
+interface:
+  display_name: "Change Summary"
+  short_description: "Summarize a change in one short read"
+  default_prompt: "Use $change-summary to summarize my current branch."

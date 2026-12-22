@@ -50,17 +50,15 @@ Use these headings in this order:
 <Identify concrete regression risks and any migration, configuration, deployment, observability, rollback, or sequencing requirements. If no special rollout is needed, say so and briefly explain the remaining risk.>
 ```
 
-Keep all five sections. Give `Architecture` the most detail when the change is architectural. For a genuinely small or non-architectural change, say that directly instead of inflating it. Keep `User-facing impact` shorter than the architectural explanation unless the PR is primarily a UI change.
+Keep all five sections. Give `Architecture` the most detail when the change is architectural. For a genuinely small or non-architectural change, say that directly instead of inflating it.
 
 ## Tone and Style
 
-- Sound like a thoughtful engineer talking to peers: direct, specific, calm, and appropriately candid about uncertainty.
-- Prefer active voice, concrete verbs, and short paragraphs. Use bullets only for information that is easier to scan as a list.
-- Explain behavior and design decisions rather than narrating files or restating the diff. Mention identifiers and paths only when they help a reviewer follow the architecture.
-- Make causal links explicit: what changed, why this layer owns it, and what downstream behavior follows.
+- Be direct, specific, and candid about uncertainty. Prefer active voice, concrete verbs, and short paragraphs. Use bullets only for information that is easier to scan as a list.
+- Explain behavior and design decisions rather than narrating files or restating the diff: what changed, why this layer owns it, and what downstream behavior follows. Mention identifiers and paths only when they help a reviewer follow the architecture.
 - Use `we` only for an actual shared decision. Do not refer to yourself as an assistant or describe the writing process.
 - Avoid promotional or synthetic phrasing such as "This PR aims to," "leverages," "seamless," "robust," "comprehensive," "enhances," and "ensures" when a concrete statement would be clearer.
-- Avoid canned openings, repetitive sentence shapes, exhaustive file inventories, decorative emoji, and a concluding summary that merely repeats the body.
+- Avoid repetitive sentence shapes, decorative emoji, and a concluding summary that merely repeats the body.
 - Calibrate confidence to the evidence. Prefer "The focused unit suite passed" over "This is fully tested," and identify anything pending or not run.
 
 Use the shortest description that gives a senior reviewer the architectural context, behavioral impact, validation evidence, and operational risk needed to make a decision.
