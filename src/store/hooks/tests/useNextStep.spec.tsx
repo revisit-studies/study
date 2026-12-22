@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { useLayoutEffect } from 'react';
+import { createContext, useLayoutEffect } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import {
   afterEach,
@@ -71,17 +71,20 @@ vi.mock('react-router', () => ({
   useParams: () => ({ funcIndex: undefined }),
 }));
 
+const getMockState = () => ({
+  trialValidation: mockTrialValidation,
+  sequence: mockSequence,
+  answers: mockAnswers,
+  modes: { dataCollectionEnabled: true },
+  clickedPrevious: mockClickedPrevious,
+  responseSubmitAttempted: { intro_0: true },
+  checkAnswer: {},
+});
+
 vi.mock('../../store', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector({
-    trialValidation: mockTrialValidation,
-    sequence: mockSequence,
-    answers: mockAnswers,
-    modes: { dataCollectionEnabled: true },
-    clickedPrevious: mockClickedPrevious,
-    responseSubmitAttempted: { intro_0: true },
-    checkAnswer: {},
-  }),
+  StudyStoreContext: createContext({ store: { getState: () => getMockState() } }),
+  useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector(getMockState()),
   useStoreActions: () => ({
     saveTrialAnswer: mockSaveTrialAnswer,
     setReactiveAnswers: mockSetReactiveAnswers,
@@ -218,7 +221,7 @@ describe('useNextStep', () => {
     capturedVisitStartedAt = undefined;
 
     vi.stubGlobal('window', {
-      location: { search: '' },
+      location: { pathname: '/', search: '' },
     });
   });
 
@@ -359,8 +362,7 @@ describe('useNextStep', () => {
 
     expect(capturedGoToNextStep).toBeDefined();
 
-    capturedGoToNextStep?.();
-    await Promise.resolve();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
     expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
@@ -428,7 +430,7 @@ describe('useNextStep', () => {
     };
 
     renderToStaticMarkup(<HookHarness />);
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({
       checkAnswer: expect.objectContaining({
@@ -449,8 +451,7 @@ describe('useNextStep', () => {
 
     renderToStaticMarkup(<HookHarness />);
 
-    capturedGoToNextStep?.();
-    await Promise.resolve();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveProvenance).toHaveBeenCalledTimes(1);
     expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
@@ -468,7 +469,7 @@ describe('useNextStep', () => {
       </StartupPreviewProvider>,
     );
     expect(capturedVisitStartedAt).toBe(1234);
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
     expect(mockSaveTrialAnswer.mock.calls[0][0].startTime).toBe(1234);
   });
 
@@ -487,7 +488,7 @@ describe('useNextStep', () => {
 
     renderToStaticMarkup(<HookHarness />);
 
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledTimes(1);
@@ -521,7 +522,7 @@ describe('useNextStep', () => {
   test('preserves participant query params on next navigation', async () => {
     mockSaveAnswers.mockResolvedValueOnce(undefined);
     vi.stubGlobal('window', {
-      location: { search: '?participantId=p-1' },
+      location: { pathname: '/', search: '?participantId=p-1' },
     });
 
     renderToStaticMarkup(<HookHarness />);

@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 
 import React, {
-  useEffect, useMemo, useCallback, useContext, useRef, useState,
+  useEffect, useLayoutEffect, useMemo, useCallback, useContext, useRef, useState,
 } from 'react';
 import isEqual from 'lodash.isequal';
 import { IconAlertTriangle } from '@tabler/icons-react';
@@ -803,7 +803,8 @@ export function ResponseBlock({
     answerValidator.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [responses, storedAnswer]);
-  useEffect(() => {
+  // A layout effect, so that the flush in goToNextStep also covers the render this causes.
+  useLayoutEffect(() => {
     if (reactiveAnswers) {
       const mergedValues = mergeReactiveAnswers(responsesWithDefaults, answerValidator.values, reactiveAnswers);
       if (!isEqual(mergedValues, answerValidator.values)) {

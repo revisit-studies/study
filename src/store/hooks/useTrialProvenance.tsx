@@ -1,5 +1,5 @@
 import {
-  createContext, Fragment, ReactNode, useContext, useEffect, useMemo, useRef, useState,
+  createContext, Fragment, ReactNode, RefObject, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { Loader } from '@mantine/core';
 import { getGlobalStoreHistory } from '../globalStoreHistory';
@@ -22,6 +22,13 @@ const TrialProvenanceContext = createContext<StoredProvenance | undefined>(undef
 
 export function useTrialProvenance(location: ResponseBlockLocation) {
   return useContext(TrialProvenanceContext)?.[location];
+}
+
+const TrialVisitContext = createContext<RefObject<boolean> | undefined>(undefined);
+
+/** Whether the visit that rendered the caller is still open; returning to a trial starts a new visit. */
+export function useTrialVisitOpen() {
+  return useContext(TrialVisitContext);
 }
 
 function TrialProvenanceLoader({ children }: { children: ReactNode }) {
@@ -85,12 +92,20 @@ function TrialProvenanceLoader({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [globalGraph, answer, attempt, dispatch, identifier, participantId, retained, restoreTrialProvenance, storageEngine]);
 
+  const visitOpen = useRef(true);
+  useEffect(() => {
+    visitOpen.current = true;
+    return () => { visitOpen.current = false; };
+  }, []);
+
   const failure = <RestorationError onRetry={() => setAttempt((value) => value + 1)} />;
   if (result.error) return failure;
   if (!result.provenance) return <Loader aria-label="Restoring saved work" />;
   return (
     <TrialProvenanceContext.Provider value={result.provenance}>
-      <ErrorBoundary key={attempt} fallback={failure}>{children}</ErrorBoundary>
+      <TrialVisitContext.Provider value={visitOpen}>
+        <ErrorBoundary key={attempt} fallback={failure}>{children}</ErrorBoundary>
+      </TrialVisitContext.Provider>
     </TrialProvenanceContext.Provider>
   );
 }

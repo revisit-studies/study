@@ -1,4 +1,6 @@
-import { createElement, type ContextType, type PropsWithChildren } from 'react';
+import {
+  createContext, createElement, type ContextType, type PropsWithChildren,
+} from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
   afterEach, beforeAll, beforeEach, describe, expect, test, vi,
@@ -67,17 +69,20 @@ vi.mock('react-router', () => ({
   useParams: () => ({ funcIndex: mockFuncIndex }),
 }));
 
+const getMockState = () => ({
+  trialValidation: mockTrialValidation,
+  sequence: mockSequence,
+  answers: mockAnswers,
+  modes: mockModes,
+  clickedPrevious: mockClickedPrevious,
+  responseSubmitAttempted: { [mockIdentifier]: true },
+  checkAnswer: mockCheckAnswer,
+} as StoreState);
+
 vi.mock('../../store', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useStoreSelector: <T>(selector: (s: StoreState) => T) => selector({
-    trialValidation: mockTrialValidation,
-    sequence: mockSequence,
-    answers: mockAnswers,
-    modes: mockModes,
-    clickedPrevious: mockClickedPrevious,
-    responseSubmitAttempted: { [mockIdentifier]: true },
-    checkAnswer: mockCheckAnswer,
-  } as StoreState),
+  StudyStoreContext: createContext({ store: { getState: () => getMockState() } }),
+  useStoreSelector: <T>(selector: (s: StoreState) => T) => selector(getMockState()),
   useStoreDispatch: () => mockDispatch,
   useStoreActions: () => ({
     saveTrialAnswer: mockSaveTrialAnswer,
@@ -1043,7 +1048,9 @@ describe('useNextStep', () => {
     mockStoredAnswer = {
       ...defaultStoredAnswer, endTime, assetIdentifier: 'previous-screen-recording', entireScreenVerification: 'browser-verified',
     };
-    const value = { trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' } } as StudyStore;
+    const value = {
+      store: { getState: getMockState }, trialAssetEntry: { identifier: mockIdentifier, key: 'current-visit' },
+    } as unknown as StudyStore;
     const recording = {
       studyHasScreenRecording: true, getVisitEntireScreenVerification: () => 'participant-confirmed',
     } as ContextType<typeof RecordingContext>;
