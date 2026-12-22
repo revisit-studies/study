@@ -23,7 +23,7 @@ The reader should understand the problem, the fix, the risk, and the decision fr
 
 **Not checked:** <behavior nobody has tested>
 
-**Need from you:** <one question with a recommendation and its reason, or "Nothing, ready to merge.">
+**Need from you:** <one question with a recommendation and its reason, or "Nothing.">
 ```
 
 ## Rules
@@ -33,6 +33,6 @@ The reader should understand the problem, the fix, the risk, and the decision fr
 - **Size:** Judge by reach, not only line count. Small is one behavior in one place. Medium is several parts of one feature. Broad is several features, or shared code that many features use.
 - **Core logic:** This is code where a mistake could lose or corrupt data, give people wrong results, expose something private, or break the main flow for everyone. Examples are saving answers, assigning participants to sequences, permissions, payments, and data migrations. Work out what is core from the repository's docs and code. Judge by what the change can affect, not by folder or line count. If you cannot rule it out, say yes and explain why.
 - **Who and when:** Name the person and the moment for every problem and risk, such as "Researchers, during analysis" or "Developers, when running tests." Name the screen or step when it is not obvious.
-- **Watch out:** Include failing or unfinished checks and any migration, deployment, or ordering needs.
-- **Need from you:** Ask whether we should do something, not whether we can. Base the recommendation on precedent in the repository when there is any.
+- **Watch out:** Include failing or unfinished checks and any migration, deployment, or ordering needs. Count remote checks only for the latest commit, and say when only local checks ran.
+- **Need from you:** Ask whether we should do something, not whether we can. Say "ready to merge" only for a fully pushed pull request whose required checks passed on its latest commit. Base the recommendation on precedent in the repository when there is any.
 - **Behavior, not code:** Name a file only to locate a proposed fix or a decision. Leave out file lists, passing checks, and how the work was done.

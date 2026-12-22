@@ -41,7 +41,7 @@ Review the complete final diff and relevant consumers against the acceptance cri
 
 Confirm suspected defects before changing code. If this review leads to edits, re-run the affected checks and review those edits once more.
 
-This is a self-review; do not describe it as independent. If the user also asks for an independent review, use the `adversarial-review` skill, or `review-loop` to review and fix repeatedly.
+This is a self-review; do not describe it as independent. If the user also asks for an independent review, use the `adversarial-review` skill, or `review-loop` to review and fix repeatedly. When `review-loop` is already running, leave independent review to it.
 
 ## Finish and report
 

@@ -17,8 +17,8 @@ Allow at most **three review rounds**, with **up to three fix-and-recheck cycles
 
 1. Give the fresh reviewers the current local state and a self-contained handoff. Do not pass prior reviewers' conclusions as facts. Independently verify each finding against the reviewed state. Reject stale, duplicate, unsupported, out-of-scope, or merely stylistic requests that would add churn without improving the current requirements.
 2. If no confirmed in-scope issue remains, stop successfully. Otherwise use `implement` to address the confirmed issues with the smallest clear fix and meaningful validation. Keep changes local while review concerns remain.
-3. Ask each reviewer that raised a confirmed issue to recheck the new local state: whether its concerns are resolved correctly and minimally and whether the fixes caused regressions. Independently verify any new claim. Repeat the fix and recheck while a concern remains and the limit allows it.
-4. Once those reviewers have no confirmed concern, start the next round.
+3. Ask each reviewer that raised a confirmed issue to recheck the new local state: whether its concerns are resolved correctly and minimally and whether the fixes caused regressions. Independently verify any new claim. Repeat the fix and recheck while a concern remains and the limit allows it. If a reviewer cannot recheck, verify its concerns yourself, say so in the report, and let the next fresh round judge the fix.
+4. Once no confirmed concern remains, start the next round.
 
 Do not keep changing code to satisfy unsupported or pedantic preferences. If reviewers disagree about a substantive issue, resolve it from the code and acceptance criteria when possible; otherwise stop and ask for human judgment. Never treat silence, an unavailable reviewer, or an unverified claim as reviewer satisfaction.
 

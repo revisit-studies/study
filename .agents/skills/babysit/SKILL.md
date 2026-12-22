@@ -11,7 +11,7 @@ Own the follow-through for one PR. Keep working across review and CI cycles; do 
 
 Resolve the exact repository and PR from the supplied URL or number, or from the current branch. The objective is to reach the completion contract below on that PR without merging.
 
-Use whatever your tool offers to keep working across turns, such as a goal, a PR watch, or a scheduled wake-up. Continue a matching one, and do not replace a different active one without user direction. If there is none, run the loop in the current turn and say that it may stop when the turn ends. Do not start one for a one-time status or review request.
+Use whatever your tool offers to keep working across turns, such as a goal, a PR watch, or a scheduled wake-up. Continue a matching one or start one, and do not replace a different active one without user direction. If your tool offers nothing like this, run the loop in the current turn and say that it may stop when the turn ends. Do not start one for a one-time status or review request.
 
 ## Authority and Boundaries
 
@@ -36,7 +36,7 @@ At the beginning of every cycle:
 - Treat a thread as automated only when its author or application metadata clearly identifies an automated code reviewer the repository uses, such as Codex or Claude. Leave human, security scanner, and ambiguous threads untouched and report them separately.
 - Identify required checks and every relevant check running on the current head. Never reuse a green result from an older SHA.
 
-If the PR is closed, merged, inaccessible, or does not have a safely writable branch, stop making changes and report the terminal condition or permission blocker.
+If the PR is closed, merged, inaccessible, or does not have a safely writable branch, stop making changes, end the goal, watch, or wake-up used for this PR, and report the terminal condition or permission blocker.
 
 ## Reconciliation Loop
 
@@ -82,6 +82,6 @@ Complete successfully only when a final live read verifies all of the following 
 
 Human-authored unresolved threads are outside the default mutation scope. Report them clearly and do not claim the PR is globally review-complete; they block completion only when the user asked to resolve all reviewers' threads.
 
-When the contract holds, end any goal, watch, or wake-up you started and report the PR URL, verified head SHA, resolved thread count, final check state, mutations made, and anything explicitly left out of scope. Never merge as part of this skill.
+When the contract holds, end the goal, watch, or wake-up used for this PR, including one you continued, and report the PR URL, verified head SHA, resolved thread count, final check state, mutations made, and anything explicitly left out of scope. Never merge as part of this skill.
 
 If progress requires new authority, a product decision, credentials, secrets, access to an external system, or a destructive operation, request that input instead of guessing.
