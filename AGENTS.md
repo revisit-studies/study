@@ -1,6 +1,6 @@
 Tech Stack
 - Yarn
-- React 18
+- React 19
 - TypeScript
 - Vite
 - Mantine UI
@@ -55,14 +55,14 @@ Storage Engines
 ReVISit supports multiple storage backends for storing study data, including Firebase and Supabase. This allows researchers to choose the backend that best fits their needs in terms of scalability, ease of use, and integration with other tools. The storage engines are abstracted in the codebase, allowing for easy addition of new storage solutions in the future. The storage engine implementations can be found in src/storage/ directory.
 
 How you should interact with the codebase
-When working with the ReVISit codebase, work only with the source code files available to you. If you need an external library, please ask for approval first (and include how well used the library is). Make sure to follow best practices for React and TypeScript development, including proper state management, component structuring, and code documentation. Pay extra attention to lifecycle methods and hooks to ensure optimal performance and avoid memory leaks, including any updates to existing code. If you encounter any issues or have suggestions for improvements, feel free to bring them up for discussion. You can run git commands but don't run them unless asked to. Always check package.json for the scripts available to you for building, testing, and running the project.
+When working with the ReVISit codebase, work only with the source code files available to you. If you need an external library, please ask for approval first (and include how well used the library is). If you encounter any issues or have suggestions for improvements, feel free to bring them up for discussion. Run read-only git commands, and `git fetch`, whenever they help. Run git commands that change files, the index, branches, history, configuration, or a remote only when the request or an invoked skill authorizes it. Always check package.json for the scripts available to you for building, testing, and running the project.
 
 GitHub Issues
 When adding issues, always add them to the project "Roadmap". If no milestone is specified, put them on "Backlog". For example: `gh issue create --project Roadmap --milestone Backlog`.
 After a pull request merges, close each issue it fully resolves as Completed and verify its Roadmap status is Done. Keep the existing milestone unless asked to change it.
 
 Testing
-When adding a new feature or modifying code try to maximize unit test coverage. Unit tests should live in a sibling `tests/` folder near the code they are testing, keep the same base name as the tested file with `.spec.`, and use the vitest framework. For example, `src/store/hooks/useReplay.ts` should be tested in `src/store/hooks/tests/useReplay.spec.tsx`. Root-level app specs should live in `src/tests/`. Apply this to both UI/react code as well as non-UI code. For UI code, we use playwright for end-to-end testing. Try to add e2e tests for any new features that involve user interaction. E2E tests are located in the `tests/` directory at the repo root. When adding a Playwright test or modifying existing Playwright test behavior, delegate the smallest relevant local Playwright suite to an agent and run it with Chromium before relying on PR checks. For authorized scoped Playwright runs, use `corepack yarn exec -- playwright test <specs> --project=chromium`; do not run unscoped `yarn test`. You can run unittests locally using `yarn unittest`. Preferred commands are those listed in package.json (e.g., `yarn unittest`, `yarn lint`, `yarn typecheck`, `yarn serve`, `yarn build`).
+Add unit tests for changed behavior and plausible regressions. Unit tests should live in a sibling `tests/` folder near the code they are testing, keep the same base name as the tested file with `.spec.`, and use the vitest framework. For example, `src/store/hooks/useReplay.ts` should be tested in `src/store/hooks/tests/useReplay.spec.tsx`. Root-level app specs should live in `src/tests/`. Apply this to both UI/react code as well as non-UI code. For UI code, we use playwright for end-to-end testing. Try to add e2e tests for any new features that involve user interaction. E2E tests are located in the `tests/` directory at the repo root. When adding a Playwright test or modifying existing Playwright test behavior, run the smallest relevant local Playwright suite with Chromium before relying on PR checks. For these scoped runs, use `corepack yarn exec -- playwright test <specs> --project=chromium`; do not run unscoped `yarn test`. You can run unittests locally using `yarn unittest`. Preferred commands are those listed in package.json (e.g., `yarn unittest`, `yarn lint`, `yarn typecheck`, `yarn serve`, `yarn build`).
 
 Playwright reliability
 
@@ -86,6 +86,6 @@ DO NOT
   - Still banned: `import()` of optional or template-excluded libraries (including anything under `public/libraries/` or study code), and `import()` in tests (use `vi.mock` and `importOriginal`). Type imports always stay at the top of the file.
 - DO NOT add new libraries without approval.
 
-## Codex PR review
+## PR review
 
-When acting as the primary agent for a pull request marked ready for review, inspect the exact head against its base and invoke `$adversarial-review` once when multi-agent support is available. Do not invoke this rule from a spawned reviewer or other subagent. The skill owns the detailed review contract, exhaustive follow-up passes, evidence requirements, and fallback behavior.
+When acting as the primary agent for a pull request marked ready for review, inspect the exact head against its base and invoke `$adversarial-review` once when multi-agent support is available. Do not invoke this rule from a spawned reviewer, another subagent, or an automated review on GitHub. The skill owns the detailed review contract, exhaustive follow-up passes, evidence requirements, and fallback behavior.
