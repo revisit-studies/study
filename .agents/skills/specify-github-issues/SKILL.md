@@ -67,7 +67,7 @@ Observable success, failure, and edge-case behavior.
 
 ## 4. Apply the approved draft
 
-1. Fetch the issue again. If it changed materially, reconcile the draft and get approval again.
+1. Fetch the issue's body, labels, and comments again. If anything changed materially, reconcile the draft and get approval again.
 2. Add or update only the `Specification` section, and preserve the rest of the body.
 3. Add the `specified` label, or the one the user named. Report it if the label cannot be added.
 4. Fetch the issue once more to verify both changes.

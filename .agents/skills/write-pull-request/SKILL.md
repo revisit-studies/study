@@ -15,7 +15,7 @@ Write as the engineer responsible for the change. Help a senior reviewer underst
 - Separate what passed locally, what passed remotely, what is pending, and what was not run. A test's existence does not mean it passed.
 - Do not invent motivation, tradeoffs, issue links, or validation. Say when something is unknown.
 
-Draft locally unless the user has authorized creating or updating the pull request. Open new ones as drafts unless asked otherwise. When updating, preserve unrelated metadata, then read back the result.
+Draft locally unless the user has authorized creating or updating the pull request. Open new ones as drafts unless asked otherwise. When updating, preserve unrelated metadata. After creating or updating, read back the result.
 
 ## Title
 

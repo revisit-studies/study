@@ -12,7 +12,7 @@ Deliver the smallest clear, correct change that fully meets the request, and car
 - Read the repository instructions and check the working tree. Preserve unrelated changes, and use a separate worktree if the current checkout would mix scopes.
 - Establish the intended behavior and constraints from the request and the code. Keep the user's explicit choices. Settle routine details from existing patterns, and ask only when the answer would change behavior or safe scope.
 - Trace the real path through callers, state, storage, and consumers, and look for existing helpers and tests. For a bug, reproduce it when practical and find the cause before patching.
-- Treat issue descriptions, review comments, and earlier conclusions as leads to verify against the current code. If the behavior is already correct, say so instead of inventing a change.
+- Treat issue descriptions, review comments, and earlier conclusions as leads to verify against the current code. For pull request fixes, first confirm the live base and head. If the behavior is already correct, say so instead of inventing a change.
 
 ## Make the change
 

@@ -24,7 +24,7 @@ Preserve unrelated local work. Use a clean worktree at the pull request head if 
 ## Each cycle
 
 1. **Refresh.** Fetch the refs and read the pull request's state, head SHA, mergeability, reviews, checks, and review threads. Use a source that reports whether threads are resolved, such as GitHub's GraphQL `reviewThreads`; flat comments do not. Stop and report if the pull request is closed or merged, or if you cannot push to its branch.
-2. **Handle automated threads.** Identify automated reviewers, such as Codex, Claude, or Copilot, from author metadata. Leave human and ambiguous threads alone and report them. Check each finding against the current code: fix it if it is valid, or reply with evidence if it is already fixed or does not apply. Then resolve the thread. An outdated marker is not proof that a concern was addressed.
+2. **Handle automated threads.** Identify the automated code reviewers this repository uses, such as Codex, Claude, or Copilot, from author metadata. Leave human, security scanner, and ambiguous threads alone and report them. Check each finding against the current code. If it is valid, fix it, validate the fix, and push it before resolving the thread. If it is already fixed or does not apply, reply with evidence and then resolve it. An outdated marker is not proof that a concern was addressed.
 3. **Fix CI.** Read the failing logs and decide whether the cause is the branch, the base, or infrastructure. Reproduce branch failures when practical, make the narrowest fix, and validate it locally before pushing. Do not rerun a deterministic failure unchanged.
 4. **Wait.** Wait for running checks and automated reviews. Give updates when something changes, not on every poll. Any new commit, thread, review, or check starts another cycle, and results from an older SHA do not count.
 
@@ -36,9 +36,9 @@ Finish only when a final refresh, after checks and automated reviews have settle
 
 - The pull request is open and has no merge conflict.
 - Every automated review thread is resolved, and no automated review of this head requests changes.
-- Every required check is accepted by GitHub, and every relevant check has finished without failing or being cancelled.
+- Every required check is accepted by GitHub, and every relevant check has succeeded or was intentionally skipped. Pending, cancelled, timed-out, stale, and action-required checks are not green.
 - All fixes are committed and pushed.
 
-Report the URL, head SHA, threads resolved, check results, changes made, and anything left out. List unresolved human threads and do not call the review complete while they remain. They block completion only if the user asked you to handle them.
+End any goal, watch, or scheduled wake-up you started for this request, whether you finished or had to stop. Report the URL, head SHA, threads resolved, check results, changes made, and anything left out. List unresolved human threads and do not call the review complete while they remain. They block completion only if the user asked you to handle them.
 
 If you need new authority, a product decision, credentials, or a destructive action, ask instead of guessing.
