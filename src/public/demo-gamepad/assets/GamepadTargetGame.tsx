@@ -294,7 +294,7 @@ function GamepadTargetGame({
   // Moves the reticle. A held stick reports the same axis value every frame, so this
   // has to integrate per frame rather than react to axis-change events.
   const handleFrame = useCallback(({ axes, pressed }: { axes: number[]; pressed: boolean[] }, deltaMs: number) => {
-    if (isReplay) {
+    if (isReplay || gameRef.current.completed) {
       return;
     }
 
@@ -303,17 +303,19 @@ function GamepadTargetGame({
     const dx = clamp((axes[0] ?? 0) + dpadX, -1, 1);
     const dy = clamp((axes[1] ?? 0) + dpadY, -1, 1);
 
-    if (dx === 0 && dy === 0) {
-      // Save where the reticle came to rest.
+    const step = (reticleSpeed * deltaMs) / 1000;
+    const current = reticleRef.current;
+    const next = {
+      x: clamp(current.x + dx * step, 0, FIELD_WIDTH),
+      y: clamp(current.y + dy * step, 0, FIELD_HEIGHT),
+    };
+
+    if (next.x === current.x && next.y === current.y) {
+      // Save where the reticle came to rest, or where the edge of the field stopped it.
       if (hasUnrecordedMoveRef.current) recordMove();
       return;
     }
 
-    const step = (reticleSpeed * deltaMs) / 1000;
-    const next = {
-      x: clamp(reticleRef.current.x + dx * step, 0, FIELD_WIDTH),
-      y: clamp(reticleRef.current.y + dy * step, 0, FIELD_HEIGHT),
-    };
     reticleRef.current = next;
     setReticle(next);
     hasUnrecordedMoveRef.current = true;
