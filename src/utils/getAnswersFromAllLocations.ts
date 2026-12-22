@@ -2,7 +2,7 @@ import { normalizeResponseAnswerValues, resolveResponseVisibility } from './resp
 import { getSavedScoresForAnswer } from './correctAnswer';
 import type { Answer, GlobalStoreValues, Response } from '../parser/types';
 import type {
-  CheckAnswerState, StoredAnswer, TrialValidation,
+  CheckAnswerState, StoredAnswer, TrialValidation, ValidationStatus,
 } from '../store/types';
 
 export function getPersistedAnswerValues(
@@ -18,19 +18,19 @@ export function getPersistedAnswerValues(
   return structuredClone(normalizeResponseAnswerValues(answers, responses));
 }
 
-// Merge the answer values from all locations of a trial's validation entry into a single answer object.
-// The stimulus goes last because a response block's copy of a reactive answer only catches up after a render.
+// Merge the answer values from all locations of a trial's validation entry into a single answer object
 export function getAnswersFromAllLocations(trialValidationEntry: TrialValidation[string] | undefined): StoredAnswer['answer'] {
   if (!trialValidationEntry) {
     return {};
   }
-  const {
-    aboveStimulus, belowStimulus, sidebar, stimulus,
-  } = trialValidationEntry;
+  const answers = Object.values(trialValidationEntry).reduce((acc, curr) => {
+    if (curr && typeof curr === 'object' && Object.hasOwn(curr, 'values')) {
+      return { ...acc, ...(curr as ValidationStatus).values };
+    }
+    return acc;
+  }, {}) as StoredAnswer['answer'];
 
-  return structuredClone({
-    ...aboveStimulus?.values, ...belowStimulus?.values, ...sidebar?.values, ...stimulus?.values,
-  });
+  return structuredClone(answers);
 }
 
 export function getPersistedAnswersFromAllLocations(

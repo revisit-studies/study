@@ -40,12 +40,6 @@ describe('getAnswersFromAllLocations', () => {
     expect(getAnswersFromAllLocations(entry)).toEqual({ q1: 'a', stimulusAnswer: 42 });
   });
 
-  test('prefers the stimulus value whatever order the locations were created in', () => {
-    const { sidebar: _sidebar, ...entry } = makeEntry({ stimulus: { valid: true, values: { q1: 'new' } } });
-    const sidebarLast = { ...entry, sidebar: { valid: true, values: { q1: 'old' } } };
-    expect(getAnswersFromAllLocations(sidebarLast)).toEqual({ q1: 'new' });
-  });
-
   test('ignores entries without a values field, like the provenance graph', () => {
     const entry = makeEntry({ belowStimulus: { valid: true, values: { q1: 'a' } } });
     expect(getAnswersFromAllLocations(entry)).toEqual({ q1: 'a' });

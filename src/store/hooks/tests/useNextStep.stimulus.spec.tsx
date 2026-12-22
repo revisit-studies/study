@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { Provider } from 'react-redux';
 import {
@@ -53,7 +53,7 @@ vi.mock('../../../storage/storageEngineHooks', () => {
   return { useStorageEngine: () => ({ storageEngine }) };
 });
 
-let submitTiming: 'immediately' | 'on a zero-delay timer';
+let submitTiming: 'immediately' | 'on a zero-delay timer' | 'from an effect';
 // The navigation callback from each trial's latest render, as a stimulus timer would hold it.
 let callbacks: Record<string, GoToNextStep>;
 let navigateTo: (path: string) => void;
@@ -61,11 +61,18 @@ let navigateTo: (path: string) => void;
 function ChoiceStimulus({ setAnswer }: StimulusParams<unknown>) {
   const { goToNextStep } = useNextStep();
   callbacks[useCurrentIdentifier()] = goToNextStep;
-  const choose = (correct: boolean) => {
+  const [chosen, setChosen] = useState<boolean>();
+  const submit = (correct: boolean) => {
     setAnswer({ status: true, answers: { participantSelections: correct } });
-    if (submitTiming === 'immediately') goToNextStep();
-    else setTimeout(() => goToNextStep(), 0);
+    if (submitTiming === 'on a zero-delay timer') setTimeout(() => goToNextStep(), 0);
+    else goToNextStep();
   };
+  const choose = (correct: boolean) => {
+    if (submitTiming === 'from an effect') setChosen(correct);
+    else submit(correct);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (chosen !== undefined) submit(chosen); }, [chosen]);
   return (
     <>
       <button type="button" onClick={() => choose(true)}>Correct</button>
@@ -94,6 +101,12 @@ function CurrentTrial() {
       {config && <ReactComponentController currentConfig={config} answers={answers} />}
     </>
   );
+}
+
+// Testing Library renders everything before an event returns, which would hide a submission that runs before a render.
+function clickStimulus(name: 'Correct' | 'Incorrect') {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+  screen.getByRole('button', { name }).click();
 }
 
 const trialId = (iteration: number) => `adaptive_0_choice_${iteration}`;
@@ -181,7 +194,7 @@ test.each([
   submitTiming = timing;
   const { store } = await renderStudy();
 
-  fireEvent.click(screen.getByRole('button', { name: correct ? 'Correct' : 'Incorrect' }));
+  clickStimulus(correct ? 'Correct' : 'Incorrect');
   await waitForTrial(1);
 
   const saved = { [trialId(0)]: expect.objectContaining({ answer: { participantSelections: correct } }) };
@@ -194,7 +207,7 @@ test.each([
 test.each([true, false])('saves %s when the study uses global variables', async (correct) => {
   const { store } = await renderStudy({ score: { initialValue: 0 } });
 
-  fireEvent.click(screen.getByRole('button', { name: correct ? 'Correct' : 'Incorrect' }));
+  clickStimulus(correct ? 'Correct' : 'Incorrect');
   await waitFor(() => expect(screen.getByLabelText('Current trial').textContent).toBe(trialId(1)));
 
   const saved = { [trialId(0)]: expect.objectContaining({ answer: { participantSelections: correct } }) };
@@ -209,7 +222,7 @@ test.each([true, false])('saves %s over the older copy in a sidebar response', a
   // The sidebar holds its own copy, which only catches up with the stimulus after a render.
   expect(store.getState().trialValidation[trialId(0)].sidebar.values).toHaveProperty('participantSelections');
 
-  fireEvent.click(screen.getByRole('button', { name: correct ? 'Correct' : 'Incorrect' }));
+  clickStimulus(correct ? 'Correct' : 'Incorrect');
   await waitForTrial(1);
 
   const saved = { [trialId(0)]: expect.objectContaining({ answer: { participantSelections: correct } }) };
@@ -219,7 +232,7 @@ test.each([true, false])('saves %s over the older copy in a sidebar response', a
 
 test('keeps the answer when a trial is reopened after a reload', async () => {
   const { store } = await renderStudy(undefined, 'sidebar');
-  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  clickStimulus('Correct');
   await waitForTrial(1);
   const history = mocks.provenance[trialId(0)] as StoredProvenance;
   expect((getResumedProvenanceState(history.sidebar!) as FormElementProvenance).form).toEqual({ participantSelections: true });
@@ -240,13 +253,25 @@ test('keeps the answer when a trial is reopened after a reload', async () => {
   }));
 });
 
+test('records an answer submitted from an effect', async () => {
+  submitTiming = 'from an effect';
+  await renderStudy(undefined, 'sidebar');
+  clickStimulus('Correct');
+  await waitForTrial(1);
+  expect(mocks.saveAnswers).toHaveBeenLastCalledWith(expect.objectContaining({
+    [trialId(0)]: expect.objectContaining({ answer: { participantSelections: true } }),
+  }));
+  const history = mocks.provenance[trialId(0)] as StoredProvenance;
+  expect((getResumedProvenanceState(history.sidebar!) as FormElementProvenance).form).toEqual({ participantSelections: true });
+});
+
 test('keeps a changed answer in the history of a revisited trial', async () => {
   const { store } = await renderStudy(undefined, 'sidebar');
-  fireEvent.click(screen.getByRole('button', { name: 'Incorrect' }));
+  clickStimulus('Incorrect');
   await waitForTrial(1);
   fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
   await waitForTrial(0);
-  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  clickStimulus('Correct');
   await waitForTrial(1);
 
   expect(store.getState().answers[trialId(0)].answer).toEqual({ participantSelections: true });
@@ -256,7 +281,7 @@ test('keeps a changed answer in the history of a revisited trial', async () => {
 
 test('records the answer in the history of a sidebar response when the study uses global variables', async () => {
   await renderStudy({ score: { initialValue: 0 } }, 'sidebar');
-  fireEvent.click(screen.getByRole('button', { name: 'Correct' }));
+  clickStimulus('Correct');
   await waitFor(() => expect(screen.getByLabelText('Current trial').textContent).toBe(trialId(1)));
 
   expect(mocks.saveGlobalStoreSubmission.mock.calls[0][0]).toMatchObject({ [trialId(0)]: { answer: { participantSelections: true } } });

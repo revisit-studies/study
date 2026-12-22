@@ -3,6 +3,7 @@ import isEqual from 'lodash.isequal';
 import {
   useCallback, useContext, useEffect, useMemo, useRef,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate, useParams } from 'react-router';
 import { useTrialAssetIdentifier } from './useTrialAssetIdentifier';
 import { RecordingContext } from './useRecording';
@@ -139,6 +140,10 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
   }, [getTaskTime, resolvedComponentConfig, studyConfig, taskStartTime]);
 
   const goToNextStep = useCallback(async (collectData = true, enforceTimeRestrictions = studyConfig.globalVariables !== undefined) => {
+    // A stimulus can set its answer and advance before React renders. Let the response blocks take and record that answer
+    // first. React cannot flush inside an effect, where a stimulus may call this, so wait for the effect to finish.
+    await Promise.resolve();
+    flushSync(() => {});
     const usesGlobalStore = studyConfig.globalVariables !== undefined;
     if (!usesGlobalStore && advancingLegacyVisit.current) return;
     let locked = false;
@@ -154,7 +159,7 @@ export function useNextStep(responses?: Response[], correctAnswers?: Answer[]) {
       if (collectData && enforceTimeRestrictions) {
         if (!getNextStepTiming().eligible) return;
       }
-      // A stimulus can set its answer and advance before this hook renders again, so read the submission from the store.
+      // This callback can hold an earlier render, so read the submission from the store.
       const live = context.store.getState();
       const { answers } = live;
       const checkAnswerState = getCheckAnswerForLiveGrading(live.checkAnswer[identifier], responseConfig, correctAnswerConfig);

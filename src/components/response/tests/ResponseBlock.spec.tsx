@@ -510,7 +510,7 @@ describe('ResponseBlock', () => {
     await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
 
     expect(capturedNextButtonProps.hideNextButton).toBe(false);
-    act(() => { capturedNextButtonProps.onNext?.(); });
+    await act(async () => { capturedNextButtonProps.onNext?.(); });
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
@@ -530,7 +530,7 @@ describe('ResponseBlock', () => {
     await renderWithStore(<ResponseBlock config={config} location="belowStimulus" />);
 
     expect(capturedNextButtonProps.hideNextButton).toBe(false);
-    act(() => { capturedNextButtonProps.onNext?.(); });
+    await act(async () => { capturedNextButtonProps.onNext?.(); });
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
@@ -755,7 +755,7 @@ describe('ResponseBlock', () => {
     expect(mockShowNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unable to Check Answer' }));
 
     mockCustomResponseModule.value = { default: () => null, score: () => 1 };
-    fireEvent.click(getByRole('button', { name: 'Try again' }));
+    await act(async () => { fireEvent.click(getByRole('button', { name: 'Try again' })); });
     expect(store.getState().checkAnswer.trial1_0?.attemptsUsed).toBe(1);
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
@@ -1148,7 +1148,7 @@ describe('ResponseBlock', () => {
       store.dispatch(studyStore.actions.setGlobalStoreError('Save failed'));
     });
 
-    fireEvent.click(getByRole('button', { name: 'Retry submission' }));
+    await act(async () => { fireEvent.click(getByRole('button', { name: 'Retry submission' })); });
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
@@ -3096,7 +3096,7 @@ describe('ResponseBlock with saved answers and real controls', () => {
       expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
       view.rerender(withStore(studyStore, <ResponseBlocks config={{ ...config, response: [...config.response] }} sidebar />));
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
       expect(studyStore.store.getState().checkAnswer.trial1_0?.attemptsUsed ?? 0).toBe(attemptsUsed);
       expect(mockSaveAnswers).toHaveBeenCalledTimes(attemptsUsed);
       expect(screen.getByRole('radio', { name: 'correct' })).toHaveProperty('disabled', true);
@@ -3186,7 +3186,7 @@ describe('ResponseBlock with saved answers and real controls', () => {
       expect(incorrectCount(studyStore.store)).toBe(1);
       expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(next, { detail: 0 });
+      await act(async () => { fireEvent.click(next, { detail: 0 }); });
       expect(studyStore.store.getState().checkAnswer[identifier].attemptsUsed).toBe(2);
       expect(incorrectCount(studyStore.store)).toBe(2);
       expect(mockSaveAnswers).toHaveBeenCalledTimes(2);

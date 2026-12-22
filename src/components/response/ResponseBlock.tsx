@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 
 import React, {
-  useEffect, useMemo, useCallback, useContext, useRef, useState,
+  useEffect, useLayoutEffect, useMemo, useCallback, useContext, useRef, useState,
 } from 'react';
 import isEqual from 'lodash.isequal';
 import { IconAlertTriangle } from '@tabler/icons-react';
@@ -803,7 +803,8 @@ export function ResponseBlock({
     answerValidator.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [responses, storedAnswer]);
-  useEffect(() => {
+  // A layout effect, so that the flush in goToNextStep also covers the render this causes.
+  useLayoutEffect(() => {
     if (reactiveAnswers) {
       const mergedValues = mergeReactiveAnswers(responsesWithDefaults, answerValidator.values, reactiveAnswers);
       if (!isEqual(mergedValues, answerValidator.values)) {
@@ -842,45 +843,20 @@ export function ResponseBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matrixAnswers, rankingAnswers]);
 
-  const recordForm = useCallback((values: StoredAnswer['answer']) => {
+  const validationIsValid = answerValidator.isValid() || bypassValidationForFailedTraining;
+  useEffect(() => {
+    if (isAnalysis) return;
     const interactionSource = lastInteractionSourceRef.current;
     lastInteractionSourceRef.current = 'click';
     const currentFormState = trrack.getState() as unknown as FormElementProvenance;
-    if (!isEqual(currentFormState.form, values)
+    if (!isEqual(currentFormState.form, answerValidator.values)
       || !isEqual(getTrackedButtonSelections(currentFormState), selectedButtonResponses)) {
       trrack.apply(`Update form field (${interactionSource})`, actions.updateFormAction({
-        values: structuredClone(values),
+        values: structuredClone(answerValidator.values),
         interactionSource,
         selectedButtonResponses,
       }));
     }
-  }, [actions, getTrackedButtonSelections, selectedButtonResponses, trrack]);
-
-  // A stimulus can set its answer and advance before this block renders, so take the answer as soon as the store has it.
-  // The form and its history change together; otherwise a later render would record the form's old value again.
-  useEffect(() => {
-    if (isAnalysis) return undefined;
-    let recorded = store.getState().reactiveAnswers;
-    return store.subscribe(() => {
-      const latest = store.getState().reactiveAnswers;
-      if (latest === recorded) return;
-      recorded = latest;
-      const { form } = trrack.getState() as unknown as FormElementProvenance;
-      // The mount effect below records the first form, including any answer that is already set.
-      if (!form) return;
-      const merged = mergeReactiveAnswers(responsesWithDefaults, form, latest);
-      if (isEqual(merged, form)) return;
-      // Set only the reactive answers: the recorded form can be older than an edit that is still being applied.
-      answerValidator.setValues(mergeReactiveAnswers(responsesWithDefaults, {}, latest));
-      recordForm(merged);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAnalysis, recordForm, responsesWithDefaults, store, trrack]);
-
-  const validationIsValid = answerValidator.isValid() || bypassValidationForFailedTraining;
-  useEffect(() => {
-    if (isAnalysis) return;
-    recordForm(answerValidator.values);
 
     storeDispatch(
       updateResponseBlockValidation({

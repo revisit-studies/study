@@ -362,8 +362,7 @@ describe('useNextStep', () => {
 
     expect(capturedGoToNextStep).toBeDefined();
 
-    capturedGoToNextStep?.();
-    await Promise.resolve();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
     expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
@@ -431,7 +430,7 @@ describe('useNextStep', () => {
     };
 
     renderToStaticMarkup(<HookHarness />);
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({
       checkAnswer: expect.objectContaining({
@@ -452,8 +451,7 @@ describe('useNextStep', () => {
 
     renderToStaticMarkup(<HookHarness />);
 
-    capturedGoToNextStep?.();
-    await Promise.resolve();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveProvenance).toHaveBeenCalledTimes(1);
     expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
@@ -471,7 +469,7 @@ describe('useNextStep', () => {
       </StartupPreviewProvider>,
     );
     expect(capturedVisitStartedAt).toBe(1234);
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
     expect(mockSaveTrialAnswer.mock.calls[0][0].startTime).toBe(1234);
   });
 
@@ -490,7 +488,7 @@ describe('useNextStep', () => {
 
     renderToStaticMarkup(<HookHarness />);
 
-    capturedGoToNextStep?.();
+    await capturedGoToNextStep?.();
 
     expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledTimes(1);

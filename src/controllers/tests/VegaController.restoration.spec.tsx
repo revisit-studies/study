@@ -114,7 +114,7 @@ test('a saved Vega answer continues without a graph or synthetic interactions', 
   const stimulus = store.store.getState().trialValidation.trial_0.provenanceGraph.stimulus!;
   expect(Object.keys(stimulus.nodes)).toHaveLength(1);
   expect(stimulus.traversalEvents ?? []).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.navigate).toHaveBeenCalledTimes(1);
   expect(mocks.saveAnswers.mock.calls[0][0].trial_0.answer.selection).toBe('recorded-choice');
 });
@@ -124,17 +124,17 @@ test.each(['missing', 'answerless'] as const)('saved-answer fallback with a %s g
   await act(async () => { mocks.signalListeners.hovered('hovered', 'bar-a'); });
   expect(store.store.getState().trialValidation.trial_0.stimulus).toMatchObject({ valid: true, values: { selection: 'recorded-choice' } });
   await act(async () => { mocks.signalListeners.revisitAnswer('revisitAnswer', { responseId: 'selection', response: 'new-choice' }); });
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.navigate).toHaveBeenCalledTimes(1);
   expect(mocks.saveAnswers.mock.calls[0][0].trial_0.answer.selection).toBe('new-choice');
 });
 
 test('new trials still require a participant answer', async () => {
   await mount({});
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.navigate).not.toHaveBeenCalled();
   await act(async () => { mocks.signalListeners.revisitAnswer('revisitAnswer', { responseId: 'selection', response: 'first-choice' }); });
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.navigate).toHaveBeenCalledTimes(1);
 });
 
@@ -143,12 +143,12 @@ test('retained graph answers take precedence over older saved answers', async ()
   const store = await mount(undefined, { stimulus });
   expect(store.store.getState().trialValidation.trial_0.stimulus.values).toEqual({ selection: 'graph-choice' });
   expect(store.store.getState().trialValidation.trial_0.provenanceGraph.stimulus).toEqual(stimulus);
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.saveAnswers.mock.calls[0][0].trial_0.answer.selection).toBe('graph-choice');
 });
 
 test('saved host form values do not satisfy the required Vega answer', async () => {
   await mount({ confidence: 40 });
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
   expect(mocks.navigate).not.toHaveBeenCalled();
 });

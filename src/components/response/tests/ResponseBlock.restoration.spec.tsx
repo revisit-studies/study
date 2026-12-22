@@ -141,6 +141,29 @@ test('hiding a stimulus answer keeps the choice that hid it', async () => {
   expect(store.getState().trialValidation.trial_0.belowStimulus.values).toEqual({ controller: 'no', always: 'A' });
 });
 
+test('an answer to a hidden stimulus response is not recorded', async () => {
+  const visibleIf = { responseId: 'controller', comparison: 'equals', value: 'yes' } as const;
+  const { store, actions } = await restore({}, { controller: 'no', dependent: '' }, {
+    type: 'questionnaire',
+    response: [
+      {
+        id: 'controller', type: 'radio', prompt: 'Show details?', options: ['yes', 'no'],
+      },
+      {
+        id: 'conditional', type: 'reactive', prompt: 'Sometimes shown', visibleIf,
+      },
+    ],
+  });
+  const history = () => store.getState().trialValidation.trial_0.provenanceGraph.belowStimulus;
+  await waitFor(() => expect(history()).toBeDefined());
+  const before = history();
+
+  act(() => { store.dispatch(actions.setReactiveAnswers({ conditional: 'B' })); });
+
+  await waitFor(() => expect(store.getState().reactiveAnswers).toEqual({}));
+  expect(history()).toEqual(before);
+});
+
 test('an empty retained form does not resurrect older conditional answers', async () => {
   const sidebar = formGraph({ controller: 'no' });
   const belowStimulus = formGraph({});
