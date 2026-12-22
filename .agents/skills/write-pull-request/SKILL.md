@@ -1,11 +1,11 @@
 ---
 name: write-pull-request
-description: Draft or revise a pull request title and description that a busy reviewer can understand in one short read, grounded in the actual diff and using a fixed problem-first format. Use when asked to write, create, or update a pull request or its description. Do not use for reviewing someone else's code.
+description: Draft or revise a pull request title and description for senior engineering review, grounded in the actual diff and using a fixed architecture-first template. Use when asked to write, create, or update a pull request or its description. Do not use for reviewing someone else's code.
 ---
 
 # Write Pull Request
 
-Write as the engineer responsible for the change. The reviewer should understand the problem, the fix, the risk, and the decision from one short read.
+Write as the engineer responsible for the change. Help a senior reviewer understand why it exists, how responsibilities and data or control flow moved, and where risk remains.
 
 ## Ground the draft
 
@@ -23,38 +23,37 @@ Follow the repository's convention. Otherwise, use a concise imperative title th
 
 ## Description
 
-Use this format in order:
+Use these five sections in order:
 
 ```markdown
-**<The outcome in one plain sentence>**
+## Why
 
-**Size:** <Small, Medium, or Broad>: +<added>/−<removed> in <n> files. <The areas affected, in a few words.>
+<The problem or constraint, why it matters now, and any related issue.>
 
-**Touches core logic:** <Yes or No. If yes, which logic and what could go wrong. If no, why not, in a few words.>
+## Architecture
 
-**Problem:** <who was affected, when, and what went wrong>
-**Fix:** <what happens now>
+<The previous path and the new one: ownership, boundaries, data or control flow, invariants, and the reasons for material decisions. Include compatibility limits, non-goals, and tradeoffs the evidence supports.>
 
-**Watch out:** <who is affected, when, and what goes wrong. Fix: the proposed fix.>
+## User-facing impact
 
-**Not checked:** <behavior nobody has tested>
+<What a user will notice, or "No user-facing changes." Include screenshots only when they exist and help.>
 
-**Need from you:** <one question with a recommendation and its reason, or "Nothing, ready to merge.">
+## Validation
+
+- `<command or check>` — <result>
+- <manual or remote check> — <result or status>
+
+## Risk and rollout
+
+<Concrete regression risks and any migration, configuration, deployment, monitoring, rollback, or ordering needs. If none, say so.>
 ```
 
-- **Length:** Aim for 200 words. Go a little over when the change needs it, but not to add detail the reviewer could ask for. Omit Watch out or Not checked when there is nothing to report.
-- **Problems:** Repeat the Problem and Fix pair for each separate problem. If they are unrelated, say the change could be split.
-- **Size:** Judge by reach, not only line count. Small is one behavior in one place. Medium is several parts of one feature. Broad is several features, or shared code that many features use.
-- **Core logic:** This is code where a mistake could lose or corrupt data, give people wrong results, expose something private, or break the main flow for everyone. Examples are saving answers, assigning participants to sequences, permissions, payments, and data migrations. Work out what is core from the repository's docs and code. Judge by what the change can affect, not by folder or line count. If you cannot rule it out, say yes and explain why.
-- **Who and when:** Name the person and the moment for every problem and risk, such as "Researchers, during analysis" or "Developers, when running tests." Name the screen or step when it is not obvious.
-- **Watch out:** Include failing checks and any migration, deployment, or ordering needs.
-- **Need from you:** Ask whether we should do something, not whether we can. Base the recommendation on precedent in the repository when there is any.
-- **Leave out:** File lists, passing checks, and how the work was done. Link related issues on a final line.
+Give `Architecture` the most detail when the change is architectural. For a small change, say that it is small instead of padding the section.
 
 ## Style
 
 - Be direct, specific, and candid about uncertainty. Use active voice and short paragraphs.
-- Describe behavior, not code. Name a file only to locate a proposed fix or a decision.
+- Explain behavior and decisions: what changed, why this layer owns it, and what follows. Do not narrate files or restate the diff.
 - Match confidence to evidence: "The unit suite passed," not "This is fully tested."
 - Avoid stock phrases such as "This PR aims to," "leverages," "seamless," "robust," and "comprehensive," along with decorative emoji and closing summaries.
 - Do not refer to yourself as an assistant or describe how the text was written.
