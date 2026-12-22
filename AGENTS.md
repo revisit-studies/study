@@ -86,6 +86,6 @@ DO NOT
   - Still banned: `import()` of optional or template-excluded libraries (including anything under `public/libraries/` or study code), and `import()` in tests (use `vi.mock` and `importOriginal`). Type imports always stay at the top of the file.
 - DO NOT add new libraries without approval.
 
-## Codex PR review
+## PR review
 
-When acting as the primary agent for a pull request marked ready for review, inspect the exact head against its base and invoke `$adversarial-review` once when multi-agent support is available. Do not invoke this rule from a spawned reviewer or other subagent. The skill owns the detailed review contract, exhaustive follow-up passes, evidence requirements, and fallback behavior.
+When acting as the primary agent for a pull request marked ready for review, inspect the exact head against its base and invoke `$adversarial-review` once when multi-agent support is available. Do not invoke this rule from a spawned reviewer, another subagent, or an automated review on GitHub. The skill owns the detailed review contract, exhaustive follow-up passes, evidence requirements, and fallback behavior.
