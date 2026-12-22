@@ -41,6 +41,6 @@ Review the full diff and its consumers against the acceptance criteria, first fo
 
 This is a self-review. If the user also asks for an independent review, use the `adversarial-review` skill and verify its findings before applying fixes.
 
-Stage only intended files. This skill does not authorize pushing, posting feedback, approving, merging, or deploying; do those only when the user has authorized them. Merge with a merge commit. Stop GitHub operations if authentication fails.
+Stage only intended files. This skill does not authorize pushing, posting feedback, approving, merging, or deploying; do those only when the user has authorized them. Merge pull requests with a merge commit, not a squash. Stop GitHub operations if authentication fails.
 
 Report with the `change-summary` skill, even when there is no pull request. Finish with what remains uncommitted, unpushed, or unresolved, and a suggested next step.
