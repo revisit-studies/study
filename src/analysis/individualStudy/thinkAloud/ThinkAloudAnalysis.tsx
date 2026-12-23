@@ -10,7 +10,6 @@ import {
 } from 'react';
 import debounce from 'lodash.debounce';
 
-import { useResizeObserver } from '@mantine/hooks';
 import { useAsync } from '../../../store/hooks/useAsync';
 import { useAuth } from '../../../store/hooks/useAuth';
 import { ParticipantData } from '../../../storage/types';
@@ -23,6 +22,7 @@ import { useEvent } from '../../../store/hooks/useEvent';
 import { FirebaseStorageEngine } from '../../../storage/engines/FirebaseStorageEngine';
 import { ReplayContext, useReplay } from '../../../store/hooks/useReplay';
 import { parseTrialOrder } from '../../../utils/parseTrialOrder';
+import { getActiveResultIndex } from './transcriptTiming';
 
 async function getTranscript(storageEngine: FirebaseStorageEngine, partId: string | undefined, trialName: string | undefined, authEmail: string | null | undefined) {
   if (storageEngine && partId && trialName && authEmail) {
@@ -105,8 +105,6 @@ function ThinkAloudTranscript({
 
   const [hasAudio, setHasAudio] = useState<boolean>();
 
-  const [ref, { width }] = useResizeObserver();
-
   const [editedTranscript, _setEditedTranscript] = useState<EditedText[]>([]);
 
   const { value: rawTranscript, status: rawTranscriptStatus } = useAsync(getRawTranscript, participant ? [storageEngine, assetIdentifier, participantId, studyId] : null);
@@ -166,36 +164,10 @@ function ThinkAloudTranscript({
 
   // Update the current transcription based on the playTime.
   const onTimeUpdate = useEvent((playTime: number) => {
-    if (rawTranscript && currentShownTranscription !== null && participant && playTime > 0) {
-      let tempCurrentShownTranscription = currentShownTranscription;
-      const startTime = (currentTrial ? participant.answers[currentTrial].startTime : participant.answers.audioTest.startTime);
+    const trialStartTime = participant?.answers[currentTrial]?.startTime;
+    if (!rawTranscript || trialStartTime === undefined) return;
 
-      const timeInSeconds = Math.abs(playTime - startTime) / 1000;
-
-      if (!rawTranscript.results[tempCurrentShownTranscription]) {
-        setCurrentShownTranscription(0);
-        return;
-      }
-
-      if (timeInSeconds > (rawTranscript.results[tempCurrentShownTranscription].resultEndTime as number)) {
-        while (timeInSeconds > (rawTranscript.results[tempCurrentShownTranscription].resultEndTime as number)) {
-          tempCurrentShownTranscription += 1;
-
-          if (tempCurrentShownTranscription > rawTranscript.results.length - 1) {
-            tempCurrentShownTranscription = rawTranscript.results.length - 1;
-            break;
-          }
-        }
-      } else if (tempCurrentShownTranscription > 0 && timeInSeconds < (rawTranscript.results[tempCurrentShownTranscription - 1].resultEndTime as number)) {
-        while (tempCurrentShownTranscription > 0 && timeInSeconds < (rawTranscript.results[tempCurrentShownTranscription - 1].resultEndTime as number)) {
-          tempCurrentShownTranscription -= 1;
-        }
-      }
-
-      if (currentShownTranscription === tempCurrentShownTranscription) return;
-
-      setCurrentShownTranscription(tempCurrentShownTranscription);
-    }
+    setCurrentShownTranscription(getActiveResultIndex(rawTranscript.results, (playTime - trialStartTime) / 1000));
   });
 
   // Get transcription, and merge all of the transcriptions into one, correcting for time problems. Only do this if we already checked that we dont have an edited transcript
@@ -225,7 +197,7 @@ function ThinkAloudTranscript({
     <ReplayContext.Provider value={replay}>
 
       <Group wrap="nowrap" gap={25}>
-        <Stack ref={ref} style={{ width: '100%' }} gap={10}>
+        <Stack style={{ width: '100%' }} gap={10}>
 
           {participantId && participant && Object.keys(participant.answers).length === 0
             ? <Center><Text c="dimmed" size="24">No components or transcripts to display for this participant</Text></Center>
@@ -237,7 +209,7 @@ function ThinkAloudTranscript({
                 </Stack>
               )}
 
-          <ThinkAloudFooter key={`${participantId}-${currentTrial}`} footerRef={footerRef} setHasAudio={setHasAudio} saveProvenance={() => null} studyId={studyId || ''} jumpedToLine={jumpedToLine} editedTranscript={editedTranscript} currentTrial={currentTrial} isReplay={false} visibleParticipants={visibleParticipants.map((v) => v.participantId)} rawTranscript={rawTranscript} onTimeUpdate={onTimeUpdate} currentShownTranscription={currentShownTranscription} width={width} storageEngine={storageEngine} />
+          <ThinkAloudFooter key={`${participantId}-${currentTrial}`} footerRef={footerRef} setHasAudio={setHasAudio} saveProvenance={() => null} studyId={studyId || ''} jumpedToLine={jumpedToLine} editedTranscript={editedTranscript} currentTrial={currentTrial} isReplay={false} visibleParticipants={visibleParticipants.map((v) => v.participantId)} rawTranscript={rawTranscript} onTimeUpdate={onTimeUpdate} currentShownTranscription={currentShownTranscription} storageEngine={storageEngine} />
         </Stack>
 
       </Group>

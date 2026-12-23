@@ -45,7 +45,10 @@ vi.mock('@mantine/core', async () => ({
 
 vi.mock('@mantine/hooks', () => ({
   useResizeObserver: () => [{ current: null }, { width: 500 }],
-  useThrottledCallback: (fn: (...args: unknown[]) => unknown) => fn,
+}));
+
+vi.mock('lodash.throttle', () => ({
+  default: (fn: (...args: unknown[]) => unknown) => Object.assign(fn, { cancel: vi.fn() }),
 }));
 
 vi.mock('react-router', () => ({

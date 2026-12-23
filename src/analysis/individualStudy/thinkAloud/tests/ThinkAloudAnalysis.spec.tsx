@@ -7,7 +7,6 @@ import {
 import {
   afterEach, beforeAll, beforeEach, describe, expect, test, vi,
 } from 'vitest';
-import * as d3 from 'd3';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { NavigateFunction } from 'react-router';
 import { EditedText, Tag, TranscribedAudio } from '../types';
@@ -24,7 +23,7 @@ import { ThinkAloudAnalysis } from '../ThinkAloudAnalysis';
 
 // ── mock delegates (declared before vi.mock so hoisted references resolve) ────
 
-const mockThinkAloudFooter = vi.fn(({ onTimeUpdate, setHasAudio }: { onTimeUpdate?: (t: number) => void; setHasAudio?: (b: boolean) => void; editedTranscript?: EditedText[]; rawTranscript?: TranscribedAudio | null }) => (
+const mockThinkAloudFooter = vi.fn(({ onTimeUpdate, setHasAudio }: { onTimeUpdate?: (t: number) => void; setHasAudio?: (b: boolean) => void; editedTranscript?: EditedText[]; rawTranscript?: TranscribedAudio | null; currentShownTranscription?: number | null }) => (
   <div data-testid="think-aloud-footer">
     <button type="button" data-testid="btn-set-has-audio" onClick={() => setHasAudio?.(true)}>setHasAudio</button>
     <button type="button" data-testid="btn-time-update" onClick={() => onTimeUpdate?.(5000)}>timeUpdate</button>
@@ -222,7 +221,7 @@ vi.mock('../../../../store/hooks/useReplay', () => ({
   useReplay: vi.fn(() => ({})),
   ReplayContext: { Provider: ({ children }: { children: ReactNode }) => <div>{children}</div> },
   useReplayContext: vi.fn(() => ({
-    isPlaying: false, setIsPlaying: vi.fn(), speed: 1, setSpeed: vi.fn(), setSeekTime: vi.fn(), hasEnded: false,
+    isPlaying: false, setIsPlaying: vi.fn(), speed: 1, setSpeed: vi.fn(), setSeekTime: vi.fn(), hasEnded: false, duration: 10,
   })),
 }));
 
@@ -231,7 +230,12 @@ vi.mock('../../../../storage/storageEngineHooks', () => ({ useStorageEngine: vi.
 vi.mock('../../../../storage/engines/FirebaseStorageEngine', () => ({ FirebaseStorageEngine: class { } }));
 vi.mock('../../../../utils/parseTrialOrder', () => ({ parseTrialOrder: vi.fn(() => ({ step: 0, funcIndex: null })) }));
 vi.mock('lodash.debounce', () => ({ default: (fn: (...args: never[]) => void) => Object.assign(fn, { flush: vi.fn(), cancel: vi.fn() }) }));
-vi.mock('../../../../components/audioAnalysis/AudioProvenanceVis', () => ({ AudioProvenanceVis: () => <div data-testid="audio-provenance-vis" /> }));
+vi.mock('../../../../components/audioAnalysis/AudioProvenanceVis', () => ({
+  AudioProvenanceVis: () => <div data-testid="audio-provenance-vis" />,
+  timelineMargin: {
+    left: 20, top: 0, right: 20, bottom: 0,
+  },
+}));
 vi.mock('../../../../utils/encryptDecryptIndex', () => ({ encryptIndex: (i: number) => String(i) }));
 vi.mock('../../../../utils/Prefix', () => ({ PREFIX: '/' }));
 vi.mock('../../../../utils/handleDownloadFiles', () => ({ handleTaskAudio: vi.fn(), handleTaskRecordings: vi.fn() }));
@@ -469,6 +473,27 @@ describe('ThinkAloudAnalysis (DOM)', () => {
     expect(storage.saveEditedTranscript).not.toHaveBeenCalledWith('p1', 'test@test.com', 'trial_0', expect.anything());
   });
 
+  test('highlights the transcript line playing at the current time', async () => {
+    vi.mocked(useAsync).mockImplementation(realUseAsync);
+    const storage = {
+      ...makeStorageEngine(),
+      getParticipantData: vi.fn().mockResolvedValue(mockParticipantFull),
+      getTranscription: vi.fn().mockResolvedValue({
+        results: ['3s', '6s'].map((resultEndTime) => ({ resultEndTime, alternatives: [{ transcript: 'line' }] })),
+      }),
+      getEditedTranscript: vi.fn().mockResolvedValue([]),
+      saveEditedTranscript: vi.fn(),
+    } as unknown as FirebaseStorageEngine;
+    const { getByTestId } = await act(async () => render(<ThinkAloudAnalysis visibleParticipants={[mockParticipantFull]} storageEngine={storage} />));
+    await waitFor(() => expect(mockThinkAloudFooter.mock.lastCall?.[0].rawTranscript).toBeTruthy());
+    fireEvent.click(getByTestId('btn-set-has-audio'));
+
+    // The footer reports 5000 (absolute); trial_0 starts at 1000, so 4s in, inside the second line.
+    fireEvent.click(getByTestId('btn-time-update'));
+
+    await waitFor(() => expect(mockThinkAloudFooter.mock.lastCall?.[0].currentShownTranscription).toBe(1));
+  });
+
   test('renders without crashing', async () => {
     const { container } = await act(async () => render(
       <ThinkAloudAnalysis visibleParticipants={[mockParticipant]} storageEngine={mockStorageEngine} />,
@@ -588,7 +613,6 @@ const footerDefaultProps = {
   visibleParticipants: ['p1'],
   rawTranscript: null,
   currentShownTranscription: null,
-  width: 800,
   onTimeUpdate: vi.fn(),
   isReplay: false,
   currentTrial: 'trial_0',
@@ -1187,11 +1211,13 @@ describe('TranscriptLine (DOM)', () => {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 describe('TranscriptSegmentsVis', () => {
-  const xScale = d3.scaleLinear([0, 500]).domain([0, 10_000]);
+  beforeEach(() => {
+    vi.mocked(useReplayContext).mockReturnValue({ duration: 10 } as unknown as ReturnType<typeof useReplayContext>);
+  });
 
   test('renders an SVG element', () => {
     const html = renderToStaticMarkup(
-      <RealTranscriptSegmentsVis transcriptLines={[]} xScale={xScale} startTime={0} currentShownTranscription={0} />,
+      <RealTranscriptSegmentsVis transcriptLines={[]} currentShownTranscription={0} />,
     );
     expect(html).toContain('<svg');
   });
@@ -1206,9 +1232,26 @@ describe('TranscriptSegmentsVis', () => {
       },
     ];
     const html = renderToStaticMarkup(
-      <RealTranscriptSegmentsVis transcriptLines={lines} xScale={xScale} startTime={0} currentShownTranscription={0} />,
+      <RealTranscriptSegmentsVis transcriptLines={lines} currentShownTranscription={0} />,
     );
     expect((html.match(/<line /g) || []).length).toBe(2);
+  });
+
+  test('positions segments on the timeline scale, inside its margins', () => {
+    // useResizeObserver is mocked to 800px wide and the replay duration to 10s.
+    const lines = [
+      {
+        start: 0, end: 5, lineStart: 0, lineEnd: 0, tags: [],
+      },
+      {
+        start: 5, end: 500, lineStart: 1, lineEnd: 1, tags: [],
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <RealTranscriptSegmentsVis transcriptLines={lines} currentShownTranscription={0} />,
+    );
+    expect(html).toContain('x1="22" x2="398"');
+    expect(html).toContain('x1="402" x2="778"');
   });
 
   test('uses themed strokes to distinguish active and inactive segments', () => {
@@ -1221,7 +1264,7 @@ describe('TranscriptSegmentsVis', () => {
       },
     ];
     const html = renderToStaticMarkup(
-      <RealTranscriptSegmentsVis transcriptLines={lines} xScale={xScale} startTime={0} currentShownTranscription={0} />,
+      <RealTranscriptSegmentsVis transcriptLines={lines} currentShownTranscription={0} />,
     );
     expect(html).toContain('var(--mantine-color-blue-text)');
     expect(html).toContain('var(--mantine-color-default-border)');
@@ -1235,7 +1278,7 @@ describe('TranscriptSegmentsVis', () => {
       },
     ];
     const html = renderToStaticMarkup(
-      <RealTranscriptSegmentsVis transcriptLines={lines} xScale={xScale} startTime={0} currentShownTranscription={0} />,
+      <RealTranscriptSegmentsVis transcriptLines={lines} currentShownTranscription={0} />,
     );
     expect(html).toContain(tag.color);
   });
@@ -1247,7 +1290,7 @@ describe('TranscriptSegmentsVis', () => {
       },
     ];
     const html = renderToStaticMarkup(
-      <RealTranscriptSegmentsVis transcriptLines={lines} xScale={xScale} startTime={0} currentShownTranscription={0} />,
+      <RealTranscriptSegmentsVis transcriptLines={lines} currentShownTranscription={0} />,
     );
     expect(html).toContain('<svg');
   });

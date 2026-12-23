@@ -12,7 +12,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   Ref, useCallback, useEffect, useMemo, useState,
 } from 'react';
-import * as d3 from 'd3';
 
 import {
   IconArrowLeft, IconArrowRight, IconDeviceDesktopDown, IconInfoCircle, IconMusicDown, IconPalette, IconPlayerPauseFilled, IconPlayerPlayFilled, IconRestore,
@@ -39,10 +38,6 @@ import {
 import { revisitPageId, syncChannel } from '../../../utils/syncReplay';
 import { getCombinedProvenance, getLegacyStoredAnswerProvenance } from '../../../store/provenance';
 import { buildTaskNavigationTarget } from './taskNavigation';
-
-const margin = {
-  left: 5, top: 0, right: 5, bottom: 0,
-};
 
 function getParticipantData(trrackId: string | undefined, storageEngine: StorageEngine | undefined) {
   if (storageEngine) {
@@ -104,10 +99,10 @@ function getBrowser(ua: string) {
 }
 
 export function ThinkAloudFooter({
-  replayAnswers, visibleParticipants, rawTranscript, currentShownTranscription, width, onTimeUpdate, isReplay, editedTranscript, currentTrial, saveProvenance, jumpedToLine = 0, studyId, setHasAudio, storageEngine, footerRef,
+  replayAnswers, visibleParticipants, rawTranscript, currentShownTranscription, onTimeUpdate, isReplay, editedTranscript, currentTrial, saveProvenance, jumpedToLine = 0, studyId, setHasAudio, storageEngine, footerRef,
 }: {
   replayAnswers?: ParticipantData['answers'],
-  visibleParticipants: string[], rawTranscript: TranscribedAudio | null, currentShownTranscription: number | null, width: number, onTimeUpdate: (n: number) => void, isReplay: boolean, editedTranscript?: EditedText[], currentTrial: string, saveProvenance: (prov: unknown) => void, jumpedToLine?: number, studyId: string, setHasAudio: (b: boolean) => void, storageEngine: StorageEngine | undefined, footerRef?: Ref<HTMLElement>,
+  visibleParticipants: string[], rawTranscript: TranscribedAudio | null, currentShownTranscription: number | null, onTimeUpdate: (n: number) => void, isReplay: boolean, editedTranscript?: EditedText[], currentTrial: string, saveProvenance: (prov: unknown) => void, jumpedToLine?: number, studyId: string, setHasAudio: (b: boolean) => void, storageEngine: StorageEngine | undefined, footerRef?: Ref<HTMLElement>,
 }) {
   const auth = useAuth();
 
@@ -252,20 +247,6 @@ export function ThinkAloudFooter({
 
     return participant?.answers[currentTrial]?.componentName ?? '';
   }, [currentTrial, participant]);
-
-  const xScale = useMemo(() => {
-    if (!participant || !participant.answers[currentTrial]) {
-      return null;
-    }
-
-    const allStartTimes = Object.values(participant.answers || {}).map((answer) => [answer.startTime, answer.endTime]).flat();
-
-    const extent = d3.extent(allStartTimes) as [number, number];
-
-    const scale = d3.scaleLinear([margin.left, width + margin.left + margin.right]).domain(currentTrial ? [participant.answers[currentTrial].startTime, participant.answers[currentTrial].endTime] : extent).clamp(true);
-
-    return scale;
-  }, [participant, currentTrial, width]);
 
   useEffect(() => {
     const lines: TranscriptLinesWithTimes[] = [];
@@ -493,7 +474,7 @@ export function ThinkAloudFooter({
 
         {participant && currentTrial && (!participant.answers[currentTrial] || participant.answers[currentTrial].endTime === -1) ? <Center><Text c="light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1))">{`Participant ${participant.participantId} has not completed this task`}</Text></Center> : null}
         <AudioProvenanceVis setHasAudio={setHasAudio} saveProvenance={saveProvenance} setTime={onTimeUpdate} setTimeString={(_t) => setTimeString(_t)} answers={participant ? participant.answers : {}} taskName={currentTrial} context={isReplay ? 'provenanceVis' : 'audioAnalysis'} />
-        {xScale && transcriptLines ? <TranscriptSegmentsVis startTime={xScale.domain()[0]} xScale={xScale} transcriptLines={transcriptLines} currentShownTranscription={currentShownTranscription || 0} /> : null}
+        {transcriptLines ? <TranscriptSegmentsVis transcriptLines={transcriptLines} currentShownTranscription={currentShownTranscription || 0} /> : null}
 
         {screenRecordingUrl && entireScreenVerification && (
           <Text size="sm" ta="center">
