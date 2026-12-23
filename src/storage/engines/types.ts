@@ -573,6 +573,9 @@ export abstract class StorageEngine {
 
   protected connected = false;
 
+  // Set when a failed database check, rather than connect(), cleared `connected`.
+  private disconnectedByCheck = false;
+
   protected abstract participantStore: ReturnType<typeof localforage.createInstance>;
 
   protected collectionPrefix = import.meta.env.DEV ? 'dev-' : 'prod-';
@@ -586,7 +589,7 @@ export abstract class StorageEngine {
   protected participantDataWriteDelayMs = 3000;
 
   private pendingParticipantDataWrite:
-    | { participantId: string; snapshot: ParticipantData; cache: boolean }
+    | { studyId: string | undefined; participantId: string; snapshot: ParticipantData; cache: boolean }
     | undefined;
 
   private pendingParticipantDataWriteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -901,9 +904,14 @@ export abstract class StorageEngine {
     () => new Promise<void>((resolve, reject) => {
       this._verifyStudyDatabase()
         .then(() => {
+          if (this.disconnectedByCheck) {
+            this.disconnectedByCheck = false;
+            this.connected = true;
+          }
           resolve();
         })
         .catch((e) => {
+          this.disconnectedByCheck ||= this.connected;
           this.connected = false;
           // Check again on the next write, rather than failing its retries with this result.
           this.__throttleVerifyStudyDatabase.cancel();
@@ -1038,9 +1046,15 @@ export abstract class StorageEngine {
 
   /** Run a participant upload after any earlier write of the same data, and keep it for retry if it fails. */
   private trackWrite<T>(key: string, write: () => Promise<T>): Promise<T> {
+    const { studyId } = this;
+    // Engines upload to the current study, so a write queued for another study must not run.
+    const writeToStudy = async () => {
+      if (this.studyId !== studyId) throw new Error('The study changed before its data could be uploaded.');
+      return write();
+    };
     this.failedWrites.delete(key);
     const previousWrite = this.activeWrites.get(key) ?? Promise.resolve();
-    const trackedWrite: Promise<T> = previousWrite.then(write, write)
+    const trackedWrite: Promise<T> = previousWrite.then(writeToStudy, writeToStudy)
       .catch((error) => {
         const normalizedError = normalizeError(error);
         if (this.activeWrites.get(key) === trackedWrite) this.failedWrites.set(key, { error: normalizedError, retry: write });
@@ -1056,9 +1070,11 @@ export abstract class StorageEngine {
   /** Start this session's debounced participant write and retry everything that failed to upload. */
   private startOutstandingWrites() {
     this.clearPendingParticipantDataWriteTimer();
+    // The study may have been completed in another tab with newer answers.
+    if (this.participantData?.finalized) return;
     const pendingWrite = this.pendingParticipantDataWrite;
     this.pendingParticipantDataWrite = undefined;
-    if (pendingWrite) {
+    if (pendingWrite && pendingWrite.studyId === this.studyId) {
       this.enqueueParticipantDataWrite(pendingWrite.participantId, pendingWrite.snapshot, pendingWrite.cache).catch(() => undefined);
     }
 
@@ -1068,15 +1084,18 @@ export abstract class StorageEngine {
     });
   }
 
+  /** Wait for a recorder that is stopping, because its upload starts only once it has stopped. */
+  trackRecorderStop(stopped: Promise<void>) {
+    this.trackWrite(this.getWriteKey(`recorder/${uuidv4()}`), () => stopped);
+  }
+
   /** Wait for this session's uploads to finish, then return the first failure. */
   private async waitForWrites(): Promise<Error | undefined> {
     const session = this.getWriteKey('');
     const activeWrites = [...this.activeWrites].filter(([key]) => key.startsWith(session)).map(([, write]) => write);
+    if (activeWrites.length === 0) return [...this.failedWrites].find(([key]) => key.startsWith(session))?.[1].error;
     await Promise.allSettled(activeWrites);
-    // A recorder that just stopped starts its upload in a later task.
-    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-    if ([...this.activeWrites.keys()].some((key) => key.startsWith(session))) return this.waitForWrites();
-    return [...this.failedWrites].find(([key]) => key.startsWith(session))?.[1].error;
+    return this.waitForWrites();
   }
 
   private async assertGlobalStoreUploadCurrent(
@@ -1174,13 +1193,11 @@ export abstract class StorageEngine {
     }
 
     this.pendingParticipantDataWrite = {
+      studyId: this.studyId,
       participantId: this.currentParticipantId,
       snapshot: cloneParticipantDataSnapshot(snapshot),
       cache,
     };
-
-    // This snapshot includes everything in an earlier one that failed.
-    this.failedWrites.delete(this.getWriteKey('participantData'));
 
     this.clearPendingParticipantDataWriteTimer();
     this.pendingParticipantDataWriteTimer = setTimeout(() => this.startOutstandingWrites(), this.participantDataWriteDelayMs);
@@ -1197,20 +1214,15 @@ export abstract class StorageEngine {
 
     const { studyId, currentParticipantId } = this;
     const { immediate = false, cache = false } = options;
-    let cloudWrite: Promise<void> | undefined;
+    let cloudWrite: Promise<unknown> | undefined;
     await this.updateParticipantDataLocally(studyId, currentParticipantId, async (assertCurrentSession) => {
       if (this.participantData!.finalized) return;
       update?.(this.participantData!);
       const snapshot = cloneParticipantDataSnapshot(this.participantData!);
       await this.cacheParticipantDataSnapshot(snapshot, currentParticipantId);
       assertCurrentSession();
-      if (immediate) {
-        this.clearPendingParticipantDataWriteTimer();
-        this.pendingParticipantDataWrite = undefined;
-        cloudWrite = this.enqueueParticipantDataWrite(currentParticipantId, snapshot, cache);
-      } else {
-        this.scheduleParticipantDataWrite(snapshot, cache);
-      }
+      this.scheduleParticipantDataWrite(snapshot, cache);
+      if (immediate) cloudWrite = this.flushPendingParticipantData();
     });
     await cloudWrite;
   }
@@ -1221,6 +1233,8 @@ export abstract class StorageEngine {
   }
 
   async retryFailedWrites() {
+    // An answer still being saved in this browser must be part of the retry.
+    await this.localParticipantDataUpdateChain;
     if (this.participantData?.finalized) return;
     await this.connect();
     if (!this.isConnected()) {
@@ -2662,18 +2676,17 @@ export abstract class StorageEngine {
     return result;
   }
 
-  private async finalizeParticipantSession(assertCurrentSession: () => void): Promise<FinalizeParticipantResult> {
-    try {
-      await this.flushPendingParticipantData();
-    } catch (error) {
-      return {
-        status: 'error',
-        message: normalizeError(error).message,
-      };
+  /** Upload answers restored after a reload, which keeps them in this browser but forgets that their upload failed. */
+  private async scheduleUnsavedAnswers() {
+    const key = this.getWriteKey('participantData');
+    if (!this.participantData || this.pendingParticipantDataWrite || this.activeWrites.has(key) || this.failedWrites.has(key)) return;
+    const stored = await this._getFromStorage(`participants/${this.currentParticipantId}`, 'participantData', undefined, true, true);
+    if (!isParticipantData(stored) || shouldPreferCachedParticipantData(this.participantData, stored)) {
+      this.scheduleParticipantDataWrite(this.participantData);
     }
+  }
 
-    const writeError = await this.waitForWrites();
-
+  private async finalizeParticipantSession(assertCurrentSession: () => void): Promise<FinalizeParticipantResult> {
     if (!this.studyId) {
       throw new Error('Study not initialized');
     }
@@ -2682,15 +2695,21 @@ export abstract class StorageEngine {
       throw new Error('Participant not initialized');
     }
 
-    const modes = await this.getModes(this.studyId);
+    // Nothing may upload until it is known whether another tab already completed the study.
+    this.clearPendingParticipantDataWriteTimer();
+    const { dataCollectionEnabled } = await this.getModes(this.studyId);
     assertCurrentSession();
-    if (!modes.dataCollectionEnabled) {
+    if (dataCollectionEnabled && await this.getParticipantCompletionStatus()) {
       await this.markParticipantFinalized(assertCurrentSession);
       return { status: 'complete' };
     }
 
-    const alreadyCompleted = await this.getParticipantCompletionStatus();
-    if (alreadyCompleted) {
+    if (dataCollectionEnabled) await this.scheduleUnsavedAnswers();
+    assertCurrentSession();
+    this.startOutstandingWrites();
+    const writeError = await this.waitForWrites();
+    assertCurrentSession();
+    if (!dataCollectionEnabled) {
       await this.markParticipantFinalized(assertCurrentSession);
       return { status: 'complete' };
     }
@@ -2841,7 +2860,6 @@ export abstract class StorageEngine {
     }
 
     const participantId = this.currentParticipantId;
-    const { studyId } = this;
     const progress: GlobalStoreProgress | undefined = this.participantData ? {
       globalStoreRevision: this.participantData.globalStoreRevision,
       globalStoreHead: this.participantData.globalStoreHead,
@@ -2850,7 +2868,6 @@ export abstract class StorageEngine {
     } : undefined;
     const writeKey = this.getWriteKey(`provenance/${taskName}`);
     return this.trackWrite(writeKey, async () => {
-      if (this.studyId !== studyId) throw new Error('The study changed before its interaction history was uploaded.');
       if (this.studyId === undefined) {
         throw new Error('Study ID is not set');
       }

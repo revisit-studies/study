@@ -9,9 +9,11 @@ import {
 } from 'react';
 import { useStoreActions, useStoreDispatch, useStoreSelector } from '../../store/store';
 import { useStorageEngine } from '../../storage/storageEngineHooks';
+import { useCurrentComponent } from '../../routes/utils';
 
 export function AlertModal() {
   const alertModal = useStoreSelector((state) => state.alertModal);
+  const isCompleted = useStoreSelector((state) => state.completed);
 
   const studyConfig = useStoreSelector((state) => state.config);
   const studyId = useStoreSelector((state) => state.studyId);
@@ -31,6 +33,9 @@ export function AlertModal() {
   useEffect(() => setOpened(alertModal.show), [alertModal.show]);
   const isFirebaseIndexAlert = alertModal.message.toLowerCase().includes('query requires an index');
   const isSaveResponseAlert = alertModal.title === 'Failed to Save Response';
+  // The study end page retries uploads itself and offers its own recovery options, which this dialog would cover.
+  const isOnStudyEnd = useCurrentComponent() === 'end' || isCompleted;
+  const isHidden = isSaveResponseAlert && isOnStudyEnd;
   const isStorageEngineAlert = alertModal.title === 'Failed to connect to the storage engine' || isSaveResponseAlert || isFirebaseIndexAlert;
   const handleClose = useCallback(() => {
     if (isStorageEngineAlert) {
@@ -104,7 +109,7 @@ export function AlertModal() {
 
   return (
     <Modal
-      opened={opened}
+      opened={opened && !isHidden}
       centered
       size={isStorageEngineAlert ? '70%' : 'lg'}
       withCloseButton={false}

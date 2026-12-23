@@ -34,7 +34,7 @@ vi.mock('../../../routes/utils', () => ({
 }));
 vi.mock('../../../storage/storageEngineHooks', () => {
   const storageEngine = {
-    saveGlobalStoreSubmission: mocks.save, saveWebcamRecording: mocks.saveWebcam, saveAudioRecording: mocks.saveAudio, saveScreenRecording: vi.fn(async () => {}),
+    saveGlobalStoreSubmission: mocks.save, saveWebcamRecording: mocks.saveWebcam, saveAudioRecording: mocks.saveAudio, saveScreenRecording: vi.fn(async () => {}), trackRecorderStop: vi.fn(),
   };
   return { useStorageEngine: () => ({ storageEngine }) };
 });

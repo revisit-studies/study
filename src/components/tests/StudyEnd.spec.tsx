@@ -58,8 +58,6 @@ let mockStorageEngine: MockStorageEngine | undefined;
 let mockDataCollectionEnabled = false;
 const mockFinalizeLoopHandlers: { onComplete?: () => void; onUnexpectedError?: (error: unknown) => void } = {};
 
-const mockSetAlertModal = vi.fn();
-
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
 vi.mock('../../store/hooks/useStudyConfig', () => ({
@@ -76,7 +74,7 @@ vi.mock('../../storage/storageEngineHooks', () => ({
 
 vi.mock('../../store/store', () => ({
   useStoreDispatch: () => vi.fn(),
-  useStoreActions: () => ({ setParticipantCompleted: vi.fn(), setIsSubmittingFinal: vi.fn(), setAlertModal: mockSetAlertModal }),
+  useStoreActions: () => ({ setParticipantCompleted: vi.fn(), setIsSubmittingFinal: vi.fn() }),
   useStoreSelector: (selector: (state: { modes: { dataCollectionEnabled: boolean } }) => unknown) => selector({ modes: { dataCollectionEnabled: mockDataCollectionEnabled } }),
 }));
 
@@ -253,8 +251,6 @@ describe('StudyEnd', () => {
     await act(async () => { render(<StudyEnd />); });
     // finalizeParticipant returns complete -> completed set to true -> loader disappears
     expect(screen.queryByTestId('loader')).toBeNull();
-    // A retry dialog left open by an upload that has since succeeded is closed.
-    expect(mockSetAlertModal).toHaveBeenCalledWith(expect.objectContaining({ show: false }));
   });
 
   test('handles finalizeParticipant error gracefully', async () => {
@@ -271,7 +267,6 @@ describe('StudyEnd', () => {
       expect.stringContaining('error'),
       expect.any(Error),
     );
-    expect(mockSetAlertModal).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
 

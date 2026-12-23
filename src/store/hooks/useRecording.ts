@@ -61,12 +61,6 @@ function setVideoTracksEnabled(stream: MediaStream | null, enabled: boolean) {
   });
 }
 
-function stopRecorder(recorder: MediaRecorder | null) {
-  if (recorder && recorder.state !== 'inactive') {
-    recorder.stop();
-  }
-}
-
 /**
  * Captures and records the screen, webcam, and audio.
  * When screen or webcam recording is enabled in a stimulus, capture should be called before recording is initiated.
@@ -246,6 +240,16 @@ export function useRecording(onTabCapture?: () => void) {
     setIsMuted(currentComponentHasClickToRecord);
   }, [currentComponentHasClickToRecord, identifier, isAudioRecording]);
 
+  const storageEngineRef = useRef(storageEngine);
+  storageEngineRef.current = storageEngine;
+  const stopRecorder = useCallback((recorder: MediaRecorder | null) => {
+    if (!recorder || recorder.state === 'inactive') return;
+    storageEngineRef.current?.trackRecorderStop(new Promise((resolve) => {
+      recorder.addEventListener('stop', () => resolve(), { once: true });
+    }));
+    recorder.stop();
+  }, []);
+
   // Screen capture starts once and stops at the end of the study.
   // At the beginning of each stimulus, recording starts by calling `startScreenRecording`.
   // At the end of each stimulus, recording stops by calling `stopScreenRecording`.
@@ -289,7 +293,7 @@ export function useRecording(onTabCapture?: () => void) {
     visitEntireScreenVerification.current = undefined;
     webcamMediaRecorder.current = null;
     audioMediaRecorder.current = null;
-  }, [isCapturingTab, onTabCapture, pageTitle]);
+  }, [isCapturingTab, onTabCapture, pageTitle, stopRecorder]);
 
   const attachSaveHandler = useCallback((
     recorder: MediaRecorder,
@@ -416,7 +420,7 @@ export function useRecording(onTabCapture?: () => void) {
     screenMediaRecorder.current = null;
     webcamMediaRecorder.current = null;
     audioMediaRecorder.current = null;
-  }, []);
+  }, [stopRecorder]);
 
   const stopAudioRecording = useCallback(() => {
     audioCaptureAttempt.current += 1;
@@ -429,7 +433,7 @@ export function useRecording(onTabCapture?: () => void) {
     stopMediaTracks(analysisAudioStream.current);
     analysisAudioStream.current = null;
     setAnalysisStreamReady(false);
-  }, []);
+  }, [stopRecorder]);
 
   const startAudioRecording = useCallback((trialName: string) => {
     if (captureEndedRef.current || !dataCollectionEnabled) {
@@ -803,7 +807,7 @@ export function useRecording(onTabCapture?: () => void) {
     }
   }, [
     currentComponentHasClickToRecord, dataCollectionEnabled, entireScreenConfirmationPending,
-    isCapturingTab, onTabCapture, pageTitle, recordScreenFPS, requireEntireScreen,
+    isCapturingTab, onTabCapture, pageTitle, recordScreenFPS, requireEntireScreen, stopRecorder,
   ]);
 
   const startScreenCapture = useCallback(() => {

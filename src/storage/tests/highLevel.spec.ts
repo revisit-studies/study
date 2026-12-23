@@ -314,6 +314,15 @@ class FlakyUploadLocalStorageEngine extends LocalStorageEngine {
     this.participantDataWriteDelayMs = 0;
   }
 
+  /** Keep saved answers waiting in this browser, as they do for a few seconds before each upload. */
+  holdAnswers() {
+    this.participantDataWriteDelayMs = 60_000;
+  }
+
+  async checkDatabase() {
+    await this.verifyStudyDatabase();
+  }
+
   failNextDatabaseCheck() {
     this.databaseCheckFails = true;
     // Expire the last successful check so the next write checks again.
@@ -2165,6 +2174,16 @@ describe.each([
       webcam: { path: () => `webcamRecording/${participantId}_${identifier}`, save: () => engine.saveWebcamRecording(new Blob(['webcam']), identifier) },
     };
     const kinds = Object.keys(uploads) as (keyof typeof uploads)[];
+    const saveAnswer = (target: StorageEngine, endTime: number) => target.saveAnswers({ [identifier]: makeStoredAnswer(identifier, endTime) });
+    // The same participant in a reloaded page or a second tab: storage is shared, but memory is not.
+    const openAnotherTab = async () => {
+      const tab = new FlakyUploadLocalStorageEngine(true);
+      await tab.connect();
+      await tab.initializeStudyDb(studyId);
+      await tab.initializeParticipantSession({}, configSimple, participantMetadata, participantId);
+      tab.uploaded.length = 0;
+      return tab;
+    };
     const isCompleted = async () => (await engine.getSequenceAssignment(studyId, participantId))!.completed !== null;
 
     beforeEach(async () => {
@@ -2202,6 +2221,118 @@ describe.each([
       await engine.saveAnswers({ [identifier]: makeStoredAnswer(identifier, 100) });
 
       await vi.waitFor(() => expect(engine.uploaded).toContain(path()));
+    });
+
+    test.each(['failed to upload', 'were still waiting to upload'])('answers that %s before a reload are uploaded before completing', async (reason) => {
+      if (reason === 'failed to upload') {
+        engine.offline = uploads.answers.path();
+        await saveAnswer(engine, 100);
+        await expect(engine.flushPendingParticipantData()).rejects.toThrow('Upload failed');
+      } else {
+        engine.holdAnswers();
+        await saveAnswer(engine, 100);
+      }
+      expect((await engine.getStoredParticipant(participantId)).answers).toEqual({});
+
+      const reloaded = await openAnotherTab();
+      reloaded.offline = uploads.answers.path();
+      expect((await reloaded.finalizeParticipant()).status).toBe('error');
+      expect(await isCompleted()).toBe(false);
+
+      reloaded.offline = undefined;
+      expect(await reloaded.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect((await reloaded.getStoredParticipant(participantId)).answers[identifier].endTime).toBe(100);
+    });
+
+    test('does not upload answers again when the stored copy is already up to date', async () => {
+      await saveAnswer(engine, 100);
+      await engine.flushPendingParticipantData();
+
+      const reloaded = await openAnotherTab();
+
+      expect(await reloaded.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect(reloaded.uploaded).not.toContain(uploads.answers.path());
+    });
+
+    test.each(['failed', 'waiting'])('a %s save in an older tab does not replace the answers completed in another tab', async (state) => {
+      if (state === 'failed') engine.offline = uploads.answers.path();
+      else engine.holdAnswers();
+      await saveAnswer(engine, 100);
+      if (state === 'failed') await expect(engine.flushPendingParticipantData()).rejects.toThrow('Upload failed');
+      const newerTab = await openAnotherTab();
+      await saveAnswer(newerTab, 200);
+      expect(await newerTab.finalizeParticipant()).toEqual({ status: 'complete' });
+
+      engine.offline = undefined;
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+      await engine.flushPendingParticipantData();
+      await engine.retryFailedWrites();
+
+      expect(engine.uploaded).toEqual([]);
+      expect((await engine.getStoredParticipant(participantId)).answers[identifier].endTime).toBe(200);
+    });
+
+    test.each(kinds)('finishes after data collection is turned off, even if the %s never uploaded', async (kind) => {
+      const { path, save } = uploads[kind];
+      engine.offline = path();
+      await save().catch(() => undefined);
+      await engine.setMode(studyId, 'dataCollectionEnabled', false);
+
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+    });
+
+    test('saving an automatic block tag retries a failed recording', async () => {
+      const { path, save } = uploads.audio;
+      engine.offline = path();
+      await expect(save()).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
+
+      await engine.addParticipantTags(['block-id']);
+
+      await vi.waitFor(() => expect(engine.uploaded).toContain(path()));
+    });
+
+    test('a retry includes answers this browser is still saving', async () => {
+      engine.offline = uploads.answers.path();
+      await saveAnswer(engine, 100);
+      await expect(engine.flushPendingParticipantData()).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
+      engine.holdAnswers();
+
+      const saving = saveAnswer(engine, 200);
+      await engine.retryFailedWrites();
+
+      expect((await engine.getStoredParticipant(participantId)).answers[identifier].endTime).toBe(200);
+      await saving;
+    });
+
+    test('answers waiting to upload are not written to a study opened in the same tab', async () => {
+      engine.holdAnswers();
+      await saveAnswer(engine, 100);
+
+      await engine.initializeStudyDb('other-study');
+      await engine.flushPendingParticipantData();
+
+      expect(engine.uploaded).toEqual([]);
+    });
+
+    test('an upload queued behind another is not written to a study opened in the same tab', async () => {
+      const queued = expect(engine.updateProgressData(progress)).rejects.toThrow('study changed');
+      // @ts-expect-error switching studies before the queued upload starts
+      engine.studyId = 'other-study';
+      await queued;
+
+      expect(engine.uploaded).toEqual([]);
+    });
+
+    test('reports the database as connected again once a check succeeds', async () => {
+      engine.failNextDatabaseCheck();
+      await expect(engine.checkDatabase()).rejects.toThrow('Database check failed');
+      expect(engine.isConnected()).toBe(false);
+
+      await engine.checkDatabase();
+
+      expect(engine.isConnected()).toBe(true);
     });
 
     test('retries every failed recording, not only the last one', async () => {
@@ -2357,7 +2488,7 @@ describe.each([
     expect(finalizeResult.status).toBe('complete');
   });
 
-  test('finalizeParticipant waits for asset uploads that start after finalization begins', async () => {
+  test('finalizeParticipant waits for a stopping recorder and the upload it starts', async () => {
     storageEngine = new DelayedLocalStorageEngine(true);
     await storageEngine.connect();
     await storageEngine.initializeStudyDb(studyId);
@@ -2375,22 +2506,21 @@ describe.each([
 
     delayedStorageEngine.holdNextAssetUpload();
 
+    let recorderStopped!: () => void;
+    storageEngine.trackRecorderStop(new Promise((resolve) => { recorderStopped = resolve; }));
     const finalizePromise = storageEngine.finalizeParticipant();
     let finalizeSettled = false;
     finalizePromise.finally(() => {
       finalizeSettled = true;
     });
 
-    let lateAssetUploadPromise: Promise<void> | undefined;
-    await new Promise<void>((resolve) => {
-      setTimeout(() => {
-        lateAssetUploadPromise = storageEngine.saveAudioRecording(
-          new Blob(['audio'], { type: 'audio/webm' }),
-          identifier,
-        );
-        resolve();
-      }, 0);
-    });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(finalizeSettled).toBe(false);
+    const lateAssetUploadPromise = storageEngine.saveAudioRecording(
+      new Blob(['audio'], { type: 'audio/webm' }),
+      identifier,
+    );
+    recorderStopped();
 
     await delayedStorageEngine.waitForHeldAssetUpload();
     expect(finalizeSettled).toBe(false);

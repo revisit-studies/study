@@ -23,7 +23,7 @@ export function StudyEnd() {
   const studyConfig = useStudyConfig();
   const { storageEngine } = useStorageEngine();
   const dispatch = useStoreDispatch();
-  const { setParticipantCompleted, setIsSubmittingFinal, setAlertModal } = useStoreActions();
+  const { setParticipantCompleted, setIsSubmittingFinal } = useStoreActions();
 
   const isAnalysis = useIsAnalysis();
   const dataCollectionEnabled = useStoreSelector((state) => state.modes.dataCollectionEnabled);
@@ -52,8 +52,6 @@ export function StudyEnd() {
           setCompleted(true);
           dispatch(setParticipantCompleted(true));
           dispatch(setIsSubmittingFinal(false));
-          // An earlier upload failure may have opened the retry dialog. Everything is saved now.
-          dispatch(setAlertModal({ show: false, message: '', title: '' }));
         },
         onStateChange: setFinalizeState,
         onUnexpectedError: (error) => {

@@ -458,6 +458,54 @@ test('a failed trial bundle does not publish its projection and a later acceptan
   expect(storage.remote.get(`provenance/participant/${GLOBAL_STORE_TASK}`)).toMatchObject({ globalStore: { current: next.graph.current } });
 });
 
+test('answers queued behind a slow upload are not published if their global-store history fails in the meantime', async () => {
+  const { storage, first, retained } = await cachedRecovery();
+  let releaseFirst!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let historyOffline = false;
+  let historyFailures = 0;
+  storage.remoteWrite.mockImplementation(async (prefix, type, object) => {
+    if (type === GLOBAL_STORE_TASK && historyOffline) {
+      historyFailures += 1;
+      throw new Error('History offline');
+    }
+    if (type === 'participantData') await gate;
+    storage.remote.set(`${prefix}/${type}`, structuredClone(object));
+    return undefined;
+  });
+  await storage.initializeParticipantSession({}, makeStudyConfig(), participant.metadata);
+  const firstUpload = storage.flushPendingParticipantData();
+  await vi.waitFor(() => expect(storage.remoteWrite).toHaveBeenCalledWith(expect.anything(), 'participantData', expect.anything()));
+
+  historyOffline = true;
+  const later = {
+    ...answer, identifier: 'purchase_1', trialOrder: '1', answer: { cost: 20 },
+  };
+  const next = createGlobalStoreSubmission(first.graph, { budget: 100 }, later, { budget: 50 }, [], retained);
+  await storage.saveGlobalStoreSubmission({ purchase_0: answer, purchase_1: later }, next.graph, 2, 'purchase_1', retained);
+  const secondUpload = expect(storage.flushPendingParticipantData()).rejects.toThrow('History offline');
+  await vi.waitFor(() => expect(historyFailures).toBeGreaterThan(0));
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  releaseFirst();
+  await firstUpload;
+  await secondUpload;
+
+  expect(storage.remote.get('participants/participant/participantData')).toMatchObject({ globalStoreRevision: 1 });
+});
+
+test.each(['data collection is turned off', 'another tab completes the study'])('a failed global-store save does not stop the participant from finishing after %s', async (change) => {
+  const { storage } = await cachedRecovery();
+  storage.remoteWrite.mockRejectedValue(new Error('Offline'));
+  await storage.initializeParticipantSession({}, makeStudyConfig(), participant.metadata);
+  expect((await storage.finalizeParticipant()).status).toBe('error');
+
+  if (change === 'data collection is turned off') storage.collectionEnabled = false;
+  else storage.completed = true;
+
+  expect(await storage.finalizeParticipant()).toEqual({ status: 'complete' });
+  expect(storage.getCurrentParticipantDataSnapshot()?.finalized).toBe(true);
+});
+
 test('recovery cannot publish cached progress when the remote read fails', async () => {
   const { storage } = await cachedRecovery();
   storage.remoteRead.mockRejectedValue(new Error('Offline'));
