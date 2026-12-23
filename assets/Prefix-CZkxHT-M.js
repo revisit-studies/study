@@ -1,0 +1,1 @@
+var e=`/study/`;export{e as t};

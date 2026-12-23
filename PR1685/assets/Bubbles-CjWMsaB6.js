@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";var n=e(t(),1);function r({data:e}){return(0,n.jsx)(`g`,{children:e.map(({bubble:e},t)=>(0,n.jsx)(`circle`,{cx:e.x,cy:e.y,r:e.r,fill:`transparent`,stroke:`currentColor`},t))})}export{r as Bubbles};

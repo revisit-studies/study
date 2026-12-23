@@ -1,0 +1,380 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Test Load Performance",
+    "version": "1.1.0",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-11-27",
+    "description": "Used by the real-network load test (yarn test:perf-real). Its 80 randomly ordered trials across 1000 sequences give a large sequence array, like a full study.",
+    "organizations": [
+      "University of Utah",
+      "WPI"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false,
+    "urlParticipantIdParam": "PROLIFIC_PID"
+  },
+  "baseComponents": {
+    "trial": {
+      "type": "markdown",
+      "path": "test-load-performance/assets/trial.md",
+      "response": [
+        {
+          "id": "answer",
+          "type": "radio",
+          "prompt": "Pick one",
+          "location": "belowStimulus",
+          "options": [
+            "A",
+            "B"
+          ]
+        }
+      ]
+    }
+  },
+  "components": {
+    "intro": {
+      "type": "markdown",
+      "path": "test-load-performance/assets/intro.md",
+      "response": []
+    },
+    "trial-01": {
+      "baseComponent": "trial"
+    },
+    "trial-02": {
+      "baseComponent": "trial"
+    },
+    "trial-03": {
+      "baseComponent": "trial"
+    },
+    "trial-04": {
+      "baseComponent": "trial"
+    },
+    "trial-05": {
+      "baseComponent": "trial"
+    },
+    "trial-06": {
+      "baseComponent": "trial"
+    },
+    "trial-07": {
+      "baseComponent": "trial"
+    },
+    "trial-08": {
+      "baseComponent": "trial"
+    },
+    "trial-09": {
+      "baseComponent": "trial"
+    },
+    "trial-10": {
+      "baseComponent": "trial"
+    },
+    "trial-11": {
+      "baseComponent": "trial"
+    },
+    "trial-12": {
+      "baseComponent": "trial"
+    },
+    "trial-13": {
+      "baseComponent": "trial"
+    },
+    "trial-14": {
+      "baseComponent": "trial"
+    },
+    "trial-15": {
+      "baseComponent": "trial"
+    },
+    "trial-16": {
+      "baseComponent": "trial"
+    },
+    "trial-17": {
+      "baseComponent": "trial"
+    },
+    "trial-18": {
+      "baseComponent": "trial"
+    },
+    "trial-19": {
+      "baseComponent": "trial"
+    },
+    "trial-20": {
+      "baseComponent": "trial"
+    },
+    "trial-21": {
+      "baseComponent": "trial"
+    },
+    "trial-22": {
+      "baseComponent": "trial"
+    },
+    "trial-23": {
+      "baseComponent": "trial"
+    },
+    "trial-24": {
+      "baseComponent": "trial"
+    },
+    "trial-25": {
+      "baseComponent": "trial"
+    },
+    "trial-26": {
+      "baseComponent": "trial"
+    },
+    "trial-27": {
+      "baseComponent": "trial"
+    },
+    "trial-28": {
+      "baseComponent": "trial"
+    },
+    "trial-29": {
+      "baseComponent": "trial"
+    },
+    "trial-30": {
+      "baseComponent": "trial"
+    },
+    "trial-31": {
+      "baseComponent": "trial"
+    },
+    "trial-32": {
+      "baseComponent": "trial"
+    },
+    "trial-33": {
+      "baseComponent": "trial"
+    },
+    "trial-34": {
+      "baseComponent": "trial"
+    },
+    "trial-35": {
+      "baseComponent": "trial"
+    },
+    "trial-36": {
+      "baseComponent": "trial"
+    },
+    "trial-37": {
+      "baseComponent": "trial"
+    },
+    "trial-38": {
+      "baseComponent": "trial"
+    },
+    "trial-39": {
+      "baseComponent": "trial"
+    },
+    "trial-40": {
+      "baseComponent": "trial"
+    },
+    "trial-41": {
+      "baseComponent": "trial"
+    },
+    "trial-42": {
+      "baseComponent": "trial"
+    },
+    "trial-43": {
+      "baseComponent": "trial"
+    },
+    "trial-44": {
+      "baseComponent": "trial"
+    },
+    "trial-45": {
+      "baseComponent": "trial"
+    },
+    "trial-46": {
+      "baseComponent": "trial"
+    },
+    "trial-47": {
+      "baseComponent": "trial"
+    },
+    "trial-48": {
+      "baseComponent": "trial"
+    },
+    "trial-49": {
+      "baseComponent": "trial"
+    },
+    "trial-50": {
+      "baseComponent": "trial"
+    },
+    "trial-51": {
+      "baseComponent": "trial"
+    },
+    "trial-52": {
+      "baseComponent": "trial"
+    },
+    "trial-53": {
+      "baseComponent": "trial"
+    },
+    "trial-54": {
+      "baseComponent": "trial"
+    },
+    "trial-55": {
+      "baseComponent": "trial"
+    },
+    "trial-56": {
+      "baseComponent": "trial"
+    },
+    "trial-57": {
+      "baseComponent": "trial"
+    },
+    "trial-58": {
+      "baseComponent": "trial"
+    },
+    "trial-59": {
+      "baseComponent": "trial"
+    },
+    "trial-60": {
+      "baseComponent": "trial"
+    },
+    "trial-61": {
+      "baseComponent": "trial"
+    },
+    "trial-62": {
+      "baseComponent": "trial"
+    },
+    "trial-63": {
+      "baseComponent": "trial"
+    },
+    "trial-64": {
+      "baseComponent": "trial"
+    },
+    "trial-65": {
+      "baseComponent": "trial"
+    },
+    "trial-66": {
+      "baseComponent": "trial"
+    },
+    "trial-67": {
+      "baseComponent": "trial"
+    },
+    "trial-68": {
+      "baseComponent": "trial"
+    },
+    "trial-69": {
+      "baseComponent": "trial"
+    },
+    "trial-70": {
+      "baseComponent": "trial"
+    },
+    "trial-71": {
+      "baseComponent": "trial"
+    },
+    "trial-72": {
+      "baseComponent": "trial"
+    },
+    "trial-73": {
+      "baseComponent": "trial"
+    },
+    "trial-74": {
+      "baseComponent": "trial"
+    },
+    "trial-75": {
+      "baseComponent": "trial"
+    },
+    "trial-76": {
+      "baseComponent": "trial"
+    },
+    "trial-77": {
+      "baseComponent": "trial"
+    },
+    "trial-78": {
+      "baseComponent": "trial"
+    },
+    "trial-79": {
+      "baseComponent": "trial"
+    },
+    "trial-80": {
+      "baseComponent": "trial"
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "intro",
+      {
+        "order": "random",
+        "components": [
+          "trial-01",
+          "trial-02",
+          "trial-03",
+          "trial-04",
+          "trial-05",
+          "trial-06",
+          "trial-07",
+          "trial-08",
+          "trial-09",
+          "trial-10",
+          "trial-11",
+          "trial-12",
+          "trial-13",
+          "trial-14",
+          "trial-15",
+          "trial-16",
+          "trial-17",
+          "trial-18",
+          "trial-19",
+          "trial-20",
+          "trial-21",
+          "trial-22",
+          "trial-23",
+          "trial-24",
+          "trial-25",
+          "trial-26",
+          "trial-27",
+          "trial-28",
+          "trial-29",
+          "trial-30",
+          "trial-31",
+          "trial-32",
+          "trial-33",
+          "trial-34",
+          "trial-35",
+          "trial-36",
+          "trial-37",
+          "trial-38",
+          "trial-39",
+          "trial-40",
+          "trial-41",
+          "trial-42",
+          "trial-43",
+          "trial-44",
+          "trial-45",
+          "trial-46",
+          "trial-47",
+          "trial-48",
+          "trial-49",
+          "trial-50",
+          "trial-51",
+          "trial-52",
+          "trial-53",
+          "trial-54",
+          "trial-55",
+          "trial-56",
+          "trial-57",
+          "trial-58",
+          "trial-59",
+          "trial-60",
+          "trial-61",
+          "trial-62",
+          "trial-63",
+          "trial-64",
+          "trial-65",
+          "trial-66",
+          "trial-67",
+          "trial-68",
+          "trial-69",
+          "trial-70",
+          "trial-71",
+          "trial-72",
+          "trial-73",
+          "trial-74",
+          "trial-75",
+          "trial-76",
+          "trial-77",
+          "trial-78",
+          "trial-79",
+          "trial-80"
+        ]
+      }
+    ]
+  }
+}

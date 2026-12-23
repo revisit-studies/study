@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.0.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Test PDF Export",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-12-10",
+    "description": "Fixtures for PDF export, including an embedded page whose content overflows an inner scroll container beyond the page's reported bounds.",
+    "organizations": [
+      "University of Utah",
+      "WPI"
+    ]
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false
+  },
+  "components": {
+    "wide-matrix": {
+      "type": "website",
+      "path": "test-pdf-export/assets/wide-matrix.html",
+      "response": []
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "wide-matrix"
+    ]
+  }
+}

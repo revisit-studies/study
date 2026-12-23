@@ -1,0 +1,21 @@
+html,
+body {
+  margin: 0;
+}
+
+/* The matrix scrolls inside this container, so the document's own scroll
+   size stays at the viewport width while the SVG extends well beyond it. */
+#scroller {
+  height: 100vh;
+  overflow: auto;
+  width: 100%;
+}
+
+.cell {
+  fill: #00b050;
+  stroke: #ffffff;
+}
+
+.attribute {
+  fill: #ff00ff;
+}

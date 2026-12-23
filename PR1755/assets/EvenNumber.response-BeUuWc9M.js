@@ -1,0 +1,1 @@
+function e(e){return typeof e==`number`&&e%2==0?null:`Enter an even number.`}export{e as validate};

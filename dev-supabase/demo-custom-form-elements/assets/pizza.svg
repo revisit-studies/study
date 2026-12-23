@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="A slice of pizza">
+  <polygon points="30,40 210,40 120,215" fill="#f6c453" stroke="#b8651b" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="22" y="26" width="196" height="24" rx="12" fill="#d9822b"/>
+  <circle cx="90" cy="80" r="14" fill="#c0392b"/>
+  <circle cx="148" cy="88" r="12" fill="#c0392b"/>
+  <circle cx="118" cy="140" r="11" fill="#c0392b"/>
+</svg>

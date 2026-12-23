@@ -1,0 +1,112 @@
+# The same study as demo-html, written in YAML instead of JSON.
+$schema: "https://raw.githubusercontent.com/revisit-studies/study/v3.1.0/src/parser/StudyConfigSchema.json"
+studyMetadata:
+  title: "Study Config in YAML"
+  version: "pilot"
+  authors:
+    - "The reVISit Team"
+  date: "2026-12-18"
+  description: "The HTML stimulus demo with its study config written in YAML instead of JSON: an interactive D3 bar chart that receives its data from the config and sends the clicked bar back as the answer, followed by an embedded external website with a question about it. Learn more about [HTML stimuli](https://revisit.dev/docs/designing-studies/html-stimulus/) in the docs."
+  organizations:
+    - "University of Utah"
+    - "WPI"
+    - "Graz University of Technology"
+    - "University of British Columbia"
+  thumbnail: "demo-html/assets/thumbnail.png"
+uiConfig:
+  contactEmail: "contact@revisit.dev"
+  helpTextPath: "demo-yaml/assets/introduction.md"
+  logoPath: "revisitAssets/revisitLogoSquare.svg"
+  withProgressBar: true
+  autoDownloadStudy: false
+  withSidebar: false
+baseComponents:
+  bar-chart:
+    type: "website"
+    response:
+      - id: "selected-bar"
+        prompt: "Your selected answer:"
+        location: "belowStimulus"
+        type: "reactive"
+    # Shared with demo-html, so both demos use the same chart.
+    path: "demo-html/assets/bar-chart-interaction.html"
+    instructionLocation: "aboveStimulus"
+    style:
+      height: "480px"
+components:
+  introduction:
+    type: "markdown"
+    path: "demo-yaml/assets/introduction.md"
+    response: []
+  bar-chart-1:
+    baseComponent: "bar-chart"
+    description: "A trial for the user to click the largest bar."
+    instruction: "**Click on the largest bar.**"
+    correctAnswer:
+      - id: "selected-bar"
+        answer: 1.3
+    parameters:
+      # YAML flow style keeps short lists on one line.
+      barData: [0.32, 0.01, 1.2, 1.3, 0.82, 0.4, 0.3]
+  bar-chart-2:
+    baseComponent: "bar-chart"
+    description: "A trial for the user to click the smallest bar and say whether most bars are positive or negative."
+    instruction: "**Click on the smallest bar.**"
+    # Responses merge with the base component's by position, so the chart's response comes first.
+    response:
+      - id: "selected-bar"
+        prompt: "Your selected answer:"
+        location: "belowStimulus"
+        type: "reactive"
+      - id: "majority"
+        prompt: "Is the majority of bars positive or negative?"
+        location: "belowStimulus"
+        type: "radio"
+        options:
+          - "Positive"
+          - "Negative"
+        required: true
+    correctAnswer:
+      - id: "selected-bar"
+        answer: -0.3
+      - id: "majority"
+        answer: "Positive"
+    parameters:
+      barData: [1.2, 1.2, 1.2, 1.3, 0.82, 0.4, -0.3, 0.3]
+  external-website:
+    type: "website"
+    description: "An external website: an Our World in Data chart of the world's electricity production by source, with a question about which source's share increased the most."
+    instruction: "**This trial embeds an external website, here a chart from Our World in Data.**"
+    instructionLocation: "aboveStimulus"
+    path: "https://ourworldindata.org/grapher/share-elec-by-source?time=1990..latest"
+    style:
+      height: "600px"
+      margin: "0 auto 1.5rem"
+    response:
+      - id: "largest-increase"
+        prompt: "Which energy source's share of electricity has increased the most since 1990?"
+        location: "belowStimulus"
+        type: "dropdown"
+        placeholder: "Select an energy source"
+        options:
+          - "Coal"
+          - "Gas"
+          - "Hydropower"
+          - "Solar"
+          - "Wind"
+          - "Oil"
+          - "Nuclear"
+          - "Other renewables"
+          - "Bioenergy"
+        required: true
+    correctAnswer:
+      - id: "largest-increase"
+        answer: "Solar"
+    previousButton: true
+sequence:
+  order: "fixed"
+  components:
+    - "introduction"
+    - "bar-chart-1"
+    - "bar-chart-2"
+    - "external-website"

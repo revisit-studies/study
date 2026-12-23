@@ -1,0 +1,156 @@
+{
+  "$schema": "https://raw.githubusercontent.com/revisit-studies/study/v3.1.0/src/parser/StudyConfigSchema.json",
+  "studyMetadata": {
+    "title": "Custom Form Elements",
+    "version": "pilot",
+    "authors": [
+      "The reVISit Team"
+    ],
+    "date": "2026-12-16",
+    "description": "A demo of custom form elements: React components that replace reVISit's built-in responses. It has shape-sorter buttons for matching an object to its shape, a smiley-face rating slider, an HSL color picker whose answer is scored by how close it is to the target color, a clock dial for setting a time, and a points split that bundles several inputs into one element with its own validation. Learn more about [custom form elements](https://revisit.dev/docs/designing-studies/custom-form-elements/) in the docs.",
+    "organizations": [
+      "University of Utah",
+      "WPI",
+      "Graz University of Technology",
+      "University of British Columbia"
+    ],
+    "thumbnail": "demo-custom-form-elements/assets/thumbnail.png"
+  },
+  "uiConfig": {
+    "contactEmail": "contact@revisit.dev",
+    "helpTextPath": "demo-custom-form-elements/assets/introduction.md",
+    "logoPath": "revisitAssets/revisitLogoSquare.svg",
+    "withProgressBar": true,
+    "autoDownloadStudy": false,
+    "withSidebar": false
+  },
+  "components": {
+    "introduction": {
+      "type": "markdown",
+      "path": "demo-custom-form-elements/assets/introduction.md",
+      "response": []
+    },
+    "shape-pizza": {
+      "type": "image",
+      "description": "Match a slice of pizza to a shape.",
+      "instruction": "**Which shape does this object have?**",
+      "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/pizza.svg",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "shape",
+          "prompt": "Click the matching shape.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/ShapeButtons.tsx"
+        },
+        {
+          "id": "fun",
+          "prompt": "How fun was this task?",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/SmileySlider.tsx"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "shape",
+          "answer": "triangle"
+        }
+      ]
+    },
+    "color-match": {
+      "type": "image",
+      "description": "Match an orange swatch with the HSL color picker; scored by closeness.",
+      "instruction": "**Match this color as closely as you can.**",
+      "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/target-color.svg",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "color",
+          "prompt": "Pick the matching color.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/HslColorPicker.tsx"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "color",
+          "answer": {
+            "h": 28,
+            "s": 85,
+            "l": 55
+          },
+          "correctnessThreshold": 0.9
+        }
+      ],
+      "provideFeedback": true
+    },
+    "time-match": {
+      "type": "image",
+      "description": "Set a clock dial to the time on a digital clock.",
+      "instruction": "**Set the dial to this time.**",
+      "instructionLocation": "aboveStimulus",
+      "path": "demo-custom-form-elements/assets/target-time.svg",
+      "style": {
+        "width": "240px"
+      },
+      "response": [
+        {
+          "id": "time",
+          "prompt": "Drag the hand to the time, or use the arrow keys.",
+          "location": "belowStimulus",
+          "type": "custom",
+          "path": "demo-custom-form-elements/assets/ClockDial.tsx"
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "time",
+          "answer": "4:30"
+        }
+      ]
+    },
+    "points-split": {
+      "type": "questionnaire",
+      "description": "A points split: several number inputs bundled into one custom form element, saved as one answer and checked by one validate function.",
+      "instruction": "**How much does each of these affect how much you trust a chart?**",
+      "instructionLocation": "aboveStimulus",
+      "response": [
+        {
+          "id": "trust-points",
+          "type": "custom",
+          "prompt": "Split 100 points across the factors.",
+          "secondaryText": "Give more points to what matters more. The points must add up to 100.",
+          "path": "demo-custom-form-elements/assets/PointsSplit.tsx",
+          "parameters": {
+            "options": [
+              "Data source",
+              "Design",
+              "Author",
+              "Topic"
+            ],
+            "total": 100
+          }
+        }
+      ]
+    }
+  },
+  "sequence": {
+    "order": "fixed",
+    "components": [
+      "introduction",
+      "shape-pizza",
+      "color-match",
+      "time-match",
+      "points-split"
+    ]
+  }
+}

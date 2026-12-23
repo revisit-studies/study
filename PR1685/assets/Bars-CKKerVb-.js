@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-C0FnF6B9.js";import{t}from"./jsx-runtime-BdxMnOeJ.js";var n=e(t(),1);function r({data:e,xScale:t,yScale:r,height:i}){return(0,n.jsx)(`g`,{children:e.map((e,a)=>(0,n.jsx)(`rect`,{x:t(e.name),y:r(e.value),width:t.bandwidth(),height:i-r(e.value),fill:`transparent`,stroke:`currentColor`},a))})}export{r as Bars};

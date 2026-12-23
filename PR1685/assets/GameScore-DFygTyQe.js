@@ -1,0 +1,1 @@
+function e(e){return typeof e==`number`?e/10:null}export{e as score};

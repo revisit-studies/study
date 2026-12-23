@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Wide matrix</title>
+  <link rel="stylesheet" href="wide-matrix.css">
+</head>
+<body>
+  <div id="scroller">
+    <svg id="matrix" aria-label="Wide matrix" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+  <script>
+    // Enough cells to exceed the PDF exporter's large-SVG threshold, with an
+    // attribute column placed past any likely iframe width.
+    const rows = 40;
+    const columns = 40;
+    const cellWidth = 36;
+    const cellHeight = 14;
+    const attributeX = columns * cellWidth + 120;
+    const svg = document.getElementById('matrix');
+    const namespace = 'http://www.w3.org/2000/svg';
+    svg.setAttribute('width', String(attributeX + 200));
+    svg.setAttribute('height', String(rows * cellHeight));
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const cell = document.createElementNS(namespace, 'rect');
+        cell.setAttribute('class', 'cell');
+        cell.setAttribute('x', String(column * cellWidth));
+        cell.setAttribute('y', String(row * cellHeight));
+        cell.setAttribute('width', String(cellWidth));
+        cell.setAttribute('height', String(cellHeight));
+        svg.append(cell);
+      }
+
+      const attribute = document.createElementNS(namespace, 'rect');
+      attribute.setAttribute('class', 'attribute');
+      attribute.setAttribute('x', String(attributeX));
+      attribute.setAttribute('y', String(row * cellHeight + 2));
+      attribute.setAttribute('width', String(60 + ((row * 37) % 140)));
+      attribute.setAttribute('height', String(cellHeight - 4));
+      svg.append(attribute);
+    }
+  </script>
+</body>
+</html>

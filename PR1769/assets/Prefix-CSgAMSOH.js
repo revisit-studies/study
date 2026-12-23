@@ -1,0 +1,1 @@
+var e=`/study/PR1769/`;export{e as t};

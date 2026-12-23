@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-BCiCTKAo.js";import{t}from"./react-D2YmWxFb.js";var n=e(t(),1);function r(e){let t=(0,n.useRef)(()=>{throw Error(`Cannot call an event handler while rendering.`)});return(0,n.useLayoutEffect)(()=>{t.current=e}),(0,n.useCallback)((...e)=>t.current?.(...e),[])}export{r as t};
