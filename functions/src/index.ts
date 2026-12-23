@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import ffmpegPath from 'ffmpeg-static';
 import ffmpeg from 'fluent-ffmpeg';
 import { handleScreenRecordingFinalized } from './convertScreenRecording';
+import { handleAudioFinalized } from './transcribeAudio';
 
 admin.initializeApp();
 if (!ffmpegPath) {
@@ -27,4 +28,18 @@ export const convertScreenRecording = onObjectFinalized(
     retry: true,
   },
   handleScreenRecordingFinalized,
+);
+
+export const transcribeAudio = onObjectFinalized(
+  {
+    // Like convertScreenRecording, listens on the deployed project's default bucket.
+    memory: '1GiB',
+    // Covers downloading, converting and uploading long audio. The handler only starts the
+    // transcription, so the timeout does not depend on how long Speech-to-Text takes.
+    timeoutSeconds: 300,
+    maxInstances: 10,
+    // Retries are bounded by MAX_EVENT_AGE_MS; a retry rewrites the same WAV and transcript.
+    retry: true,
+  },
+  handleAudioFinalized,
 );

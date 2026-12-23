@@ -8,3 +8,5 @@ typings/
 # Node.js dependency directory
 node_modules/
 *.local
+# Per-project overrides of .env, e.g. .env.<projectId>
+.env.*
