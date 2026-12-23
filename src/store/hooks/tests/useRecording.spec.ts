@@ -37,6 +37,7 @@ let mockGlobalRevision = 0;
 let mockGlobalStoreSubmitting = false;
 let mockGlobalStorePendingRevision = 0;
 let mockStorageEngine: Record<string, ReturnType<typeof vi.fn>> | null = null;
+const mockTrackRecorderStop = vi.fn();
 let mockStoredAnswer: { endTime: number } | null = null;
 let mockModes = { dataCollectionEnabled: true, developmentModeEnabled: false, dataSharingEnabled: false };
 const mockRecorderStartAudioStates: boolean[][] = [];
@@ -78,7 +79,7 @@ class MockMediaRecorder {
 
   state = 'inactive';
 
-  private _listeners: Record<string, ((event: Partial<{ data: Blob }>) => void)> = {};
+  private _listeners: Record<string, ((event: Partial<{ data: Blob }>) => void)[]> = {};
 
   constructor(s: MockMediaStream) {
     this.stream = s;
@@ -88,20 +89,20 @@ class MockMediaRecorder {
   start = vi.fn(() => {
     mockRecorderStartAudioStates.push(this.stream.getAudioTracks().map((track) => track.enabled));
     this.state = 'recording';
-    this._listeners.start?.({});
+    this.triggerEvent('start');
   });
 
   stop = vi.fn(() => {
     this.state = 'inactive';
-    this._listeners.stop?.({});
+    this.triggerEvent('stop');
   });
 
   addEventListener = vi.fn((event: string, handler: (event: Partial<{ data: Blob }>) => void) => {
-    this._listeners[event] = handler;
+    (this._listeners[event] ??= []).push(handler);
   });
 
   triggerEvent(event: string, data?: Blob) {
-    this._listeners[event]?.({ data });
+    this._listeners[event]?.forEach((handler) => handler({ data }));
   }
 }
 
@@ -145,7 +146,8 @@ vi.mock('../../../routes/utils', () => ({
 }));
 
 vi.mock('../../../storage/storageEngineHooks', () => ({
-  useStorageEngine: () => ({ storageEngine: mockStorageEngine }),
+  // Assigning keeps the engine's identity, which the hook's effects depend on.
+  useStorageEngine: () => ({ storageEngine: mockStorageEngine && Object.assign(mockStorageEngine, { trackRecorderStop: mockTrackRecorderStop }) }),
 }));
 
 vi.mock('../useRecordingConfig', () => ({
@@ -1498,7 +1500,7 @@ describe('useRecording pause and terminal routes', () => {
       saveWebcamRecording: vi.fn(async () => {}),
       saveAudioRecording: vi.fn(async () => {}),
     };
-    mockStorageEngine = saves;
+    mockStorageEngine = { ...saves };
     const { result, rerender, tracks } = await startPausableCapture();
     const { key } = mockAssetOwner.trialAssetEntry!;
     expect(mockRecorderInstances).toHaveLength(3);
@@ -1523,9 +1525,12 @@ describe('useRecording pause and terminal routes', () => {
     expect(result.current.isRecordingBlocked).toBe(false);
     tracks.forEach((track) => expect(track.stop).toHaveBeenCalledOnce());
     mockRecorderInstances.forEach((recorder) => expect(recorder.stop).toHaveBeenCalledOnce());
-    await waitFor(() => Object.values(saves).forEach((save) => {
+    // Finalization waits for each of these, so the upload must have started once it settles.
+    expect(mockTrackRecorderStop).toHaveBeenCalledTimes(3);
+    await Promise.all(mockTrackRecorderStop.mock.calls.map(([stopped]) => stopped));
+    Object.values(saves).forEach((save) => {
       expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: chunk.size }), key);
-    }));
+    });
 
     await act(async () => {
       startScreenCapture();

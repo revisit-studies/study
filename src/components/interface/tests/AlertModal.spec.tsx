@@ -11,6 +11,8 @@ import { AlertModal } from '../AlertModal';
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockAlertModal = { show: false, title: '', message: '' };
+let mockCurrentComponent = 'intro';
+let mockCompleted = false;
 let mockSetAlertModal = vi.fn();
 let mockStoreDispatch = vi.fn();
 let mockRetryFailedWrites = vi.fn();
@@ -21,6 +23,7 @@ const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, '
 vi.mock('../../../store/store', () => ({
   useStoreSelector: (selector: (s: Record<string, unknown>) => unknown) => selector({
     alertModal: mockAlertModal,
+    completed: mockCompleted,
     config: { uiConfig: { contactEmail: 'test@test.com' } },
     studyId: 'test-study',
     participantId: 'p1',
@@ -34,6 +37,8 @@ vi.mock('../../../store/store', () => ({
   useStoreActions: () => ({ setAlertModal: mockSetAlertModal }),
   useStoreDispatch: () => mockStoreDispatch,
 }));
+
+vi.mock('../../../routes/utils', () => ({ useCurrentComponent: () => mockCurrentComponent }));
 
 vi.mock('../../../storage/storageEngineHooks', () => ({
   useStorageEngine: () => ({
@@ -98,6 +103,8 @@ vi.mock('@tabler/icons-react', () => ({
 describe('AlertModal', () => {
   beforeEach(() => {
     mockAlertModal = { show: false, title: '', message: '' };
+    mockCurrentComponent = 'intro';
+    mockCompleted = false;
     mockSetAlertModal = vi.fn((payload) => payload);
     mockStoreDispatch = vi.fn();
     mockRetryFailedWrites = vi.fn().mockResolvedValue(undefined);
@@ -149,6 +156,21 @@ describe('AlertModal', () => {
     expect(html).toContain('Retry');
     expect(html).not.toContain('Continue Study');
     expect(html).toContain('Study ID: test-study');
+  });
+
+  test.each([
+    { component: 'end', completed: false },
+    { component: '__reviewer-intro', completed: true },
+  ])('leaves save failures to the study end page but still shows other alerts there: $component', ({ component, completed }) => {
+    mockCurrentComponent = component;
+    mockCompleted = completed;
+    mockAlertModal = { show: true, title: 'Failed to Save Response', message: 'Your response could not be saved' };
+    const { rerender } = render(<AlertModal />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    mockAlertModal = { show: true, title: 'Generic Error', message: 'Something else' };
+    rerender(<AlertModal />);
+    expect(screen.getByRole('dialog').textContent).toContain('Something else');
   });
 
   test('does not show diagnostics for regular (non-storage) alert', () => {

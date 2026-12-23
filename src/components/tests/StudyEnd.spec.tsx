@@ -84,7 +84,6 @@ vi.mock('../StudyEnd.utils', () => ({
     failedAttemptCount: 0,
     isRetryingAutomatically: false,
     manualRetryRequired: false,
-    retryAllowed: true,
     retryDelayMs: null,
   },
   createStudyEndFinalizeLoop: ({ onComplete, onUnexpectedError }: { onComplete: () => void; onUnexpectedError: (error: unknown) => void }) => {
