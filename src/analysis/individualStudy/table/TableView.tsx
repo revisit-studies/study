@@ -3,11 +3,11 @@ import {
   Text, Flex, Group, Space, Tooltip, Badge, RingProgress, Stack, ActionIcon, SegmentedControl, isLightColor,
 } from '@mantine/core';
 import {
-  JSX, useCallback, useEffect, useMemo, useState,
+  Dispatch, JSX, SetStateAction, useCallback, useMemo, useState,
 } from 'react';
 import { useParams } from 'react-router';
 import {
-  MantineReactTable, MRT_Cell as MrtCell, MRT_ColumnDef as MrtColumnDef, MRT_RowSelectionState as MrtRowSelectionState, useMantineReactTable,
+  MantineReactTable, MRT_Cell as MrtCell, MRT_ColumnDef as MrtColumnDef, MRT_RowSelectionState as MrtRowSelectionState, MRT_SortingState as MrtSortingState, MRT_ColumnFiltersState as MrtColumnFiltersState, useMantineReactTable,
 } from 'mantine-react-table';
 import {
   IconCheck, IconHourglassEmpty, IconX, IconCopy,
@@ -24,6 +24,7 @@ import { TimelineMode } from '../replay/timelineLayout';
 import { youtubeReadableDuration } from '../../../utils/humanReadableDuration';
 import { getSequenceFlatMap } from '../../../utils/getSequenceFlatMap';
 import { MetaCell } from './MetaCell';
+import { useReloadState } from '../useReloadState';
 import { componentAnswersAreCorrect } from '../../../utils/componentCorrectness';
 import { hasResponseScorer } from '../../../utils/correctAnswer';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
@@ -58,19 +59,25 @@ export function TableView({
   width: number;
   stageColors: Record<string, string>;
   selectedParticipants: ParticipantDataWithStatus[];
-  onSelectionChange: (participants: ParticipantDataWithStatus[]) => void;
+  onSelectionChange: Dispatch<SetStateAction<ParticipantDataWithStatus[]>>;
 }) {
   const { studyId } = useParams();
-  const [checked, setChecked] = useState<MrtRowSelectionState>({});
+  const [sorting, setSorting] = useReloadState<MrtSortingState>(`analysis:${studyId}:sorting`, []);
+  const [columnFilters, setColumnFilters] = useReloadState<MrtColumnFiltersState>(`analysis:${studyId}:columnFilters`, []);
+  const [globalFilter, setGlobalFilter] = useReloadState<string | undefined>(`analysis:${studyId}:globalFilter`, undefined);
+  const checked = useMemo<MrtRowSelectionState>(() => Object.fromEntries(
+    selectedParticipants.map(({ participantId }) => [participantId, true]),
+  ), [selectedParticipants]);
   const [taskOrder, setTaskOrder] = useState<ReplayTaskOrder>('sequence');
   const [timelineMode, setTimelineMode] = useState<TimelineMode>('time');
 
-  useEffect(() => {
-    const newSelectedParticipants = Object.keys(checked).filter((v) => checked[v])
-      .map((participantId) => visibleParticipants.find((p) => p.participantId === participantId))
-      .filter((p) => p !== undefined) as ParticipantDataWithStatus[];
-    onSelectionChange(newSelectedParticipants);
-  }, [checked, visibleParticipants, onSelectionChange]);
+  const setChecked = useCallback((updater: MrtRowSelectionState | ((previous: MrtRowSelectionState) => MrtRowSelectionState)) => {
+    onSelectionChange((previous) => {
+      const previousChecked = Object.fromEntries(previous.map(({ participantId }) => [participantId, true]));
+      const next = typeof updater === 'function' ? updater(previousChecked) : updater;
+      return visibleParticipants.filter(({ participantId }) => next[participantId]);
+    });
+  }, [visibleParticipants, onSelectionChange]);
 
   const handleRefresh = useCallback(async () => {
     await refresh();
@@ -304,7 +311,13 @@ export function TableView({
     getRowId: (originalRow) => originalRow.participantId,
     onRowSelectionChange: setChecked,
     manualPagination: true,
-    state: { rowSelection: checked },
+    state: {
+      rowSelection: checked, sorting, columnFilters, globalFilter,
+    },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    onGlobalFilterChange: setGlobalFilter,
+    initialState: { showColumnFilters: columnFilters.length > 0, showGlobalFilter: !!globalFilter },
     paginationDisplayMode: 'pages',
     enablePagination: false,
     enableRowVirtualization: true,
@@ -363,7 +376,7 @@ export function TableView({
             { value: 'uniform', label: 'Uniform' },
           ]}
         />
-        <ParticipantRejectModal selectedParticipants={selectedParticipants} refresh={handleRefresh} />
+        <ParticipantRejectModal key={studyId} selectedParticipants={selectedParticipants} refresh={handleRefresh} />
         <ParticipantTimeoutModal participants={participantsForTimeout} refresh={handleRefresh} />
       </Flex>
     ),

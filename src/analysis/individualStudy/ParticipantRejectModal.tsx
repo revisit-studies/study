@@ -52,8 +52,14 @@ export function ParticipantRejectModal({
   const [rejecting, setRejecting] = useState(false);
   const [undoRejectError, setUndoRejectError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [dialogParticipants, setDialogParticipants] = useState<ParticipantData[]>([]);
+  const [retryParticipantIds, setRetryParticipantIds] = useState<string[] | null>(null);
 
-  const currentAndSelectedParticipants = useMemo(() => [...selectedParticipants, currentParticipantData].filter((p) => p !== null) as ParticipantData[], [selectedParticipants, currentParticipantData]);
+  const currentAndSelectedParticipants = useMemo(() => (
+    modalRejectOpened || modalUndoRejectOpened
+      ? dialogParticipants
+      : [...selectedParticipants, currentParticipantData].filter((p): p is ParticipantData => p !== null)
+  ), [selectedParticipants, currentParticipantData, modalRejectOpened, modalUndoRejectOpened, dialogParticipants]);
   const rejectedParticipantsCount = useMemo(() => currentAndSelectedParticipants.filter((p) => p.rejected).length, [currentAndSelectedParticipants]);
   const nonRejectedParticipantsCount = useMemo(() => currentAndSelectedParticipants.filter((p) => !p.rejected).length, [currentAndSelectedParticipants]);
   const rejectParticipantLabel = `Reject Participant${nonRejectedParticipantsCount === 1 ? '' : 's'}`;
@@ -76,17 +82,21 @@ export function ParticipantRejectModal({
     setRejectError(null);
     setRejecting(true);
     const errors: string[] = [];
-    const participantIds = currentAndSelectedParticipants.length > 0
-      ? [...new Set(currentAndSelectedParticipants.filter((participant) => !participant.rejected).map((participant) => participant.participantId))]
-      : [participantId || ''];
+    const participantIds = retryParticipantIds
+      ?? [...new Set(currentAndSelectedParticipants.filter((participant) => !participant.rejected).map((participant) => participant.participantId))];
     try {
       const results = await Promise.allSettled(participantIds.map((id) => rejectParticipant(id, rejectMessage)));
+      const failedIds: string[] = [];
       results.forEach((result, index) => {
         if (result.status === 'rejected') {
+          failedIds.push(participantIds[index]);
           const message = result.reason instanceof Error ? result.reason.message : 'The participant could not be rejected';
           errors.push(`Participant ${participantIds[index]}: ${message}`);
         }
       });
+      // Refresh clears table selection. Keep only failed mutations for retry;
+      // an empty list retries the refresh without repeating successful writes.
+      setRetryParticipantIds(failedIds);
       if (refresh) await refresh();
       if (currentParticipantData) await refreshCurrentParticipantData();
     } catch (error) {
@@ -100,23 +110,25 @@ export function ParticipantRejectModal({
       }
       setRejecting(false);
     }
-  }, [currentAndSelectedParticipants, refresh, currentParticipantData, rejectParticipant, rejectMessage, participantId, refreshCurrentParticipantData]);
+  }, [currentAndSelectedParticipants, retryParticipantIds, refresh, currentParticipantData, rejectParticipant, rejectMessage, refreshCurrentParticipantData]);
 
   const handleUndoRejectParticipant = useCallback(async () => {
     setUndoRejectError(null);
     setRestoring(true);
     const errors: string[] = [];
-    const participantIds = currentAndSelectedParticipants.length > 0
-      ? [...new Set(currentAndSelectedParticipants.filter((participant) => participant.rejected).map((participant) => participant.participantId))]
-      : [participantId || ''];
+    const participantIds = retryParticipantIds
+      ?? [...new Set(currentAndSelectedParticipants.filter((participant) => participant.rejected).map((participant) => participant.participantId))];
     try {
       const results = await Promise.allSettled(participantIds.map(undoRejectParticipant));
+      const failedIds: string[] = [];
       results.forEach((result, index) => {
         if (result.status === 'rejected') {
+          failedIds.push(participantIds[index]);
           const message = result.reason instanceof Error ? result.reason.message : 'The participant could not be restored';
           errors.push(`Participant ${participantIds[index]}: ${message}`);
         }
       });
+      setRetryParticipantIds(failedIds);
       // Wait for every attempt, then refresh even when only some succeeded.
       if (refresh) await refresh();
       if (currentParticipantData) await refreshCurrentParticipantData();
@@ -128,7 +140,7 @@ export function ParticipantRejectModal({
       if (errors.length === 0) setModalUndoRejectOpened(false);
       setRestoring(false);
     }
-  }, [currentAndSelectedParticipants, refresh, currentParticipantData, undoRejectParticipant, participantId, refreshCurrentParticipantData]);
+  }, [currentAndSelectedParticipants, retryParticipantIds, refresh, currentParticipantData, undoRejectParticipant, refreshCurrentParticipantData]);
 
   return (
     <>
@@ -136,14 +148,32 @@ export function ParticipantRejectModal({
         <Group gap="xs">
           {rejectedParticipantsCount > 0 && (
             <Tooltip label="Only admins can undo rejection" disabled={user.isAdmin}>
-              <Button disabled={!user.isAdmin} onClick={() => { setUndoRejectError(null); setModalUndoRejectOpened(true); }} color="blue">
+              <Button
+                disabled={!user.isAdmin}
+                onClick={() => {
+                  setDialogParticipants(currentAndSelectedParticipants);
+                  setRetryParticipantIds(null);
+                  setUndoRejectError(null);
+                  setModalUndoRejectOpened(true);
+                }}
+                color="blue"
+              >
                 {footer ? 'Undo Reject' : `${undoRejectParticipantLabel} (${rejectedParticipantsCount})`}
               </Button>
             </Tooltip>
           )}
           {nonRejectedParticipantsCount > 0 && (
             <Tooltip label="Only admins can reject participants" disabled={user.isAdmin}>
-              <Button disabled={!user.isAdmin} onClick={() => { setRejectError(null); setModalRejectOpened(true); }} color="red">
+              <Button
+                disabled={!user.isAdmin}
+                onClick={() => {
+                  setDialogParticipants(currentAndSelectedParticipants);
+                  setRetryParticipantIds(null);
+                  setRejectError(null);
+                  setModalRejectOpened(true);
+                }}
+                color="red"
+              >
                 {footer ? 'Reject' : `${rejectParticipantLabel} (${nonRejectedParticipantsCount})`}
               </Button>
             </Tooltip>

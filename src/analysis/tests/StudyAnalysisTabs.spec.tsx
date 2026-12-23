@@ -189,8 +189,8 @@ vi.mock('@mantine/core', () => ({
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   Title: ({ children }: { children: ReactNode }) => <h5>{children}</h5>,
   Tooltip: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  MultiSelect: ({ onChange }: { onChange?: (v: string[]) => void }) => (
-    <select onChange={(e) => onChange?.(e.target.value !== '' ? [e.target.value] : [])} />
+  MultiSelect: ({ onChange, data = [] }: { onChange?: (v: string[]) => void; data?: { value: string; label: string }[] }) => (
+    <select onChange={(e) => onChange?.(e.target.value !== '' ? [e.target.value] : [])}>{data.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select>
   ),
 }));
 
@@ -364,6 +364,25 @@ describe('StudyAnalysisTabs', () => {
     });
   });
 
+  test('keeps the participant table mounted while existing data refreshes', async () => {
+    mockParams.analysisTab = 'table';
+    vi.mocked(getStudyConfig).mockResolvedValue({ ...makeStudyConfig(), errors: [], warnings: [] });
+    mockStorageEngine!.getStageData = vi.fn().mockResolvedValue({ allStages: [] });
+    mockStorageEngine!.getAllConfigsFromHash = vi.fn().mockResolvedValue({});
+    const view = render(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
+    const table = await screen.findByText('TableView');
+
+    currentStable = { ...currentStable, status: 'pending' };
+    view.rerender(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
+    expect(screen.getByTestId('loading-overlay')).toBeDefined();
+    expect(screen.getByText('TableView')).toBe(table);
+
+    currentStable = { ...currentStable, status: 'success' };
+    view.rerender(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
+    expect(screen.queryByTestId('loading-overlay')).toBeNull();
+    expect(screen.getByText('TableView')).toBe(table);
+  });
+
   test('renders an enabled Live Monitor tab even when not Firebase', () => {
     const html = renderToStaticMarkup(<StudyAnalysisTabs globalConfig={mockGlobalConfig} />);
     expect(html).toContain('Live Monitor');
@@ -393,6 +412,12 @@ describe('StudyAnalysisTabs', () => {
   });
 
   test('selectedParticipants > 0 shows "X of Y" labels in checkboxes', async () => {
+    currentStable = {
+      ...currentStable,
+      value: [{
+        participantId: 'p1', completed: true, rejected: false, answers: {}, stage: 'A',
+      }],
+    } as ReturnType<typeof useAsync>;
     vi.mocked(getStudyConfig).mockResolvedValue({
       studyMetadata: { version: '1' },
       components: {},
@@ -402,7 +427,7 @@ describe('StudyAnalysisTabs', () => {
     } as unknown as ParsedConfig<StudyConfig>);
     mockStorageEngine = {
       getEngine: vi.fn().mockReturnValue('supabase'),
-      getStageData: vi.fn().mockResolvedValue({ allStages: [] }),
+      getStageData: vi.fn().mockResolvedValue({ allStages: [{ stageName: 'A', color: 'blue' }, { stageName: 'B', color: 'red' }] }),
       getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
     };
     const { getByTestId } = await act(async () => render(
@@ -415,6 +440,9 @@ describe('StudyAnalysisTabs', () => {
     });
     // After selecting a participant, the checkbox labels should contain "of"
     expect(document.body.textContent).toContain('of');
+    const stageFilter = document.querySelector('select')!;
+    fireEvent.change(stageFilter, { target: { value: 'B' } });
+    await waitFor(() => expect(document.body.textContent).not.toContain('of'));
   });
 
   test('renders ThinkAloudAnalysis in Coding panel when Firebase and studyConfig is loaded', async () => {
