@@ -984,7 +984,7 @@ export class SupabaseStorageEngine extends CloudStorageEngine {
       throw new Error('Participant not initialized');
     }
 
-    // Same path saveAsset uploads to. Signing fails when the recording does not exist.
+    // Same path saveRecording uploads to. Signing fails when the recording does not exist.
     const { data, error } = await this.supabase.storage
       .from('revisit')
       .createSignedUrl(`${this.collectionPrefix}${this.studyId}/${prefix}/${id}_${task}`, SIGNED_URL_EXPIRY_SECONDS);

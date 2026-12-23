@@ -198,74 +198,11 @@ describe('StorageEngine edge cases', () => {
       const participantData = await storageEngine.getParticipantData();
       expect(await storageEngine.getParticipantCompletionStatus(participantData!.participantId)).toBe(true);
     });
-
-    test('finalizeParticipant returns non-complete when asset uploads are pending', async () => {
-      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-      // Simulate a pending upload by inserting into the internal map with a never-resolving promise
-      // @ts-expect-error accessing private property for testing
-      storageEngine.pendingAssetUploads.set('audio/task1', new Promise(() => {}));
-
-      // Race against finalizeParticipant since it would otherwise wait forever
-      const finalizeResult = await Promise.race([
-        storageEngine.finalizeParticipant(),
-        new Promise<{ status: string }>((resolve) => {
-          setTimeout(() => resolve({ status: 'pending' }), 100);
-        }),
-      ]);
-      expect(finalizeResult.status).not.toBe('complete');
-
-      // Clean up
-      // @ts-expect-error accessing private property for testing
-      storageEngine.pendingAssetUploads.clear();
-    });
   });
 
   // ── Slow / failed upload handling ─────────────────────────────────────────
 
   describe('slow and failed upload handling', () => {
-    test('saveAsset tracks and clears pendingAssetUploads on success', async () => {
-      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-      const blob = new Blob(['test audio data'], { type: 'audio/webm' });
-
-      // @ts-expect-error accessing private property for testing
-      expect(storageEngine.pendingAssetUploads.size).toBe(0);
-
-      await storageEngine.saveAsset('audio', blob, 'task1');
-
-      // After successful save, the asset key should be removed
-      // @ts-expect-error accessing private property for testing
-      expect(storageEngine.pendingAssetUploads.size).toBe(0);
-    });
-
-    test('saveAsset records assetKey in failedAssetUploads when _pushToStorage fails', async () => {
-      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-      // @ts-expect-error using protected method for testing
-      const originalPush = storageEngine._pushToStorage.bind(storageEngine);
-      // @ts-expect-error using protected method for testing
-      storageEngine._pushToStorage = vi.fn().mockRejectedValueOnce(new Error('Network timeout'));
-
-      const blob = new Blob(['test data'], { type: 'audio/webm' });
-
-      await expect(storageEngine.saveAsset('audio', blob, 'task1')).rejects.toThrow('Network timeout');
-
-      // The failed asset key is recorded in failedAssetUploads
-      // @ts-expect-error accessing private property for testing
-      expect(storageEngine.failedAssetUploads.has('audio/task1')).toBe(true);
-
-      // This means finalizeParticipant returns an error status
-      const result = await storageEngine.finalizeParticipant();
-      expect(result.status).not.toBe('complete');
-
-      // Restore
-      // @ts-expect-error using protected method for testing
-      storageEngine._pushToStorage = originalPush;
-      // @ts-expect-error accessing private property for testing
-      storageEngine.failedAssetUploads.clear();
-    });
-
     test('saveAnswers throws when participant is not initialized', async () => {
       // Don't initialize participant session
       await expect(storageEngine.saveAnswers({})).rejects.toThrow('Participant not initialized');
@@ -293,23 +230,6 @@ describe('StorageEngine edge cases', () => {
 
       const blob = new Blob(['video'], { type: 'video/webm' });
       await expect(storageEngine.saveWebcamRecording(blob, 'task1')).rejects.toThrow('Data collection is disabled');
-    });
-
-    test('multiple concurrent saveAsset calls are tracked independently', async () => {
-      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-      const blob1 = new Blob(['audio1'], { type: 'audio/webm' });
-      const blob2 = new Blob(['audio2'], { type: 'audio/webm' });
-
-      // Run saves concurrently
-      await Promise.all([
-        storageEngine.saveAsset('audio', blob1, 'task1'),
-        storageEngine.saveAsset('audio', blob2, 'task2'),
-      ]);
-
-      // Both should be cleared
-      // @ts-expect-error accessing private property for testing
-      expect(storageEngine.pendingAssetUploads.size).toBe(0);
     });
   });
 
@@ -600,51 +520,6 @@ describe('StorageEngine edge cases', () => {
       storageEngine._completeCurrentParticipantRealtime = originalComplete;
       const data = await storageEngine.getParticipantData();
       expect(await storageEngine.getParticipantCompletionStatus(data!.participantId)).toBe(false);
-    });
-
-    test('network failure during asset upload blocks completion', async () => {
-      await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-      // @ts-expect-error accessing protected method
-      const originalPush = storageEngine._pushToStorage.bind(storageEngine);
-
-      let callCount = 0;
-      // @ts-expect-error accessing protected method
-      storageEngine._pushToStorage = vi.fn().mockImplementation((...args: unknown[]) => {
-        callCount += 1;
-        // Fail the first call (asset upload), succeed subsequent ones
-        if (callCount === 1) return Promise.reject(new Error('Upload timeout'));
-        return (originalPush as (...a: unknown[]) => Promise<void>)(...args);
-      });
-
-      const blob = new Blob(['recording'], { type: 'video/webm' });
-      await expect(storageEngine.saveAsset('screenRecording', blob, 'task1')).rejects.toThrow('Upload timeout');
-
-      // failedAssetUploads still contains the failed asset
-      // @ts-expect-error accessing private property
-      expect(storageEngine.failedAssetUploads.has('screenRecording/task1')).toBe(true);
-
-      // finalizeParticipant should return non-complete because of the recorded failure
-      // @ts-expect-error restore push for finalizeParticipant to work
-      storageEngine._pushToStorage = originalPush;
-
-      const answers = {
-        trial_0: makeStoredAnswer({ componentName: 'trial', identifier: 'trial_0', endTime: 100 }),
-      };
-      await storageEngine.saveAnswers(answers);
-
-      await storageEngine.flushPendingParticipantData();
-
-      const result = await storageEngine.finalizeParticipant();
-      expect(result.status).not.toBe('complete');
-
-      // Clean up stuck asset failure record
-      // @ts-expect-error accessing private property
-      storageEngine.failedAssetUploads.clear();
-
-      // Now completion should succeed
-      const resultAfterCleanup = await storageEngine.finalizeParticipant();
-      expect(resultAfterCleanup.status).toBe('complete');
     });
   });
 

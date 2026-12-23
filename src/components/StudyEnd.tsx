@@ -23,7 +23,7 @@ export function StudyEnd() {
   const studyConfig = useStudyConfig();
   const { storageEngine } = useStorageEngine();
   const dispatch = useStoreDispatch();
-  const { setParticipantCompleted, setIsSubmittingFinal } = useStoreActions();
+  const { setParticipantCompleted, setIsSubmittingFinal, setAlertModal } = useStoreActions();
 
   const isAnalysis = useIsAnalysis();
   const dataCollectionEnabled = useStoreSelector((state) => state.modes.dataCollectionEnabled);
@@ -52,6 +52,8 @@ export function StudyEnd() {
           setCompleted(true);
           dispatch(setParticipantCompleted(true));
           dispatch(setIsSubmittingFinal(false));
+          // An earlier upload failure may have opened the retry dialog. Everything is saved now.
+          dispatch(setAlertModal({ show: false, message: '', title: '' }));
         },
         onStateChange: setFinalizeState,
         onUnexpectedError: (error) => {
@@ -186,7 +188,6 @@ export function StudyEnd() {
     failedAttemptCount,
     isRetryingAutomatically,
     manualRetryRequired,
-    retryAllowed,
     retryDelayMs,
   } = finalizeState;
   const showRetryNotice = failedAttemptCount > 0;
@@ -205,9 +206,7 @@ export function StudyEnd() {
             <>
               <Text size="xl" display="block">
                 {manualRetryRequired
-                  ? retryAllowed
-                    ? 'We could not confirm your upload after 3 attempts.'
-                    : 'Your responses were saved, but we could not upload all recorded media from this tab.'
+                  ? 'We could not confirm your upload after 3 attempts.'
                   : showRetryNotice
                     ? 'We hit an issue while uploading your answers. Retrying automatically...'
                     : 'Please wait while your answers are uploaded.'}
@@ -219,9 +218,7 @@ export function StudyEnd() {
                     <Text c="red" maw={560}>
                       {finalizeError || 'The upload confirmation is taking longer than expected.'}
                       {' '}
-                      {retryAllowed
-                        ? 'You can try the upload again, or download your participant data and submit it manually to the study designer.'
-                        : 'You can download your participant data and send it to the study designer, but the recorded media from this tab cannot be re-uploaded now.'}
+                      You can try the upload again, or download your participant data and submit it manually to the study designer.
                     </Text>
                     {participantId
                       ? (
@@ -233,9 +230,7 @@ export function StudyEnd() {
                       : null}
                     <Space h="lg" />
                     <Group>
-                      {retryAllowed
-                        ? <Button onClick={retryFinalize}>Retry Upload</Button>
-                        : null}
+                      <Button onClick={retryFinalize}>Retry Upload</Button>
                       <Button variant="default" onClick={downloadParticipant} disabled={downloadUnavailable}>
                         Download Participant Data
                       </Button>

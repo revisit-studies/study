@@ -16,6 +16,7 @@ import {
 } from '../engines/types';
 import { filterSequenceByCondition } from '../../utils/handleConditionLogic';
 import { getParticipantDataStatus } from '../participantStatus';
+import { ParticipantData } from '../types';
 import { createEmptyProvenance } from '../../store/provenance';
 import { createGlobalStoreSubmission, GLOBAL_STORE_TASK } from '../../store/globalStoreProvenance';
 
@@ -297,6 +298,53 @@ class FailingParticipantDataLocalStorageEngine extends LocalStorageEngine {
     }
 
     return super._updateSequenceAssignmentFields(participantId, updatedFields);
+  }
+}
+
+/** Fails every upload whose path starts with `offline`, and records the paths that succeed. */
+class FlakyUploadLocalStorageEngine extends LocalStorageEngine {
+  offline: string | undefined;
+
+  uploaded: string[] = [];
+
+  private databaseCheckFails = false;
+
+  constructor(testing: boolean = false) {
+    super(testing);
+    this.participantDataWriteDelayMs = 0;
+  }
+
+  failNextDatabaseCheck() {
+    this.databaseCheckFails = true;
+    // Expire the last successful check so the next write checks again.
+    // @ts-expect-error reaching the throttled check directly
+    this.__throttleVerifyStudyDatabase.cancel();
+  }
+
+  async getStoredParticipant(participantId: string) {
+    return await this._getFromStorage(`participants/${participantId}`, 'participantData') as ParticipantData;
+  }
+
+  private async upload(path: string, write: () => Promise<void>) {
+    if (this.offline !== undefined && path.startsWith(this.offline)) throw new Error('Upload failed');
+    await write();
+    this.uploaded.push(path);
+  }
+
+  protected override async _verifyStudyDatabase() {
+    if (this.databaseCheckFails) {
+      this.databaseCheckFails = false;
+      throw new Error('Database check failed');
+    }
+    await super._verifyStudyDatabase();
+  }
+
+  protected override async _pushToStorage<T extends StorageObjectType>(prefix: string, type: T, objectToUpload: StorageObject<T>) {
+    await this.upload(`${prefix}_${type}`, () => super._pushToStorage(prefix, type, objectToUpload));
+  }
+
+  protected override async _updateSequenceAssignmentFields(participantId: string, updatedFields: Partial<SequenceAssignment>) {
+    await this.upload('progress', () => super._updateSequenceAssignmentFields(participantId, updatedFields));
   }
 }
 
@@ -2095,91 +2143,141 @@ describe.each([
     expect(delayedStorageEngine.audioSize(participantId, task)).toBe(replacement.size);
   });
 
-  test('finalizeParticipant waits for pending asset uploads and returns an error when an upload fails', async () => {
-    storageEngine = new DelayedLocalStorageEngine(true);
-    await storageEngine.connect();
-    await storageEngine.initializeStudyDb(studyId);
-    sequenceArray = await generateSequenceArray(configSimple);
-    await storageEngine.setSequenceArray(sequenceArray);
-    await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
-
-    const delayedStorageEngine = storageEngine as DelayedLocalStorageEngine;
+  describe('failed uploads', () => {
     const identifier = 'intro_0';
+    const interactionHistory = {
+      aboveStimulus: undefined,
+      belowStimulus: undefined,
+      sidebar: undefined,
+      stimulus: { root: 'root', current: 'root', nodes: { root: { id: 'root', createdOn: 10, children: [] } } } as unknown as TrrackedProvenance,
+    };
+    const progress = { total: 2, answered: [identifier], isDynamic: false };
+    let engine: FlakyUploadLocalStorageEngine;
+    let participantId: string;
 
-    await storageEngine.saveAnswers({
-      [identifier]: makeStoredAnswer(identifier, 100),
+    // Each entry saves one kind of participant upload and names the stored object it writes.
+    const uploads = {
+      answers: { path: () => `participants/${participantId}_participantData`, save: () => engine.saveAnswers({ [identifier]: makeStoredAnswer(identifier, 100) }) },
+      'interaction history': { path: () => `provenance/${participantId}_${identifier}`, save: () => engine.saveProvenance(interactionHistory, identifier) },
+      progress: { path: () => 'progress', save: () => engine.updateProgressData(progress) },
+      audio: { path: () => `audio/${participantId}_${identifier}`, save: () => engine.saveAudioRecording(new Blob(['audio']), identifier) },
+      screen: { path: () => `screenRecording/${participantId}_${identifier}`, save: () => engine.saveScreenRecording(new Blob(['screen']), identifier) },
+      webcam: { path: () => `webcamRecording/${participantId}_${identifier}`, save: () => engine.saveWebcamRecording(new Blob(['webcam']), identifier) },
+    };
+    const kinds = Object.keys(uploads) as (keyof typeof uploads)[];
+    const isCompleted = async () => (await engine.getSequenceAssignment(studyId, participantId))!.completed !== null;
+
+    beforeEach(async () => {
+      engine = new FlakyUploadLocalStorageEngine(true);
+      storageEngine = engine;
+      await engine.connect();
+      await engine.initializeStudyDb(studyId);
+      ({ participantId } = await engine.initializeParticipantSession({}, configSimple, participantMetadata));
+      engine.uploaded.length = 0;
     });
-    await storageEngine.flushPendingParticipantData();
 
-    delayedStorageEngine.holdNextAssetUpload({ fail: true });
+    test.each(kinds)('finalizeParticipant never completes without the %s, however many attempts fail', async (kind) => {
+      const { path, save } = uploads[kind];
+      engine.offline = path();
+      await save().catch(() => undefined);
 
-    const assetUploadPromise = storageEngine
-      .saveAudioRecording(new Blob(['audio'], { type: 'audio/webm' }), identifier)
-      .catch(() => undefined);
-    await delayedStorageEngine.waitForHeldAssetUpload();
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        expect(await engine.finalizeParticipant()).toEqual({ status: 'error', message: 'Upload failed' });
+      }
+      expect(await isCompleted()).toBe(false);
 
-    const finalizePromise = storageEngine.finalizeParticipant();
+      engine.offline = undefined;
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect(engine.uploaded).toContain(path());
+      expect(await isCompleted()).toBe(true);
+    });
 
-    delayedStorageEngine.releaseHeldAssetUpload();
+    test.each(kinds.filter((kind) => kind !== 'answers'))('saving a later task\'s answers uploads the failed %s', async (kind) => {
+      const { path, save } = uploads[kind];
+      engine.offline = path();
+      await expect(save()).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
 
-    await assetUploadPromise;
+      await engine.saveAnswers({ [identifier]: makeStoredAnswer(identifier, 100) });
 
-    const finalizeResult = await finalizePromise;
-    expect(finalizeResult.status).toBe('error');
-    expect(finalizeResult.message).toContain('Asset upload failed');
-    expect(finalizeResult.retryable).toBe(false);
+      await vi.waitFor(() => expect(engine.uploaded).toContain(path()));
+    });
 
-    const participantData = await storageEngine.getParticipantData();
-    expect(participantData).toBeDefined();
+    test('retries every failed recording, not only the last one', async () => {
+      engine.offline = `audio/${participantId}_`;
+      await expect(engine.saveAudioRecording(new Blob(['first']), 'intro_0')).rejects.toThrow('Upload failed');
+      await expect(engine.saveAudioRecording(new Blob(['second']), 'intro_1')).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
 
-    const sequenceAssignments = await storageEngine.getAllSequenceAssignments(studyId);
-    const sequenceAssignment = sequenceAssignments.find((assignment) => assignment.participantId === participantData!.participantId);
-    expect(sequenceAssignment).toBeDefined();
-    expect(sequenceAssignment!.completed).toBeNull();
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect(engine.uploaded).toEqual(expect.arrayContaining([`audio/${participantId}_intro_0`, `audio/${participantId}_intro_1`]));
+    });
+
+    test('newer answers replace a failed upload instead of being overwritten by it', async () => {
+      const { path, save } = uploads.answers;
+      engine.offline = path();
+      await save();
+      await expect(engine.flushPendingParticipantData()).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
+
+      await engine.saveAnswers({ [identifier]: makeStoredAnswer(identifier, 200) });
+      await engine.flushPendingParticipantData();
+
+      expect(engine.uploaded.filter((stored) => stored === path())).toHaveLength(1);
+      expect((await engine.getStoredParticipant(participantId)).answers[identifier].endTime).toBe(200);
+    });
+
+    test('a failed recording neither blocks nor uploads into the next participant session', async () => {
+      const { path, save } = uploads.screen;
+      engine.offline = path();
+      await expect(save()).rejects.toThrow('Upload failed');
+      engine.offline = undefined;
+      await engine.clearCurrentParticipantId();
+      await engine.initializeParticipantSession({}, configSimple, participantMetadata, 'next-participant');
+
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect(engine.uploaded.some((stored) => stored.startsWith('screenRecording/'))).toBe(false);
+    });
+
+    test('a failed database check does not fail the retries that follow it', async () => {
+      const { path, save } = uploads.answers;
+      await save();
+      engine.failNextDatabaseCheck();
+      await expect(engine.flushPendingParticipantData()).rejects.toThrow('Database check failed');
+
+      await engine.flushPendingParticipantData();
+
+      expect(engine.uploaded).toContain(path());
+    });
+
+    test('a participant tag added during a failed database check is still saved', async () => {
+      engine.failNextDatabaseCheck();
+      await expect(engine.addParticipantTags(['block-id'])).rejects.toThrow('Database check failed');
+
+      expect(await engine.finalizeParticipant()).toEqual({ status: 'complete' });
+      expect((await engine.getStoredParticipant(participantId)).participantTags).toEqual(['block-id']);
+    });
   });
 
-  test('finalizeParticipant does not mask a failed asset upload after a later successful upload', async () => {
-    storageEngine = new DelayedLocalStorageEngine(true);
+  test('finalizeParticipant waits for an asset upload still in progress', async () => {
+    const delayedStorageEngine = new DelayedLocalStorageEngine(true);
+    storageEngine = delayedStorageEngine;
     await storageEngine.connect();
     await storageEngine.initializeStudyDb(studyId);
-    sequenceArray = await generateSequenceArray(configSimple);
-    await storageEngine.setSequenceArray(sequenceArray);
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
 
-    const delayedStorageEngine = storageEngine as DelayedLocalStorageEngine;
-    const firstIdentifier = 'intro_0';
-    const secondIdentifier = 'intro_1';
-
-    await storageEngine.saveAnswers({
-      [firstIdentifier]: makeStoredAnswer(firstIdentifier, 100),
-    });
-    await storageEngine.flushPendingParticipantData();
-
-    delayedStorageEngine.holdNextAssetUpload({ fail: true });
-    const failedAssetUploadPromise = storageEngine
-      .saveAudioRecording(new Blob(['first-audio'], { type: 'audio/webm' }), firstIdentifier)
-      .catch(() => undefined);
+    delayedStorageEngine.holdNextAssetUpload();
+    const upload = storageEngine.saveAudioRecording(new Blob(['audio'], { type: 'audio/webm' }), 'intro_0');
     await delayedStorageEngine.waitForHeldAssetUpload();
+    const onFinalized = vi.fn();
+    const finalizing = storageEngine.finalizeParticipant().then(onFinalized);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(onFinalized).not.toHaveBeenCalled();
+
     delayedStorageEngine.releaseHeldAssetUpload();
-    await failedAssetUploadPromise;
-
-    await storageEngine.saveAudioRecording(
-      new Blob(['second-audio'], { type: 'audio/webm' }),
-      secondIdentifier,
-    );
-
-    const finalizeResult = await storageEngine.finalizeParticipant();
-    expect(finalizeResult.status).toBe('error');
-    expect(finalizeResult.message).toContain('Asset upload failed');
-    expect(finalizeResult.retryable).toBe(false);
-
-    const participantData = await storageEngine.getParticipantData();
-    expect(participantData).toBeDefined();
-
-    const sequenceAssignments = await storageEngine.getAllSequenceAssignments(studyId);
-    const sequenceAssignment = sequenceAssignments.find((assignment) => assignment.participantId === participantData!.participantId);
-    expect(sequenceAssignment).toBeDefined();
-    expect(sequenceAssignment!.completed).toBeNull();
+    await Promise.all([upload, finalizing]);
+    expect(onFinalized).toHaveBeenCalledWith({ status: 'complete' });
   });
 
   test('finalizeParticipant succeeds after a transient realtime completion failure', async () => {

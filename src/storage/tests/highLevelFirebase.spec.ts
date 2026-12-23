@@ -2341,7 +2341,7 @@ describe.each([
     await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata, 'progressing');
     await storageEngine.releaseExpiredAssignments();
     const locks = vi.spyOn(storageEngine as unknown as { _runWithLock: typeof storageEngine['_runWithLock'] }, '_runWithLock');
-    await storageEngine.updateProgressData({ total: 3, answered: ['testComponent_0'], isDynamic: false }, 'progressing');
+    await storageEngine.updateProgressData({ total: 3, answered: ['testComponent_0'], isDynamic: false });
     expect(locks).not.toHaveBeenCalled();
     expect(await storageEngine.getSequenceAssignment(studyId, 'progressing')).toMatchObject({ total: 3, answered: ['testComponent_0'] });
   });

@@ -5,7 +5,6 @@ export type StudyEndFinalizeLoopState = {
   failedAttemptCount: number;
   isRetryingAutomatically: boolean;
   manualRetryRequired: boolean;
-  retryAllowed: boolean;
   retryDelayMs: number | null;
 };
 
@@ -25,7 +24,6 @@ export const DEFAULT_STUDY_END_FINALIZE_STATE: StudyEndFinalizeLoopState = {
   failedAttemptCount: 0,
   isRetryingAutomatically: false,
   manualRetryRequired: false,
-  retryAllowed: true,
   retryDelayMs: null,
 };
 
@@ -70,7 +68,6 @@ export function createStudyEndFinalizeLoop({
       failedAttemptCount: 0,
       isRetryingAutomatically: true,
       manualRetryRequired: false,
-      retryAllowed: true,
       retryDelayMs,
     });
   };
@@ -86,7 +83,7 @@ export function createStudyEndFinalizeLoop({
     }, retryDelayMs);
   };
 
-  const handleRetryableFailure = (error: string | null) => {
+  const handleFailure = (error: string | null) => {
     const failedAttemptCount = loopState.failedAttemptCount + 1;
 
     if (failedAttemptCount >= maxAutomaticRetryAttempts) {
@@ -95,7 +92,6 @@ export function createStudyEndFinalizeLoop({
         failedAttemptCount,
         isRetryingAutomatically: false,
         manualRetryRequired: true,
-        retryAllowed: true,
         retryDelayMs: null,
       });
       return;
@@ -107,25 +103,13 @@ export function createStudyEndFinalizeLoop({
       failedAttemptCount,
       isRetryingAutomatically: true,
       manualRetryRequired: false,
-      retryAllowed: true,
       retryDelayMs,
     });
 
     scheduleRetry(retryDelayMs);
   };
 
-  const handleTerminalFailure = (error: string | null) => {
-    emitState({
-      error,
-      failedAttemptCount: 1,
-      isRetryingAutomatically: false,
-      manualRetryRequired: true,
-      retryAllowed: false,
-      retryDelayMs: null,
-    });
-  };
-
-  const handleRetryablePendingState = () => {
+  const handlePendingState = () => {
     const retryDelayMs = getRetryDelayMs(1);
     emitAutomaticRetryState(retryDelayMs);
     scheduleRetry(retryDelayMs);
@@ -156,23 +140,18 @@ export function createStudyEndFinalizeLoop({
       }
 
       if (result.status === 'retry') {
-        handleRetryablePendingState();
+        handlePendingState();
         return;
       }
 
-      if (result.retryable === false) {
-        handleTerminalFailure(result.message || DEFAULT_FINALIZE_ERROR_MESSAGE);
-        return;
-      }
-
-      handleRetryableFailure(result.message || DEFAULT_FINALIZE_ERROR_MESSAGE);
+      handleFailure(result.message || DEFAULT_FINALIZE_ERROR_MESSAGE);
     } catch (error) {
       if (cancelled) {
         return;
       }
 
       onUnexpectedError?.(error);
-      handleRetryableFailure(DEFAULT_FINALIZE_ERROR_MESSAGE);
+      handleFailure(DEFAULT_FINALIZE_ERROR_MESSAGE);
     } finally {
       finalizeRequestInFlight = false;
     }
